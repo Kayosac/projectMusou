@@ -89,7 +89,7 @@ namespace Musou
     internal struct BloodWallSpot
     {
         public float3 at, normal;
-        public float half, run, age, sent;
+        public float half, run, since; // since — время появления по часам крови
         public byte used, born, grown;
     }
 
@@ -494,7 +494,7 @@ namespace Musou
         public NativeArray<BloodWallSpot> spots;
         public NativeList<int> changed; // чьи проекторы пора обновить
         public NativeArray<int> state;  // 0 следующий по кругу, 1 сколько занято, 2 номер кадра
-        public float scale, dt, seconds;
+        public float scale, clock;
         public uint seed;
 
         public void Execute()
@@ -509,16 +509,8 @@ namespace Musou
                 BloodWallSpot s = spots[i];
                 if (s.used == 0) continue;
                 used++;
-                if (s.age < seconds) s.age += dt;
-                float t = math.saturate(s.age / seconds), now = 1f - (1f - t) * (1f - t);
-                bool step = now - s.sent > 0.03f || t >= 1f && s.sent < 1f;
                 // Под струёй след растёт каждый кадр, но глазу хватает каждого четвёртого.
-                if (s.born != 0 || (s.grown != 0 || step) && (frame + i) % 4 == 0)
-                {
-                    s.sent = now;
-                    changed.Add(i);
-                }
-                spots[i] = s;
+                if (s.born != 0 || s.grown != 0 && (frame + i) % 4 == 0) changed.Add(i);
             }
             state[1] = used;
         }
@@ -546,7 +538,7 @@ namespace Musou
             state[0] = (free + 1) % spots.Length;
             spots[free] = new BloodWallSpot
             {
-                at = h.at, normal = h.normal, half = math.clamp(h.size * 6f, 0.10f, 0.32f) * r.NextFloat(0.8f, 1.25f) * scale, run = r.NextFloat(0.12f, 0.45f), used = 1, born = 1,
+                at = h.at, normal = h.normal, half = math.clamp(h.size * 6f, 0.10f, 0.32f) * r.NextFloat(0.8f, 1.25f) * scale, run = r.NextFloat(0.12f, 0.45f), since = clock, used = 1, born = 1,
             };
         }
     }

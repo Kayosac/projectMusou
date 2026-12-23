@@ -8,7 +8,7 @@ namespace Musou
         public float4 place; // xyz середина, w половина ширины
         public float4 look;  // x возраст 0…1, y зерно, z вид (см. GunSim.Kind), w освещённость солнцем
         public float4 way;   // xyz куда вытянут, w половина длины
-        public float4 heat;  // x жар: от 1 фигура белая, меньше огненная; у клуба сколько его ещё горит, ниже нуля одна пыль; y картинка по счёту; zw запас
+        public float4 heat;  // x жар: от 1 фигура белая, меньше огненная; у клуба сколько его ещё горит, ниже нуля одна пыль; y картинка по счёту; zw у блика длина лучей вверх и толщина
     }
 
     /// <summary>Каким выглядит один выстрел. Таблица лежит в Resources/Gun.</summary>
@@ -32,7 +32,7 @@ namespace Musou
     /// </summary>
     public sealed class GunSim
     {
-        public enum Kind { Tongue, Star, Puff, Line, Flame, Glow }
+        public enum Kind { Tongue, Star, Puff, Line, Flame, Glow, Glint }
 
         /// <summary>Вспышка света, которую GunSystem показывает настоящим источником.</summary>
         public struct Flash
@@ -49,6 +49,7 @@ namespace Musou
             public float3 at, velocity, way;
             public float2 length, width;     // половины, в начале и в конце жизни
             public float2 heat;              // жар в начале и в конце
+            public float extra, thin;        // у блика: длина лучей вверх (вбок в lit) и их толщина, доли половины
             public float age, life, seed, drag, fall, floor, lit, layer;
             public Kind kind;
             public bool world;               // живёт во времени мира: вязнет вместе с врагами
@@ -58,7 +59,7 @@ namespace Musou
         private readonly Bit[] bits;
         private readonly float[] keys;
         private Random random;
-        private float scrapeDebt, emberDebt;
+        private float scrapeDebt, emberDebt, gatherDebt;
 
         public int Count { get; private set; }
         public readonly Flash[] Flashes = new Flash[8];
@@ -200,6 +201,53 @@ namespace Musou
                 Ember(at + up * (h * random.NextFloat(0.3f, 0.9f)), up * random.NextFloat(0.8f, 2.2f) + random.NextFloat3Direction() * 0.6f, random.NextFloat(0.25f, 0.55f));
         }
 
+        // ───────── Предвестник удара врага ─────────
+
+        /// <summary>Искра, с которой блик рождается. size — размах готовой звезды, м.</summary>
+        public void OmenBorn(float3 at, float size, float seed)
+        {
+            AddGlint(at, size * 0.5f, 0.55f, 0.55f, 0.2f, seed, 0f);
+        }
+
+        /// <summary>
+        /// Искра медленно разгорается в тонкую звезду и стягивает к себе черты из воздуха. Рисуется заново каждый кадр.
+        /// ripe 0…1 — сколько пройдено до удара, left — сколько секунд осталось, open 0…1 — окно уклонения раскрылось.
+        /// </summary>
+        public void Omen(float3 at, float size, float ripe, float left, float open, float seed, float dt)
+        {
+            // Сперва точка, она медленно вытягивается в лучи, а боковые выстреливают, когда уже пора уходить. Перед самым ударом звезда сжимается.
+            float half = size * 0.5f, tight = math.lerp(0.35f, 1f, math.saturate(left / 0.06f)), jump = open * (1f + 0.35f * math.sin(open * math.PI));
+            float tall = 0.2f + 0.58f * math.pow(ripe, 1.1f) + 0.12f * jump, side = 0.16f + 0.38f * math.pow(ripe, 1.1f) + 0.36f * jump;
+            AddGlint(at, half, tall * tight, side * tight, 0f, seed, ripe);
+
+            gatherDebt += dt * (5f + 20f * ripe) * Sparks;
+            for (; gatherDebt >= 1f && left > 0.12f; gatherDebt -= 1f)
+            {
+                float3 from = random.NextFloat3Direction();
+                float far = half * random.NextFloat(0.9f, 1.5f), life = random.NextFloat(0.12f, 0.18f);
+                Add(new Bit { kind = Kind.Line, at = at + from * far, way = -from, velocity = from * (-far * 0.85f / life), length = new float2(0.03f, 0.1f) * math.sqrt(size), width = new float2(0.003f, 0.008f), heat = new float2(0.5f, 1f), life = life, floor = float.NegativeInfinity, layer = 0.3f, world = true });
+            }
+            gatherDebt = math.min(gatherDebt, 1f);
+            if (HeldCount < Held.Length) Held[HeldCount++] = new Flash { at = at, power = 0.04f + 0.22f * ripe * ripe + 0.08f * open, range = 3f };
+        }
+
+        /// <summary>Удар: лучи хлещут во всю длину и истончаются до волоска. way — куда бил.</summary>
+        public void OmenStrike(float3 at, float size, float3 way, float seed)
+        {
+            AddGlint(at, size, 1f, 0.75f, 0.22f, seed, 0f);
+            for (int i = Round(7f * Sparks); i > 0; i--) Spark(at, math.normalize(way * 0.6f + random.NextFloat3Direction()), random.NextFloat(4f, 9f), random.NextFloat(0.1f, 0.22f), true);
+            Light(at, 0.9f, 4f, 0.14f);
+        }
+
+        /// <summary>Замах сбили: искра гаснет, не раскрывшись.</summary>
+        public void OmenFade(float3 at, float size, float ripe, float seed)
+        {
+            AddGlint(at, size * 0.5f, 0.12f + 0.63f * math.pow(ripe, 1.1f), 0.1f + 0.42f * math.pow(ripe, 1.1f), 0.12f, seed, 0f);
+        }
+
+        private void AddGlint(float3 at, float half, float tall, float side, float life, float seed, float age) =>
+            Add(new Bit { kind = Kind.Glint, at = at, way = new float3(0f, 1f, 0f), length = half, width = half, heat = 1f, extra = tall, lit = side, thin = 0.014f * math.sqrt(half / 0.25f) / half, life = life, seed = seed, age = age, layer = 4f, world = true });
+
         // ───────── Взрыв ─────────
 
         /// <summary>Взрыв на земле. push — куда его несёт: пуля пришла оттуда.</summary>
@@ -286,7 +334,7 @@ namespace Musou
         {
             if (Count >= bits.Length) return;
             if (bit.seed == 0f) bit.seed = random.NextFloat(0.001f, 1f);
-            if (bit.life > 0f && bit.kind != Kind.Tongue && bit.kind != Kind.Star) bit.life *= Life;
+            if (bit.life > 0f && bit.kind != Kind.Tongue && bit.kind != Kind.Star && bit.kind != Kind.Glint) bit.life *= Life;
             bits[Count++] = bit;
         }
 
@@ -355,14 +403,14 @@ namespace Musou
                 float age = held ? 0f : b.age, picture = held ? b.age * math.max(Drawn, 1f) : age * math.max(Drawn, 1f);
                 // Рисованный огонь меняет фигуру не каждый кадр, а Drawn раз в секунду. Летит при этом плавно.
                 if (!held && Drawn > 0f && (b.kind == Kind.Puff || b.kind == Kind.Flame)) age = math.floor(age * Drawn) / Drawn;
-                float t = held ? 0f : math.saturate(age / b.life), open = b.kind == Kind.Star ? t * t : 1f - (1f - t) * (1f - t) * (1f - t);
+                float t = held ? 0f : math.saturate(age / b.life), open = b.kind == Kind.Star || b.kind == Kind.Glint ? t * t : 1f - (1f - t) * (1f - t) * (1f - t);
                 keys[shown] = -(math.distance(b.at, eye) - b.layer);
                 into[shown++] = new GunBitData
                 {
                     place = new float4(b.at, math.lerp(b.width.x, b.width.y, open)),
                     look = new float4(t, b.seed, (float)b.kind, b.lit),
                     way = new float4(b.way, math.lerp(b.length.x, b.length.y, open)),
-                    heat = new float4(math.lerp(b.heat.x, b.heat.y, b.kind == Kind.Puff ? math.pow(t, 0.62f) : t), math.floor(picture), 0f, 0f),
+                    heat = new float4(math.lerp(b.heat.x, b.heat.y, b.kind == Kind.Puff ? math.pow(t, 0.62f) : t), math.floor(picture), b.extra, b.thin),
                 };
             }
             System.Array.Sort(keys, into, 0, shown);

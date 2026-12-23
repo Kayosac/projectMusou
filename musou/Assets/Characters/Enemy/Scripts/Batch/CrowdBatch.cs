@@ -13,10 +13,14 @@ namespace Musou
     public struct CrowdInstance
     {
         public float3 Pos;
+        /// <summary>Наклон земли под ним, для врагов на висящих кусках. Не задан — стоит прямо.</summary>
+        public quaternion Tilt;
         public float Yaw, Scale;
         public int Frame;
         /// <summary>Личный множитель расстояния. Размывает границу подробности, иначе по толпе бежит ровная линия смены мешей.</summary>
         public float Far;
+
+        internal bool Upright => math.all(Tilt.value == 0f);
     }
 
     /// <summary>
@@ -201,14 +205,15 @@ namespace Musou
                 {
                     CrowdInstance a = Instances[i];
                     float3x3 turn = float3x3.RotateY(a.Yaw);
+                    if (!a.Upright) turn = math.mul(new float3x3(a.Tilt), turn);
                     Write(place, turn.c0 * a.Scale, turn.c1 * a.Scale, turn.c2 * a.Scale, a.Pos);
                     float3x3 undo = math.transpose(turn) * (1f / a.Scale);
                     Write(back, undo.c0, undo.c1, undo.c2, -math.mul(undo, a.Pos));
                     low = math.min(low, a.Pos);
                     high = math.max(high, a.Pos);
                 }
-                Bounds[0] = low - new float3(1.5f, 0.5f, 1.5f);
-                Bounds[1] = high + new float3(1.5f, 2.5f, 1.5f);
+                Bounds[0] = low - 2.5f;
+                Bounds[1] = high + 2.5f;
             }
 
             private void Write(int at, float3 x, float3 y, float3 z, float3 w)
@@ -251,7 +256,8 @@ namespace Musou
                     CrowdInstance a = Instances[i];
                     float distance = math.distance(a.Pos, Eye);
                     if (Light && distance > ShadowRange) continue;
-                    float3 center = a.Pos + new float3(0f, BodyMiddle * a.Scale, 0f);
+                    var middle = new float3(0f, BodyMiddle * a.Scale, 0f);
+                    float3 center = a.Pos + (a.Upright ? middle : math.mul(a.Tilt, middle));
                     float radius = BodyRadius * a.Scale;
                     int mask = Seen(center, radius);
                     if (mask != 0 && Cascades) mask &= Cast(center, radius);

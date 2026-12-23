@@ -10,9 +10,9 @@ Shader "Musou/Gun"
     struct GunBitData
     {
         float4 place; // xyz середина, w половина ширины
-        float4 look;  // x возраст 0…1, y зерно, z вид: 0 язык, 1 звезда, 2 клуб, 3 черта, 4 пламя, 5 ореол; w освещённость солнцем
+        float4 look;  // x возраст 0…1, y зерно, z вид: 0 язык, 1 звезда, 2 клуб, 3 черта, 4 пламя, 5 ореол, 6 блик-предвестник; w освещённость солнцем
         float4 way;   // xyz куда вытянут, w половина длины
-        float4 heat;  // x жар, y номер рисунка
+        float4 heat;  // x жар, y номер рисунка, z у блика длина лучей вверх (вбок в look.w), w их толщина
     };
 
     StructuredBuffer<GunBitData> _Bits;
@@ -64,6 +64,13 @@ Shader "Musou/Gun"
         Varyings o;
         float3 place = at + along * (uv.x * d.way.w) + side * (uv.y * d.place.w);
         o.position = mul(UNITY_MATRIX_VP, float4(place, 1.0));
+        if (d.look.z > 5.5)
+        {
+            // Предвестник удара обязан быть виден: чужие плечи и головы ближе двух метров перед ним его не закрывают.
+            float far = length(at);
+            float4 nearer = mul(UNITY_MATRIX_VP, float4(place * (1.0 - min(2.0, far * 0.6) / max(far, 0.01)), 1.0));
+            o.position.z = nearer.z / nearer.w * o.position.w;
+        }
         o.uv = uv;
         o.look = d.look;
         o.heat = d.heat;
@@ -75,6 +82,12 @@ Shader "Musou/Gun"
 
     float4 Frag(Varyings i) : SV_Target0
     {
+        if (i.look.z > 5.5)
+        {
+            float3 glint = GunGlint(i.uv, i.look.x, i.look.y, i.heat.y, float2(i.heat.z, i.look.w), i.heat.w);
+            float3 ray = lerp(_GunWhite.rgb, _GunFire.rgb * 1.3, smoothstep(0.3, 0.85, glint.y));
+            return float4((ray * glint.x + _GunFire.rgb * (glint.z * (1.0 - glint.x) * _GunShape.y * 0.7)) * i.heat.x, glint.x);
+        }
         if (i.look.z > 4.5)
         {
             // Прибавляется к картинке и ничего не закрывает. У пола и тел гаснет плавно, чтобы не резаться о них по прямой.

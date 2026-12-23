@@ -32,6 +32,8 @@ namespace Musou
         public Transform Home;
         /// <summary>Пусто у висящего столба.</summary>
         public ShorePiece Piece;
+        /// <summary>Есть только у бродячего куска.</summary>
+        public ShoreOrbit Orbit;
         public Vector2 Half;
         /// <summary>До какой высоты над собой тянет и насколько дотягивается за край, м.</summary>
         public float Reach, Near;
@@ -41,6 +43,18 @@ namespace Musou
         public EnemyCrowd.Ground Ground;
         /// <summary>Где кусок стоял, когда с него снимали карту для толпы.</summary>
         public Vector3 Surveyed;
+        /// <summary>Из координат куска в оси карты толпы.</summary>
+        public Vector3 Offset => Ground != null ? Surveyed + Ground.At : Surveyed;
+
+        /// <summary>Где кусок стоит в сцене. Обновляет ShoreHerds перед тем, как перебирать врагов на нём.</summary>
+        public ShorePose Pose;
+
+        /// <summary>Какую долю обычного населения держит кусок: на маленьком всем не поместиться.</summary>
+        public float Share = 1f;
+
+        // Дела ShoreHerds: скольким ещё прыгать следом за героиней и сколько прыжков накопилось.
+        public int Chasing;
+        public float Due;
     }
 
     /// <summary>Сгиб: два куска сошлись краями под углом. Гравитация перетекает с одного на другой, пока героиня его перебегает.</summary>
@@ -83,7 +97,7 @@ namespace Musou
         private PlayerController player;
         private PlayerCamera eye;
         private EnemyCrowd crowd;
-        private ShoreSwarm swarm;
+        private ShoreHerds herds;
         private ShorePose frame = ShorePose.Identity; // где в сцене стоит нынешний кусок
         private Feel feel = Feel.Default;
         private float time, spun, rest;
@@ -103,19 +117,22 @@ namespace Musou
         public ShorePose World { get; private set; } = ShorePose.Identity;
         public Vector3 Hero => player.transform.position;
         public Feel Settings { get => feel; set => feel = value; }
+        /// <summary>Во сколько раз быстрее ходят бродячие куски и сколько секунд они уже в пути.</summary>
+        public float Cruise { get; set; } = 1f;
+        public float Voyage { get; private set; }
         /// <summary>Гравитация сменилась: с какого тела и на какое.</summary>
         public event Action<ShoreBody, ShoreBody> Caught;
 
-        public void Open(PlayerController hero, PlayerCamera camera, EnemyCrowd foes, ShoreSwarm fliers, ShoreBody start)
+        public void Open(PlayerController hero, PlayerCamera camera, EnemyCrowd foes, ShoreHerds others, ShoreBody start)
         {
             player = hero;
             eye = camera;
             crowd = foes;
-            swarm = fliers;
+            herds = others;
             Current = start;
             frame = ShorePose.Identity;
             turning = lured = false;
-            time = spun = rest = 0f;
+            time = spun = rest = Voyage = 0f;
             enabled = true;
             Place();
         }
@@ -127,7 +144,7 @@ namespace Musou
             Creases.Clear();
             Scenery.Clear();
             Current = null;
-            if (swarm != null) swarm.Clear();
+            if (herds != null) herds.Close();
         }
 
         private void Update()
@@ -136,6 +153,7 @@ namespace Musou
             if (Current == null || dt <= 0f) return;
             time += dt * feel.drift;
             spun += dt * feel.orbit;
+            Voyage += dt * Cruise;
             rest -= dt;
             if (turning) Turn(dt);
             else if (rest <= 0f) Feelers();
@@ -207,7 +225,7 @@ namespace Musou
         private void Begin(ShoreBody to, ShoreCrease over)
         {
             left = Current;
-            Leave(to);
+            Leave(over != null);
             // Новый кусок становится точкой отсчёта сразу, вместе с тем наклоном, с которым он сейчас виден.
             frame = new ShorePose(to.Home.position, to.Home.rotation);
             Current = to;
@@ -229,6 +247,8 @@ namespace Musou
         private void Turn(float dt)
         {
             float next;
+            // Сорвалась у самого сгиба и летит вниз мимо обоих кусков: сгиб ей больше не указ, просто доворачиваем.
+            if (crease != null && Below(left) && Below(Current)) crease = null;
             if (crease == null)
             {
                 next = Mathf.Min(done + dt / length, 1f);
@@ -250,6 +270,8 @@ namespace Musou
             if (done >= 1f) Finish();
         }
 
+        private bool Below(ShoreBody body) => body.Home.InverseTransformPoint(player.transform.position).y < -5f;
+
         /// <summary>
         /// Перехватил — значит, поймает. Считаем, куда она приземлится, и если мимо, на лету подвигаем под неё весь мир.
         /// На экране это выглядит так, будто её притянуло.
@@ -259,7 +281,7 @@ namespace Musou
             if (!player.IsAirborne) { lured = false; return; }
             // Мир крутится вокруг неё, поэтому в координатах куска она от поворота не сдвигается. Скорость же к концу поворота довернётся вместе с камерой.
             Vector3 at = Current.Home.InverseTransformPoint(player.transform.position), speed = Quaternion.Euler(0f, turning ? twist * (1f - Ease(done)) : 0f, 0f) * player.PlanarVelocity;
-            float up = player.VerticalSpeed, fall = player.Gravity, margin = Current.Piece == null ? 1.1f : 4f;
+            float up = player.VerticalSpeed * (turning ? Ease(done) : 1f), fall = player.Gravity, margin = Current.Piece == null ? 1.1f : 4f;
             float peak = at.y + (up > 0f ? up * up / (2f * fall) : 0f), lift = Mathf.Max(0.5f - peak, 0f);
             float land = (up + Mathf.Sqrt(Mathf.Max(up * up + 2f * fall * (at.y + lift), 0f))) / fall;
             // Над краем она должна пройти выше края, иначе ударится в бок столба.
@@ -271,7 +293,7 @@ namespace Musou
             var need = new Vector3(Mathf.Clamp(there.x, margin - Current.Half.x, Current.Half.x - margin) - there.x, 0f, Mathf.Clamp(there.z, margin - Current.Half.y, Current.Half.y - margin) - there.z);
             if (need.magnitude > 10f || lift > 8f) { lured = false; return; }
             Vector3 step = Vector3.ClampMagnitude(need / Mathf.Max(land, 0.12f), 12f);
-            step.y = Mathf.Min(lift / Mathf.Clamp(Mathf.Min(edge, land), 0.12f, 0.5f), 9f);
+            step.y = Mathf.Min(lift / Mathf.Clamp(Mathf.Min(edge, land), 0.08f, 0.5f), 15f);
             frame.At -= frame.Turn * step * dt;
         }
 
@@ -346,7 +368,7 @@ namespace Musou
             if (to != Current)
             {
                 left = Current;
-                Leave(to);
+                Leave(false);
                 Current = to;
             }
             turning = lured = false;
@@ -375,11 +397,11 @@ namespace Musou
 
         // ───────── Толпа ─────────
 
-        /// <summary>Старая толпа срывается с куска и летит следом.</summary>
-        private void Leave(ShoreBody to)
+        /// <summary>Старая толпа остаётся жить на своём куске, часть прыгает следом.</summary>
+        private void Leave(bool overCrease)
         {
-            if (swarm != null) swarm.Take(this, left ?? Current, to);
             if (crowd != null) crowd.Settle(null, Vector3.zero);
+            if (herds != null) herds.Follow(left, overCrease);
         }
 
         private void Settle()

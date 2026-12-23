@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
 using Unity.Burst;
 using Unity.Collections;
 using Unity.Jobs;
@@ -28,13 +27,6 @@ namespace Musou
     /// <summary>Рисует толпу: ближних настоящими объектами с Animator, остальных пачками готовых мешей.</summary>
     public sealed class EnemyCrowdView : IDisposable
     {
-        /// <summary>Для тех, кто рисует кадры толпы сам через Graphics.RenderMeshInstanced (ShoreSwarm). Имена полей ждёт Unity.</summary>
-        [StructLayout(LayoutKind.Sequential)]
-        public struct Instance
-        {
-            public Matrix4x4 objectToWorld, prevObjectToWorld;
-        }
-
         private sealed class Puppet
         {
             public GameObject Root;
@@ -65,7 +57,7 @@ namespace Musou
         /// <summary>Чем сейчас нарисован живой враг. Shadow — закрыл героиню от камеры, от него осталась тень.</summary>
         private enum Face { None, Whole, WholeShadow, Parts, PartsShadow }
 
-        private const int SwapsPerFrame = 8, SparePuppets = 80;
+        private const int SwapsPerFrame = 8, SparePuppets = 80, MostDiving = 50;
         private static readonly int IdleId = Animator.StringToHash("Idle"), RunId = Animator.StringToHash("Run");
         private static readonly int SpeedId = Animator.StringToHash("Speed"), RunRateId = Animator.StringToHash("RunRate"), AirborneId = Animator.StringToHash("Airborne");
         private static readonly int GroundId = Animator.StringToHash("Spawn_Ground"), WallId = Animator.StringToHash("Spawn_Wall");
@@ -220,6 +212,30 @@ namespace Musou
             }
         }
 
+        /// <summary>
+        /// Летящий враг index становится живым и падает дальше сам. false — свободных живых не осталось: одновременно
+        /// падающих немного, запас нужен и бою.
+        /// </summary>
+        public bool Dive(NativeArray<CrowdAgent> agents, int index, Vector3 speed, float down, in CrowdLook look)
+        {
+            Puppet free = null;
+            int diving = 0;
+            foreach (Puppet puppet in puppets)
+            {
+                if (puppet.Agent < 0) free ??= puppet;
+                else if (puppet.Body != null && puppet.Body.Diving) diving++;
+            }
+            if (diving >= MostDiving || (free == null && puppets.Count >= look.puppets + SparePuppets)) return false;
+            free ??= Create();
+            if (free.Body == null) return false;
+            Take(free, agents, index);
+            free.Root.transform.SetPositionAndRotation(agents[index].ShownPos, Quaternion.Euler(0f, agents[index].ShownYaw * Mathf.Rad2Deg, 0f));
+            Blur(free, 0); // только что появился, прошлого места у него нет
+            free.Body.Emerging = free.Body.Buried = false;
+            free.Body.Dive(speed, down);
+            return true;
+        }
+
         private Puppet Create()
         {
             GameObject root = UnityEngine.Object.Instantiate(prefab, parent);
@@ -339,7 +355,7 @@ namespace Musou
 
         /// <summary>
         /// Забирает у боя, что случилось с живыми врагами за кадр: кого снесло и куда, кто поднялся, кто погиб.
-        /// Звать до шага толпы. Погибших складывает в fallen.
+        /// Звать до шага толпы. Погибших складывает в fallen. Без карты (field пуст) складывает туда и всех, кого удар отпустил.
         /// </summary>
         public void ReadBodies(NativeArray<CrowdAgent> agents, EnemyCrowdField field, List<int> fallen)
         {
@@ -362,12 +378,12 @@ namespace Musou
                 a.Yaw = puppet.Root.transform.eulerAngles.y * Mathf.Deg2Rad;
                 a.Walk = a.Speed = a.Fall = 0f;
                 a.Held = (byte)(puppet.Body.IsOnFeet ? 1 : 2);
-                a.Birth = 0; // недолезшего вышибло наружу
+                if (!puppet.Body.Diving) a.Birth = 0; // недолезшего вышибло наружу
                 a.Beat = puppet.Body.Beat;
                 if (!puppet.Body.IsBusy)
                 {
                     // Удар отпустил: снова в строй с того места, где встал.
-                    int node = field.NearestStand(at, 3f, true);
+                    int node = field != null ? field.NearestStand(at, 3f, true) : -1;
                     if (node < 0)
                     {
                         fallen.Add(puppet.Agent);
@@ -379,6 +395,15 @@ namespace Musou
                     a.Held = a.Running = 0;
                     a.Mood = CrowdMood.Wait;
                     a.Timer = 0.2f + a.Seed * 0.5f;
+                    if (puppet.Body.Diving)
+                    {
+                        // Упал сам и цел. Поднимется клипом появления, с того места, где он уже на земле. Живым его снова возьмут на общих правах.
+                        a.Show();
+                        agents[puppet.Agent] = a;
+                        puppetOf[puppet.Agent] = -1;
+                        Release(puppet);
+                        continue;
+                    }
                     puppet.Slip = new Vector3(at.x - a.Pos.x, 0f, at.z - a.Pos.z);
                     puppet.Height = at.y;
                     puppet.Shown = float.NaN;

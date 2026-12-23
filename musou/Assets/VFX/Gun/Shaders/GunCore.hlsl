@@ -107,7 +107,7 @@ float GunGlow(float2 uv, float age)
 
 float GunBand(float value, float from) { return saturate((value - from) / max(fwidth(value), 0.0005) + 0.5); }
 
-// kind: 0 язык, 1 звезда, 2 клуб, 3 черта, 4 пламя. Ореол (5) рисуется отдельно, см. GunGlow.
+// kind: 0 язык, 1 звезда, 2 клуб, 3 черта, 4 пламя. Ореол (5) и блик (6) рисуются отдельно, см. GunGlow и GunGlint.
 float3 GunShape(float kind, float2 uv, float age, float seed, float heat, float picture, float2 light, float gone)
 {
     float3 shape = 0.0;
@@ -117,6 +117,32 @@ float3 GunShape(float kind, float2 uv, float age, float seed, float heat, float 
     else if (kind < 3.5) shape = GunLine(uv, age, seed, heat);
     else shape = GunFlame(uv, age, seed, heat, picture);
     return shape;
+}
+
+// Блик-предвестник: четыре тонких луча и крошечная искра посередине. span — длина лучей вверх и вбок, thick — половина толщины у корня.
+// На каждом рисунке лучи чуть разной длины, поэтому он мерцает, а не стоит картинкой. Слегка наклонён, у каждого врага по-своему.
+// Умирая, лучи истончаются до волоска, боковые втягиваются первыми.
+// x есть ли здесь луч, y насколько далеко от середины (0 добела, 1 огненный кончик), z свечение, которое жмётся к лучам.
+float3 GunGlint(float2 uv, float age, float seed, float picture, float2 span, float thick)
+{
+    float cover = 0.0, tip = 0.0, near = 0.0, pixel = max(fwidth(uv.x), fwidth(uv.y)), fine = pow(saturate(1.0 - age), 1.6);
+    float turn = (frac(seed * 7.31) - 0.5) * 0.7, c = cos(turn), s = sin(turn);
+    uv = float2(uv.x * c - uv.y * s, uv.x * s + uv.y * c);
+    for (int i = 0; i < 4; i++)
+    {
+        float2 p = i < 2 ? uv : uv.yx;
+        if (i & 1) p.x = -p.x;
+        float reach = (i < 2 ? span.x : span.y * (1.0 - 0.75 * age)) * (0.74 + 0.26 * GunHash(float2(picture + i * 17.0, seed * 91.0)));
+        float x = saturate(p.x / max(reach, 0.001)), wide = thick * pow(saturate(1.0 - x), 1.35) * fine;
+        float here = p.x > 0.0 && x < 1.0 ? saturate((wide - abs(p.y)) / pixel + 0.5) * saturate(wide * 2.0 / pixel) : 0.0;
+        if (here > cover) { cover = here; tip = x; }
+        // Свечение считается от самого луча, поэтому повторяет его форму, а не лежит кругом.
+        near = max(near, exp(-length(float2(p.x - x * reach, p.y)) / (thick * 2.0)) * pow(saturate(1.0 - x), 2.0));
+    }
+    float r = length(uv), core = thick * 1.7 * fine;
+    float dot_ = saturate((core - r) / pixel + 0.5) * saturate(core * 2.0 / pixel);
+    if (dot_ > cover) { cover = dot_; tip = 0.0; }
+    return float3(cover, tip, near * fine * saturate((1.0 - r) * 3.0));
 }
 
 #endif

@@ -68,7 +68,7 @@ namespace Musou
             float dt = Time.deltaTime;
             if (view == null || head == null || dt <= 0f) return;
 
-            bool busy = player.IsAirborne || player.IsTurning || player.IsSliding || (combat != null && combat.IsAttacking) || (dash != null && dash.Leads);
+            bool busy = player.IsAirborne || player.IsTurning || player.IsSliding || (combat != null && combat.IsAttacking) || (dash != null && dash.Leads) || player.IsOut || player.IsHurt; // в клипе удара она смотрит на обидчика
             bool runs = player.Heading != Vector3.zero;
             float want = busy ? 0f : player.IsBullet ? bullet : runs ? running : standing;
             weight = Mathf.SmoothDamp(weight, want, ref weightSpeed, busy ? 0.08f : wake * 0.5f, Mathf.Infinity, dt);

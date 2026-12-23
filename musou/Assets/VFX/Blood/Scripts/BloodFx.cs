@@ -8,7 +8,7 @@ namespace Musou
     /// Бой зовёт Swing, Wound и Fall, всё остальное настраивается в книге крови (Resources/BloodBook).
     /// Любой эффект можно пустить и напрямую: BloodFx.Play(эффект, где, куда).
     /// </summary>
-    [DefaultExecutionOrder(100)] // после боя и врагов, чтобы кровь появлялась в тот же кадр
+    [DefaultExecutionOrder(1002)] // после боя, толпы и кусков тел: кровь появляется в тот же кадр, а следы едут за костями без отставания
     public sealed class BloodFx : MonoBehaviour
     {
         private static BloodFx instance;
@@ -153,13 +153,24 @@ namespace Musou
             return way.sqrMagnitude > 0.0001f ? Quaternion.LookRotation(way) : Quaternion.identity;
         }
 
+        private void Update()
+        {
+            if (system == null)
+            {
+                Destroy(gameObject); // скрипты пересобрали посреди игры: этот экземпляр всё забыл, новый появится со следующим ударом
+                return;
+            }
+            system.Begin(WorldTime.DeltaTime); // после «Сквозь» капли висят в воздухе вместе с врагами
+        }
+
         private void LateUpdate()
         {
+            if (system == null) return;
             Vector3 centre = hero != null ? hero.transform.position : transform.position;
             system.Map.Follow(centre);
             if (hero != null) Steps(centre);
             MeetNext();
-            system.Tick(WorldTime.DeltaTime); // после «Сквозь» капли висят в воздухе вместе с врагами
+            system.Finish();
             system.Draw(centre, warm < 3);
             if (warm < 3) system.Marks.Warm(centre + Vector3.up, ++warm < 3);
         }

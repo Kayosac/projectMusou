@@ -35,6 +35,8 @@ namespace Musou
         public PlayerDash Dash { get; private set; }
         public float Yaw { get; set; }
         public float Pitch { get; set; }
+        /// <summary>Насколько высоко можно задрать взгляд, градусы, минус это вверх. Ставит уровень, где над головой есть на что смотреть. 0 — обычный предел.</summary>
+        public float Skyward { get; set; }
         /// <summary>
         /// С какой скоростью героиня движется по земле на самом деле, м/с. Упёрлась в стену — будет ноль,
         /// даже если игрок всё ещё жмёт вперёд. В бою приглушена: от каждого выпада камера дёргаться не должна.
@@ -65,7 +67,8 @@ namespace Musou
             if (Input.GetMouseButtonDown(0)) Cursor.lockState = CursorLockMode.Locked;
             if (Input.GetKeyDown(KeyCode.Escape)) Cursor.lockState = CursorLockMode.None;
             bool aims = Combat != null && Combat.IsAiming;
-            float up = aims ? Mathf.Min(aimUp, pitchLimits.x) : pitchLimits.x;
+            float up = Mathf.Min(pitchLimits.x, Skyward);
+            if (aims) up = Mathf.Min(aimUp, up);
             if (locked)
             {
                 float pace = sensitivity * (aims ? aimSensitivity : 1f);
@@ -82,7 +85,7 @@ namespace Musou
             }
             else if (Time.deltaTime > 0f && !(Combat != null && Combat.IsDrafting))
             {
-                float share = Combat != null && Combat.IsAttacking ? 0.2f : 1f;
+                float share = (Combat != null && Combat.IsAttacking) || player.IsOut ? 0.2f : 1f;
                 PlanarVelocity = new Vector3(body.velocity.x, 0f, body.velocity.z) * share;
             }
             Place();

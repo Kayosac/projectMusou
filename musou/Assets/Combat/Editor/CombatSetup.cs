@@ -7,7 +7,7 @@ using UnityEngine;
 namespace Musou.EditorTools
 {
     /// <summary>
-    /// Вешает на готовые префабы то, чего в них ещё нет: PlayerCombat, полёт катаны, след клинка, линии порезов и пуль, наклон в поворотах, перекат, кегли, стопы по земле, взгляд и прицел на игрока, EnemyBody на врага. Уже стоящие компоненты и их цифры не трогает.
+    /// Вешает на готовые префабы то, чего в них ещё нет: PlayerCombat, полёт катаны, след клинка, линии порезов и пуль, наклон в поворотах, перекат, кегли, стопы по земле, взгляд, прицел, материальность со здоровьем, заряды ПКМ, падение со смертью и прозрачность на игрока, EnemyBody на врага. Уже стоящие компоненты и их цифры не трогает.
     /// Один раз запускается сам (пока рядом лежит setup.pending.txt), дальше только из меню Musou/Combat.
     /// </summary>
     public static class CombatSetup
@@ -17,6 +17,7 @@ namespace Musou.EditorTools
         private const string TimingsPath = "Assets/Characters/Player/Animations/Combat.json";
         private const string TrailPath = "Assets/Characters/Player/Weapons/Weapon_Trail.mat";
         private const string LinesPath = "Assets/Characters/Player/Weapons/Weapon_Lines.mat";
+        private const string FadePath = "Assets/VFX/Fade/Shaders/FadeLit.shader";
         private const string PendingPath = "Assets/Combat/Editor/setup.pending.txt";
         private const string LogPath = "Logs/CombatSetup.log";
 
@@ -54,6 +55,11 @@ namespace Musou.EditorTools
                 report.AppendLine("dash: " + Add<PlayerDash>(PlayerPath, null));
                 report.AppendLine("ram: " + Add<PlayerRam>(PlayerPath, null));
                 report.AppendLine("aim: " + Add<PlayerAim>(PlayerPath, null));
+                report.AppendLine("vitals: " + Add<PlayerVitals>(PlayerPath, null));
+                report.AppendLine("charges: " + Add<PlayerCharges>(PlayerPath, null));
+                report.AppendLine("reel: " + Add<PlayerReel>(PlayerPath, null));
+                var fade = AssetDatabase.LoadAssetAtPath<Shader>(FadePath);
+                report.AppendLine("fade: " + Add<PlayerFade>(PlayerPath, view => view.FindProperty("shader").objectReferenceValue = fade) + (fade == null ? ", нет шейдера" : ""));
                 report.AppendLine("enemy: " + Add<EnemyBody>(EnemyPath, null));
                 AssetDatabase.SaveAssets();
                 report.AppendLine("OK");

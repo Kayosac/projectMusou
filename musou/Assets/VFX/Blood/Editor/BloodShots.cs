@@ -75,7 +75,12 @@ namespace Musou.EditorTools
                 UnityEngine.Object.DestroyImmediate(target);
             }
             File.WriteAllText(Folder + "/log.txt", log.ToString());
+            if (After != null) EditorApplication.delayCall += After.Invoke;
+            After = null;
         }
+
+        /// <summary>Что запустить, когда съёмка закончится.</summary>
+        public static Action After;
 
         private static IEnumerator<object> Steps(BloodBook book)
         {
@@ -87,6 +92,7 @@ namespace Musou.EditorTools
             log.AppendLine("hero " + (hero != null) + " at " + at);
 
             stage = new GameObject("Blood stage") { hideFlags = HideFlags.DontSave };
+            if (!BloodArena.HasFloor(at)) BloodArena.Build(stage.transform, at, facing); // у «Берега» земля есть только в игре
             Transform her = Actor("Assets/Characters/Player/Player.prefab", "Assets/Characters/Player/Animations/Player_Katana_2.fbx", 0.3f, at, facing);
             var victims = new Transform[5];
             for (int i = 0; i < victims.Length; i++)

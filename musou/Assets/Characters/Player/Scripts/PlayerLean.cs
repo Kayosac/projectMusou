@@ -60,9 +60,10 @@ namespace Musou
         private void OnEnable() => player.Struck += Reel;
         private void OnDisable() => player.Struck -= Reel;
 
-        /// <summary>Клипа «получила удар» ещё нет, поэтому качаем всю модель. Когда появится, jolt можно убавить.</summary>
+        /// <summary>Клип «получила удар» играет, когда она стоит или бьёт. Посреди тяжёлого приёма, на бегу и в прыжке вместо него качаем всю модель.</summary>
         private void Reel(Vector3 way)
         {
+            if (player.IsOut) return; // шатается или падает: всё движение уже в клипе
             Vector3 local = transform.InverseTransformDirection(way);
             float kick = jolt / CameraSpring.KickPeak(joltRate, ReelDamping);
             reelFrontSpeed = local.z * kick;
@@ -85,7 +86,7 @@ namespace Musou
             CameraSpring.Step(ref reelFront, ref reelFrontSpeed, 0f, joltRate, ReelDamping, dt);
             Tilt = Quaternion.Euler(front + reelFront, 0f, 0f) * Quaternion.Euler(0f, 0f, side + reelSide);
 
-            bool striking = (combat != null && combat.IsAttacking) || (dash != null && dash.Leads);
+            bool striking = (combat != null && combat.IsAttacking) || (dash != null && dash.Leads) || player.IsOut;
             bool looks = !air && !striking && !player.IsTurning && !player.IsSliding && player.Heading != Vector3.zero;
             float ahead = looks ? Vector3.SignedAngle(transform.forward, player.Heading, Vector3.up) : 0f;
             float limit = headTurn + chestTurn;

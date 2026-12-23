@@ -110,8 +110,12 @@ namespace Musou
             else Object.DestroyImmediate(what);
         }
 
+        /// <summary>Дождаться фоновой задачи, которая может складывать сюда пятна.</summary>
+        internal System.Action Settle;
+
         public void Clear()
         {
+            Settle?.Invoke();
             stamps.Clear();
             wipes.Clear();
             growing.Clear();

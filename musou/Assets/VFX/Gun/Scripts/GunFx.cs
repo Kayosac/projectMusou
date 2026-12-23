@@ -24,6 +24,13 @@ namespace Musou
 
         private struct Boom { public Vector3 at; public float radius; }
 
+        private sealed class Sign
+        {
+            public EnemyBody owner;
+            public Vector3 at;
+            public float ripe, seed;
+        }
+
         private sealed class Torch
         {
             public Transform body;
@@ -39,6 +46,7 @@ namespace Musou
 
         private readonly List<Shot> shots = new List<Shot>();
         private readonly List<Boom> booms = new List<Boom>();
+        private readonly List<Sign> signs = new List<Sign>();
         private readonly List<Torch> torches = new List<Torch>();
         private GunLook look;
         private GunSystem system;
@@ -132,6 +140,18 @@ namespace Musou
             if (instance != null && body != null) instance.Light(body, seconds);
         }
 
+        /// <summary>
+        /// Враг замахнулся: у груди рождается искра, разгорается в тонкую звезду и вспыхивает вместе с ударом. Звать один раз.
+        /// Дальше сам следит за врагом: собьют замах — погаснет.
+        /// </summary>
+        public static void Omen(EnemyBody owner)
+        {
+            if (instance == null || instance.look.omen <= 0f) return;
+            var sign = new Sign { owner = owner, at = owner.OmenAt, seed = Random.Range(0.01f, 0.99f) };
+            instance.signs.Add(sign);
+            instance.system.Sim.OmenBorn(sign.at, instance.look.omen * owner.transform.localScale.y, sign.seed);
+        }
+
         // ───────── Кадр ─────────
 
         private string Strike => combat != null ? combat.StrikeName : null;
@@ -148,6 +168,7 @@ namespace Musou
             Smoulder(dt);
             foreach (Boom boom in booms) Resolve(boom);
             booms.Clear();
+            Signs(slow);
             Torches(slow);
             tipWas = tip;
 
@@ -231,6 +252,27 @@ namespace Musou
                 Transform bone = bones != null && bones.isHuman ? bones.GetBoneTransform(Spots[i]) : null;
                 torch.spots[i] = bone != null ? bone : body;
                 torch.was[i] = torch.spots[i].position;
+            }
+        }
+
+        private void Signs(float dt)
+        {
+            for (int i = signs.Count - 1; i >= 0; i--)
+            {
+                Sign sign = signs[i];
+                EnemyBody owner = sign.owner;
+                bool here = owner != null && owner.isActiveAndEnabled;
+                float size = here ? look.omen * owner.transform.localScale.y : look.omen;
+                if (here) sign.at = owner.OmenAt;
+                if (here && owner.IsSwinging)
+                {
+                    sign.ripe = owner.Ripe;
+                    system.Sim.Omen(sign.at, size, sign.ripe, owner.HitsIn, Mathf.Clamp01((owner.DodgeFrom - owner.HitsIn) / 0.1f), sign.seed, dt);
+                    continue;
+                }
+                if (here && owner.HasStruck) system.Sim.OmenStrike(sign.at, size, owner.transform.forward, sign.seed);
+                else system.Sim.OmenFade(sign.at, size, sign.ripe, sign.seed);
+                signs.RemoveAt(i);
             }
         }
 

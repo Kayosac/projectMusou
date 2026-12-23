@@ -47,7 +47,9 @@ namespace Musou.EditorTools
             string line = lines.FirstOrDefault(l => l.StartsWith("reset "));
             AssetDatabase.DeleteAsset(PendingPath);
             Build(false, line?.Substring(6).Trim());
-            if (lines.Contains("bench")) BloodBench.Run(lines.Contains("picture"));
+            bool picture = lines.Contains("picture");
+            if (lines.Contains("shots") && lines.Contains("bench")) BloodShots.After = () => BloodBench.Run(picture);
+            if (lines.Contains("bench") && !lines.Contains("shots")) BloodBench.Run(picture);
             else BloodShots.Take(); // сразу проверяем картинку
         }
 

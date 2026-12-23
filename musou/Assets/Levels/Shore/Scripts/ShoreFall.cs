@@ -5,7 +5,7 @@ namespace Musou
 {
     /// <summary>
     /// Падение в разрыв: экран уходит в туман, и пустота выбрасывает героиню на ближайший кусок.
-    /// Когда появится материальность, часть её отнимать здесь же, по событию Thrown.
+    /// Часть материальности за это отнимает PlayerVitals.
     /// </summary>
     [RequireComponent(typeof(ShoreMap))]
     [DefaultExecutionOrder(-5)] // после ввода, до героини и камеры
@@ -79,8 +79,12 @@ namespace Musou
                 CinemachineCore.OnTargetObjectWarped(eye.Pivot, from - before); // камера переносится вместе с ней, а не летит следом
             }
             veil = 1f;
+            if (player.TryGetComponent(out PlayerVitals vitals)) vitals.Fall();
             Thrown?.Invoke(refuge.At);
         }
+
+        /// <summary>Закрывает экран туманом и сразу начинает его рассеивать: под ним сменилась карта.</summary>
+        public void Cover() => veil = 1f;
 
         private void OnGUI()
         {
@@ -93,8 +97,8 @@ namespace Musou
             }
             if (!help) return;
             style ??= new GUIStyle(GUI.skin.label) { fontSize = 20, font = map.Font };
-            string text = $"Карта {map.Seed}: {map.Describe()}\nR: новая карта   T: {(map.Living ? "ровный мир" : "живое пространство")}   F1: скрыть   Падений: {Falls}";
-            var place = new Rect(17f, Screen.height - 69f, Screen.width - 30f, 64f);
+            string text = $"Карта {map.Seed}: {map.Describe()}\nR: новая карта   T: {(map.Living ? "ровный мир" : "живое пространство")}   F1: скрыть   Падений: {Falls}\n{map.Moored()}";
+            var place = new Rect(17f, Screen.height - 97f, Screen.width - 30f, 92f);
             style.normal.textColor = Color.black;
             GUI.Label(place, text, style);
             style.normal.textColor = Color.white;

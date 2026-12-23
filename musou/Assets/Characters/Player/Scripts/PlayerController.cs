@@ -95,6 +95,8 @@ namespace Musou
         private PlayerInputReader input;
         private PlayerCombat combat;
         private PlayerDash dash;
+        private PlayerReel reel;
+        private PlayerVitals vitals;
         private Animator animator;
         private Transform view;
         private PlayerCamera look;
@@ -120,7 +122,7 @@ namespace Musou
         /// <summary>Разворачивается на бегу: занос, упор ногой и рывок обратно.</summary>
         public bool IsTurning { get; private set; }
         /// <summary>Стоит на земле, не приседает перед прыжком и не кувыркается: можно бить.</summary>
-        public bool CanStrike => !IsAirborne && windupLeft < 0f && !Dashing;
+        public bool CanStrike => !IsAirborne && windupLeft < 0f && !Dashing && !IsOut;
         /// <summary>Прыжок нажат, но ещё не начался.</summary>
         public bool WantsJump => sinceJumpAsked <= jumpBuffer;
         /// <summary>Куда игрок хочет бежать, в мире. Ноль, если никуда.</summary>
@@ -157,6 +159,8 @@ namespace Musou
             input = GetComponent<PlayerInputReader>();
             combat = GetComponent<PlayerCombat>();
             dash = GetComponent<PlayerDash>();
+            reel = GetComponent<PlayerReel>();
+            vitals = GetComponent<PlayerVitals>();
             animator = GetComponentInChildren<Animator>();
         }
 
@@ -204,7 +208,7 @@ namespace Musou
             if (IsSliding) animator.SetFloat(SpeedId, 0f, 0.05f, dt);
             else if (IsTurning) animator.SetFloat(SpeedId, runSpeed);
             else if (Striking) animator.SetFloat(SpeedId, Heading == Vector3.zero ? 0f : runSpeed);
-            else if (dash != null && dash.Leads) animator.SetFloat(SpeedId, 0f); // клип переката до конца ведёт PlayerDash
+            else if (Reeling || (dash != null && dash.Leads)) animator.SetFloat(SpeedId, 0f); // эти клипы до конца ведут PlayerReel и PlayerDash
             else animator.SetFloat(SpeedId, planar.magnitude, 0.08f, dt);
             bullet = Mathf.MoveTowards(bullet, IsBullet ? 1f : 0f, dt / 0.16f);
             float pose = Mathf.SmoothStep(0f, 1f, bullet);
@@ -219,13 +223,22 @@ namespace Musou
         /// <summary>Кувыркается, ноги ещё не на земле.</summary>
         public bool Dashing => dash != null && dash.IsDashing;
 
+        private bool Reeling => reel != null && reel.Leads;
+        /// <summary>Не слушается: пошатнулась от удара, сбита с ног, встаёт или умирает.</summary>
+        public bool IsOut => reel != null && reel.IsOut;
+        /// <summary>Играет клип «получила удар».</summary>
+        public bool IsHurt => reel != null && reel.IsHurt;
+        /// <summary>Кувыркается или пошатнулась: нажатое сейчас не пропадает, а ждёт, пока она снова сможет.</summary>
+        public bool HoldsPresses => Dashing || (reel != null && reel.IsStunned);
+        public bool IsDead => vitals != null && vitals.IsDead;
+
         /// <summary>Катится прямо через врага: тела перед ней не расступаются.</summary>
         public bool PassesThrough => dash != null && dash.IsThrough;
 
         private Vector3 WorldDirection()
         {
             var direction = new Vector3(input.Move.x, 0f, input.Move.y);
-            if (direction.sqrMagnitude < 0.04f) return Vector3.zero;
+            if (IsDead || direction.sqrMagnitude < 0.04f) return Vector3.zero;
             direction = direction.normalized; // бежим всегда в полную силу
             // «Вперёд» это куда смотрит игрок. Сама камера может облетать героиню на ударах и прыжках, управление от этого не уходит.
             if (look != null) return Quaternion.Euler(0f, look.Yaw, 0f) * direction;
@@ -235,6 +248,17 @@ namespace Musou
 
         private void Move(Vector3 direction, float dt)
         {
+            if (Reeling)
+            {
+                IsSliding = IsTurning = false;
+                Load = Vector3.zero;
+                courseRate = yawRate = 0f;
+                windupLeft = -1f;
+                planar = reel.Velocity;
+                DropGears();
+                return;
+            }
+
             if (Striking)
             {
                 IsSliding = IsTurning = false;
@@ -458,9 +482,9 @@ namespace Musou
         private void Jump(float dt)
         {
             if (input.JumpPressed) sinceJumpAsked = 0f;
-            else if (!Dashing) sinceJumpAsked += dt; // нажатый в кувырке прыжок ждёт, пока она встанет на ноги
+            else if (!HoldsPresses) sinceJumpAsked += dt; // нажатый в кувырке прыжок ждёт, пока она встанет на ноги
             // Прыжок прерывает удар, но не раньше, чем тот попадёт.
-            if (!IsAirborne && windupLeft < 0f && !Dashing && WantsJump && (combat == null || combat.CanLeave))
+            if (!IsAirborne && windupLeft < 0f && !Dashing && !IsOut && WantsJump && (combat == null || combat.CanLeave))
             {
                 sinceJumpAsked = 99f;
                 if (combat != null) combat.Leave();
@@ -497,13 +521,17 @@ namespace Musou
         }
 
         /// <summary>
-        /// По героине ударили. Возвращает false, если мимо: в кувырке и на «Сквозняке» её не задеть.
-        /// Здоровья и клипа «получила удар» ещё нет, поэтому пока только сгорает разгон.
+        /// По героине ударили: сгорает разгон, уходит здоровье. Возвращает false, если мимо: в кувырке, на «Сквозняке» и пока она лежит, её не задеть.
+        /// Крупный враг бьёт сильнее и роняет на землю. От обычного удара она шатается (PlayerReel, клипы Hurt_…), а посреди тяжёлого приёма,
+        /// на бегу и в прыжке её только качает (PlayerLean).
         /// </summary>
-        public bool TakeBlow(Vector3 way)
+        public bool TakeBlow(Vector3 way, bool big = false)
         {
-            if (Dashing || (combat != null && combat.RidesBlade)) return false;
+            if (Dashing || IsDead || (reel != null && reel.IsUntouchable) || (combat != null && combat.RidesBlade)) return false;
             DropGears();
+            if (big && reel != null) reel.Knock(way);
+            if (vitals != null) vitals.TakeBlow(big);
+            if (!big && reel != null) reel.Stagger(way);
             Struck?.Invoke(way);
             return true;
         }

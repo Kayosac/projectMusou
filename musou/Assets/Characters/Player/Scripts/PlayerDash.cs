@@ -61,7 +61,7 @@ namespace Musou
         private float Whole => stops ? Choose + Skid : Length;
         /// <summary>Начался перекат.</summary>
         public event Action Dashed;
-        /// <summary>«Сквозь» удался, увернулась от этого врага. Приходит после Dashed. Сюда же подключать возврат материальности.</summary>
+        /// <summary>«Сквозь» удался, увернулась от этого врага. Приходит после Dashed. Часть материальности возвращает PlayerVitals.</summary>
         public event Action<EnemyBody> Slipped;
         /// <summary>Вышла из кувырка и упёрлась ногой в землю.</summary>
         public event Action Planted;
@@ -81,7 +81,8 @@ namespace Musou
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
             // «Сквозняк» до щелчка и «Занавес» до выстрела не прервать: нажатие ждёт их конца.
-            bool waits = combat != null && !combat.CanBreak;
+            // То же, пока она пошатнулась от удара.
+            bool waits = (combat != null && !combat.CanBreak) || (player.HoldsPresses && !IsDashing);
             if (input.DashPressed) sinceAsked = 0f;
             else if (!waits || sinceAsked > buffer) sinceAsked += dt;
             sinceEnd += dt;
@@ -89,12 +90,12 @@ namespace Musou
             if (Leads)
             {
                 // Едва встала на ноги, удар и прыжок уже забирают её себе.
-                bool taken = (combat != null && combat.IsAttacking) || player.IsCrouching;
+                bool taken = (combat != null && combat.IsAttacking) || player.IsCrouching || player.IsOut;
                 if (taken) Stop();
                 else if (time >= Whole || player.IsAirborne || (stops && time >= Free && player.Wish != Vector3.zero)) Finish();
             }
             bool ready = Leads ? time >= Free + pause : sinceEnd >= pause;
-            if (ready && sinceAsked <= buffer && !player.IsAirborne && !player.IsCrouching && (combat == null || combat.CanBreak)) Begin();
+            if (ready && sinceAsked <= buffer && !player.IsOut && !player.IsAirborne && !player.IsCrouching && (combat == null || combat.CanBreak)) Begin();
             if (Leads) Advance(dt);
         }
 

@@ -1,184 +1,283 @@
 using System.Collections.Generic;
 using Unity.Collections;
+using Unity.Mathematics;
 using UnityEngine;
-using UnityEngine.Rendering;
+using Random = UnityEngine.Random;
 
 namespace Musou
 {
     /// <summary>
-    /// Толпа, сорвавшаяся со старого куска: болтает ногами и летит через пустоту вслед за героиней.
-    /// Только вид. Долетевшие исчезают в толще нового куска, а вылезает оттуда уже обычная толпа.
+    /// Враги, которые летят через пустоту: сорвались со своего куска и падают на тот, где героиня. Долетел — шлёпнулся и встал уже
+    /// обычным врагом. Пока она на висящем столбе, приземляться некуда, и они кружат роем вокруг.
+    /// Вдали это только картинка. Перед самой землёй или под выстрелом враг становится настоящим (EnemyCrowd.Dive), и его можно сбить.
+    /// Кого и когда сбросить, решает ShoreHerds, он же их рисует.
     /// </summary>
-    [DefaultExecutionOrder(1100)] // рисуется после камеры
-    public sealed class ShoreSwarm : MonoBehaviour
+    public sealed class ShoreSwarm
     {
-        private const float Life = 13f, Pull = 17f, Fastest = 27f;
+        private const float Fastest = 27f, Pull = 17f, Pace = 24f, Slam = 22f, Straighten = 0.45f, Patience = 14f;
+        private const float RealFor = 0.85f, RealNear = 30f; // за сколько секунд до земли и как близко к героине становится настоящим
+        public const float Weight = 28f; // так же падают все, кого подбросило ударом
+        public const float Middle = 0.9f; // от стоп до середины тела, м
 
         private struct Flier
         {
-            // В пространстве, а не в сцене: мир может повернуться, пока он летит.
-            public Vector3 At, Speed, Axis, Aim;
+            public CrowdAgent Who;
+            // Всё в пространстве, а не в сцене: мир может повернуться, пока он летит.
+            public Vector3 At, Speed, From, Push, Axis, Aim;
             public Quaternion Turn;
-            public float Spin, Wait, Age, Seed, Scale;
+            /// <summary>Куда падает и где именно, в координатах куска. Пусто — кружит.</summary>
+            public ShoreBody To;
+            public Vector3 Spot;
+            public float Yaw, Spin, Since, Span, Age;
+            public bool Landed;
         }
 
-        private readonly List<CrowdAgent> agents = new List<CrowdAgent>();
         private readonly List<Flier> fliers = new List<Flier>();
         private ShoreSpace space;
-        private ShoreBody from;
         private EnemyCrowd crowd;
-        private NativeArray<EnemyCrowdView.Instance> instances;
-        private int[] counts, starts, bucketOf;
+        private EnemyCrowdBake bake;
+        private float quiet;
 
         public int Count => fliers.Count;
+        /// <summary>Сколько уже долетело.</summary>
+        public int Arrived { get; private set; }
 
-        public void Bind(EnemyCrowd source) => crowd = source;
-        public void Clear() => fliers.Clear();
-
-        private void OnDestroy()
-        {
-            if (instances.IsCreated) instances.Dispose();
-        }
-
-        /// <summary>Забирает толпу такой, какой она стоит сейчас.</summary>
-        public void Take(ShoreSpace world, ShoreBody old, ShoreBody to)
+        public void Bind(ShoreSpace world, EnemyCrowd source)
         {
             space = world;
-            if (crowd == null || crowd.Field == null) return;
-            crowd.CopyTo(agents);
-            if (agents.Count == 0) return;
-            from = old;
-            ShorePose back = world.World.Inverse;
-            Vector3 up = old.Now.Turn * Vector3.up, hero = world.Hero;
-            foreach (CrowdAgent a in agents)
+            crowd = source;
+            bake = source.Bake;
+            Clear();
+        }
+
+        public void Clear() => fliers.Clear();
+
+        /// <summary>Срывает врага с места. Место и скорость в пространстве.</summary>
+        public void Throw(CrowdAgent who, Vector3 at, Quaternion turn, Vector3 speed)
+        {
+            Prepare(ref who, bake);
+            var f = new Flier { Who = who, At = at, Turn = turn, Speed = speed, Axis = Random.onUnitSphere, Aim = Random.insideUnitSphere, Spin = Random.Range(40f, 230f), Age = Random.Range(0f, 3f) };
+            Dive(ref f, space.Current);
+            fliers.Add(f);
+        }
+
+        /// <summary>Из чего он будет вставать, решаем сразу: перед самой землёй он уже должен быть в этой позе.</summary>
+        public static void Prepare(ref CrowdAgent who, EnemyCrowdBake bake)
+        {
+            who.Birth = (byte)(Random.Range(0, bake.groundBirths) + 1);
+            who.Phase = Landing(bake.births[who.Birth - 1].length);
+            who.Walk = who.Speed = who.Fall = 0f;
+            who.Running = 0;
+        }
+
+        /// <summary>
+        /// С какого места клип появления похож на приземление. Клипы узнаём по длине: в коротком враг вылетает пробкой
+        /// и падает на ноги, в среднем стоит на четвереньках, в длинном сидит на заду.
+        /// </summary>
+        private static float Landing(float length) => length < 4f ? 0.56f : length < 4.65f ? 0.69f : 0.645f;
+
+        /// <summary>Выбирает место на этом куске. Нет места — пока кружит.</summary>
+        private void Dive(ref Flier f, ShoreBody to)
+        {
+            f.To = null;
+            if (to?.Ground == null || !FindSpot(to, out f.Spot, out f.Yaw)) return;
+            f.To = to;
+            f.From = f.At;
+            f.Push = f.Speed;
+            f.Since = 0f;
+            f.Span = Mathf.Clamp(Vector3.Distance(f.At, to.Now.Point(f.Spot)) / Pace, 1.1f, 5f) * Random.Range(0.9f, 1.15f);
+        }
+
+        /// <summary>Место рядом с героиней, чаще там, куда она смотрит.</summary>
+        private bool FindSpot(ShoreBody to, out Vector3 spot, out float yaw)
+        {
+            Vector3 hero = to.Home.InverseTransformPoint(space.Hero), shift = to.Offset;
+            hero.x = Mathf.Clamp(hero.x, 4f - to.Half.x, to.Half.x - 4f);
+            hero.z = Mathf.Clamp(hero.z, 4f - to.Half.y, to.Half.y - 4f);
+            Vector3 ahead = to.Home.InverseTransformDirection(Camera.main != null ? Camera.main.transform.forward : Vector3.forward);
+            EnemyCrowdField field = to.Ground.Field;
+            for (int attempt = 0; attempt < 5; attempt++)
             {
-                if (a.Birth != 0) continue; // недолезшие остаются в земле
-                Vector3 at = a.ShownPos;
-                float far = Vector3.Distance(at, hero);
-                fliers.Add(new Flier
-                {
-                    At = back.Point(at), Turn = back.Turn * Quaternion.Euler(0f, a.ShownYaw * Mathf.Rad2Deg, 0f), Seed = a.Seed, Scale = a.Scale,
-                    Speed = up * Random.Range(3f, 7.5f) + Random.insideUnitSphere * 1.5f,
-                    Axis = Random.onUnitSphere, Spin = Random.Range(40f, 230f), Aim = Random.insideUnitSphere,
-                    // Срываются волной: сначала ближние.
-                    Wait = far * 0.022f + Random.Range(0f, 0.45f),
-                });
+                float side = Mathf.Atan2(ahead.x, ahead.z) + (Random.value < 0.65f ? Random.Range(-1.1f, 1.1f) : Random.Range(-Mathf.PI, Mathf.PI)), far = Random.value < 0.3f ? Random.Range(2.5f, 6f) : Random.Range(6f, 26f);
+                Vector3 at = hero + new Vector3(Mathf.Sin(side) * far, 0f, Mathf.Cos(side) * far);
+                int node = field.NearestStand(at + shift, 2.5f, true);
+                if (node < 0) continue;
+                float2 p = field.Grid.Center(field.Grid.CellOf(node));
+                spot = new Vector3(p.x, field.Floor[node], p.y) - shift;
+                yaw = Mathf.Atan2(hero.x - spot.x, hero.z - spot.z) + Random.Range(-0.6f, 0.6f);
+                return true;
             }
+            spot = default;
+            yaw = 0f;
+            return false;
         }
 
-        private void LateUpdate()
+        public void Fly(float dt)
         {
-            if (space == null || space.Current == null || fliers.Count == 0) return;
-            Fly(WorldTime.DeltaTime);
-            Draw(Camera.main);
-        }
-
-        private void Fly(float dt)
-        {
-            ShoreBody to = space.Current;
-            bool stone = to.Piece == null;
             for (int i = fliers.Count - 1; i >= 0; i--)
             {
                 Flier f = fliers[i];
                 f.Age += dt;
-                if (f.Age > Life + f.Seed * 3f || (to == from && f.Wait > 0f))
-                {
-                    Remove(i);
-                    continue;
-                }
-                if ((f.Wait -= dt) > 0f)
-                {
-                    fliers[i] = f;
-                    continue;
-                }
-                // К столбу летят мимо, широким роем. В кусок врезаются снизу и с боков.
-                Vector3 aim = stone
-                    ? to.Now.Point(f.Aim * 34f + new Vector3(0f, 6f, 0f))
-                    : to.Now.Point(new Vector3(f.Aim.x * to.Half.x * 0.8f, -9f, f.Aim.z * to.Half.y * 0.8f));
-                Vector3 way = aim - f.At;
-                f.Speed = Vector3.ClampMagnitude(f.Speed + way.normalized * (Pull * dt), Fastest);
-                f.At += f.Speed * dt;
-                f.Turn = Quaternion.AngleAxis(f.Spin * dt, f.Axis) * f.Turn;
-                if (!stone)
-                {
-                    Vector3 local = to.Now.Unpoint(f.At);
-                    if (local.y < 0.3f && Mathf.Abs(local.x) < to.Half.x && Mathf.Abs(local.z) < to.Half.y)
-                    {
-                        Remove(i);
-                        continue;
-                    }
-                }
-                fliers[i] = f;
+                if (f.To != space.Current && space.Current.Piece != null) Dive(ref f, space.Current); // пока летел, она уже перебралась на другой кусок
+                else if (f.To == null && f.Age > Patience) Dive(ref f, Closest(f.At)); // надоело кружить
+                if (f.To == null) Roam(ref f, dt);
+                else Fall(ref f, dt);
+                if (Closes(f)) fliers.RemoveAt(i);
+                else fliers[i] = f;
             }
         }
 
-        private void Remove(int i)
+        /// <summary>Вот-вот упадёт рядом с героиней: дальше летит настоящий враг. Метит туда же и долетит за то же время.</summary>
+        private bool Closes(in Flier f)
         {
-            fliers[i] = fliers[fliers.Count - 1];
-            fliers.RemoveAt(fliers.Count - 1);
+            float left = f.Span - f.Since;
+            if (f.To == null || left > RealFor || left < 0.12f || space.IsTurning || crowd.Here != f.To.Ground) return false;
+            Vector3 at = space.World.Point(f.At), end = f.To.Home.TransformPoint(f.Spot);
+            if ((end - space.Hero).sqrMagnitude > RealNear * RealNear) return false;
+            Vector3 speed = space.World.Turn * f.Speed;
+            speed = new Vector3((end.x - at.x) / left, speed.y, (end.z - at.z) / left);
+            CrowdAgent who = f.Who;
+            who.Yaw = f.Yaw;
+            return crowd.Dive(who, at, speed, 2f * (at.y + speed.y * left - end.y) / (left * left));
         }
 
-        private void Draw(Camera camera)
+        /// <summary>По отрезку сейчас ударят: все, кто рядом с ним, становятся настоящими. Отрезок на высоте середины тела.</summary>
+        public void Wake(Vector3 from, Vector3 to, float radius)
         {
-            EnemyCrowdBake bake = crowd.Bake;
-            if (camera == null || fliers.Count == 0) return;
-            int frames = bake.Frames, details = bake.details.Length, buckets = frames * details, count = fliers.Count;
-            if (counts == null || counts.Length != buckets)
+            // Дальше десяти метров бьёт только выстрел навскидку. Если на линии никого, пуля сама находит ближайшего летящего в той стороне.
+            bool seeks = (to - from).sqrMagnitude > 100f;
+            int best = -1;
+            float closest = Mathf.Min((to - from).magnitude, 18f);
+            Vector3 way = (to - from).normalized;
+            for (int i = fliers.Count - 1; i >= 0; i--)
             {
-                counts = new int[buckets];
-                starts = new int[buckets];
+                Vector3 middle = MiddleOf(fliers[i]);
+                if (ShoreHerds.Beside(middle, from, to) <= radius + 0.55f)
+                {
+                    seeks = false;
+                    if (Real(fliers[i], middle)) fliers.RemoveAt(i);
+                    continue;
+                }
+                if (!seeks) continue;
+                Vector3 off = middle - from;
+                if (off.magnitude >= closest || Mathf.Abs(off.y) > 6f || Vector3.Angle(way, new Vector3(off.x, 0f, off.z)) > 55f) continue;
+                closest = off.magnitude;
+                best = i;
             }
-            if (bucketOf == null || bucketOf.Length < count) bucketOf = new int[Mathf.NextPowerOfTwo(count)];
-            if (!instances.IsCreated || instances.Length < count)
-            {
-                if (instances.IsCreated) instances.Dispose();
-                instances = new NativeArray<EnemyCrowdView.Instance>(Mathf.NextPowerOfTwo(count), Allocator.Persistent);
-            }
+            if (seeks && best >= 0 && Real(fliers[best], MiddleOf(fliers[best]))) fliers.RemoveAt(best);
+        }
 
-            System.Array.Clear(counts, 0, buckets);
-            Vector3 eye = camera.transform.position;
-            float tick = Mathf.Floor(Time.time * 12f) / 12f; // тот же рисованный темп, что у всей толпы
+        /// <summary>Прицельная пуля: только те, кого она задевает.</summary>
+        public void Wake(Vector3 from, Vector3 way, float reach, float wide)
+        {
+            for (int i = fliers.Count - 1; i >= 0; i--)
+                if (Hit(fliers[i], from, way, reach, wide, out _, out Vector3 spot) && Real(fliers[i], spot)) fliers.RemoveAt(i);
+        }
+
+        public bool Sight(Vector3 from, Vector3 way, ref float distance, float wide)
+        {
+            bool found = false;
+            foreach (Flier f in fliers)
+            {
+                if (!Hit(f, from, way, distance, wide, out float near, out _)) continue;
+                distance = near;
+                found = true;
+            }
+            return found;
+        }
+
+        private bool Hit(in Flier f, Vector3 from, Vector3 way, float reach, float wide, out float distance, out Vector3 spot)
+        {
+            Vector3 up = space.World.Turn * f.Turn * Vector3.up;
+            return ShoreHerds.OnLine(MiddleOf(f) - up * Middle, up, from, way, reach, wide, out distance, out spot);
+        }
+
+        private Vector3 MiddleOf(in Flier f) => space.World.Point(f.At + (f.To != null ? f.To.Now.Turn * Vector3.up : Vector3.up) * Middle);
+
+        /// <summary>Сбит на лету: дальше падает на героинин пол, куда придётся.</summary>
+        private bool Real(in Flier f, Vector3 middle)
+        {
+            CrowdAgent who = f.Who;
+            Vector3 speed = space.World.Turn * f.Speed;
+            who.Yaw = Mathf.Atan2(-speed.x, -speed.z);
+            return crowd.Dive(who, middle + Vector3.down * Middle, speed, Weight);
+        }
+
+        private ShoreBody Closest(Vector3 at)
+        {
+            ShoreBody best = null;
+            foreach (ShoreBody body in space.Bodies)
+                if (body.Ground != null && (best == null || (body.Now.At - at).sqrMagnitude < (best.Now.At - at).sqrMagnitude)) best = body;
+            return best;
+        }
+
+        /// <summary>По дуге: сначала туда, куда толкнулся, в конце отвесно вниз.</summary>
+        private void Fall(ref Flier f, float dt)
+        {
+            ShorePose to = f.To.Now;
+            Vector3 up = to.Turn * Vector3.up, end = to.Point(f.Spot), before = f.At;
+            f.Since += dt;
+            float s = Mathf.Min(f.Since / f.Span, 1f), s2 = s * s, s3 = s2 * s;
+            f.At = f.From * (2f * s3 - 3f * s2 + 1f) + f.Push * (f.Span * (s3 - 2f * s2 + s)) + end * (3f * s2 - 2f * s3) + up * (-Slam * f.Span * (s3 - s2));
+            if (dt > 0f) f.Speed = (f.At - before) / dt;
+            if (f.Span - f.Since > Straighten) f.Turn = Quaternion.AngleAxis(f.Spin * dt, f.Axis) * f.Turn;
+            else f.Turn = Quaternion.Slerp(f.Turn, to.Turn * Quaternion.Euler(0f, f.Yaw * Mathf.Rad2Deg, 0f), 1f - Mathf.Exp(-14f * dt));
+            f.Landed = s >= 1f;
+        }
+
+        /// <summary>Широким роем вокруг столба, на котором она стоит.</summary>
+        private void Roam(ref Flier f, float dt)
+        {
+            Vector3 aim = space.Current.Now.Point(f.Aim * 34f + new Vector3(0f, 6f, 0f));
+            f.Speed = Vector3.ClampMagnitude(f.Speed + (aim - f.At).normalized * (Pull * dt), Fastest);
+            f.At += f.Speed * dt;
+            f.Turn = Quaternion.AngleAxis(f.Spin * dt, f.Axis) * f.Turn;
+        }
+
+        /// <summary>Долетевшие становятся обычными врагами. Звать после отрисовки, иначе на кадр пропадут.</summary>
+        public void Land()
+        {
+            quiet -= Time.deltaTime;
+            for (int i = fliers.Count - 1; i >= 0; i--)
+            {
+                Flier f = fliers[i];
+                if (!f.Landed) continue;
+                fliers.RemoveAt(i);
+                f.Who.Yaw = f.Yaw;
+                Vector3 at = f.Spot + f.To.Offset;
+                // Мир ещё доворачивается, и толпа на кусок не перешла: ждать её будет вместе с местными.
+                bool here = crowd.Here == f.To.Ground;
+                if (!(here ? crowd.Accept(f.Who, at, 2f) : f.To.Ground.Herd != null && f.To.Ground.Herd.Accept(f.Who, at, 2f))) continue;
+                Arrived++;
+                if (!here || quiet > 0f) continue;
+                Vector3 seen = f.To.Home.TransformPoint(f.Spot);
+                if ((seen - space.Hero).sqrMagnitude > 30f * 30f) continue;
+                DustFx.Ring(seen, Vector3.zero, 0.55f);
+                quiet = 0.05f;
+            }
+        }
+
+        public void Fill(NativeArray<CrowdInstance> into, ref int count)
+        {
             ShorePose world = space.World;
-            for (int i = 0; i < count; i++)
+            float tick = Mathf.Floor(Time.time * 12f) / 12f; // тот же рисованный темп, что у всей толпы
+            foreach (Flier f in fliers)
             {
-                Flier f = fliers[i];
-                int detail = Vector3.Distance(world.Point(f.At), eye) < 26f ? 0 : details - 1;
-                // Бегут по воздуху, каждый в своём темпе.
-                int pose = bake.idleFrames + (int)(Mathf.Repeat(tick * (0.9f + f.Seed) + f.Seed * 7f, 1f) * bake.runFrames) % bake.runFrames;
-                bucketOf[i] = detail * frames + pose;
-                counts[bucketOf[i]]++;
-            }
-            for (int bucket = 0, start = 0; bucket < buckets; bucket++)
-            {
-                starts[bucket] = start;
-                start += counts[bucket];
-                counts[bucket] = 0;
-            }
-            for (int i = 0; i < count; i++)
-            {
-                Flier f = fliers[i];
-                // Крутится вокруг живота, а не вокруг пяток.
-                Quaternion turn = world.Turn * f.Turn;
-                Vector3 at = world.Point(f.At) + (f.Wait > 0f ? Vector3.zero : world.Turn * f.Turn * Vector3.up * -0.9f + world.Turn * (from != null ? from.Now.Turn : Quaternion.identity) * Vector3.up * 0.9f);
-                Matrix4x4 matrix = Matrix4x4.TRS(at, turn, Vector3.one * f.Scale);
-                int bucket = bucketOf[i];
-                instances[starts[bucket] + counts[bucket]++] = new EnemyCrowdView.Instance { objectToWorld = matrix, prevObjectToWorld = matrix };
-            }
-
-            var box = new Bounds(eye, Vector3.one * 2000f);
-            for (int bucket = 0; bucket < buckets; bucket++)
-            {
-                if (counts[bucket] == 0) continue;
-                EnemyCrowdBake.Detail detail = bake.details[bucket / frames];
-                int parts = detail.materials.Length;
-                for (int part = 0; part < parts; part++)
+                float seed = f.Who.Seed;
+                int frame;
+                if (f.To != null && f.Span - f.Since < Straighten)
                 {
-                    var draw = new RenderParams(bake.materials[detail.materials[part]])
-                    {
-                        worldBounds = box, receiveShadows = true, shadowCastingMode = ShadowCastingMode.Off, motionVectorMode = MotionVectorGenerationMode.Camera,
-                    };
-                    Graphics.RenderMeshInstanced(draw, detail.mesh, bucket % frames * parts + part, instances, Mathf.Min(counts[bucket], 1000), starts[bucket]);
+                    EnemyCrowdBake.Birth birth = bake.births[f.Who.Birth - 1];
+                    frame = birth.firstFrame + Mathf.Min((int)(f.Who.Phase * birth.frames), birth.frames - 1);
                 }
+                else frame = bake.idleFrames + (int)(Mathf.Repeat(tick * (0.9f + seed) + seed * 7f, 1f) * bake.runFrames) % bake.runFrames; // бежит по воздуху
+                // Крутится вокруг живота, а не вокруг пяток. К земле это сходит на нет.
+                float belly = f.To == null ? 0.9f : 0.9f * Mathf.Clamp01((f.Span - f.Since) / Straighten);
+                Vector3 up = f.To != null ? f.To.Now.Turn * Vector3.up : Vector3.up;
+                into[count++] = new CrowdInstance
+                {
+                    Pos = world.Point(f.At + (up - f.Turn * Vector3.up) * belly), Tilt = world.Turn * f.Turn, Scale = f.Who.Scale, Frame = frame, Far = 0.9f + seed * 0.2f,
+                };
             }
         }
     }

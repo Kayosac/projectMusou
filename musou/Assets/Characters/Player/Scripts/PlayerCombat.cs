@@ -11,6 +11,7 @@ namespace Musou
     /// ЛКМ в момент прилёта — «Возврат», ПКМ по застрявшей катане — «Гвоздик», ЛКМ на бегу — «Сквозняк» с пятью выходами,
     /// ЛКМ после уклонения «Сквозь» — «Ответ». ПКМ стреляет, а каким из пяти выстрелов, решает число ударов серии до него.
     /// Если ПКМ не отпускать, она прицеливается (PlayerAim), мир вязнет, а отпущенная кнопка стреляет навылет.
+    /// Каждое нажатие ПКМ стоит один заряд (PlayerCharges), выстрелы в такт ударам ног бесплатны.
     /// Перекат (PlayerDash) прерывает любой удар, кроме «Занавеса» до выстрела.
     /// Когда удар попадает и когда принимает следующее нажатие, берём из Combat.json аниматора,
     /// а силу, размах и урон — из списков ниже. Двигает героиню PlayerController: он спрашивает отсюда Velocity.
@@ -219,6 +220,7 @@ namespace Musou
         private EnemyCrowd crowd;
         private Animator animator;
         private PlayerAim aim;
+        private PlayerCharges charges;
         private PlayerCamera view;
 
         // Прицел живёт как удар без касаний: длится, пока держат кнопку, и его можно прервать чем угодно.
@@ -287,6 +289,12 @@ namespace Musou
         public bool CanLeave => !IsAttacking || (frozen <= 0f && time >= strike.timing.next && strike != draft);
         /// <summary>Перекат прерывает всё, даже замах и хитстоп. Не пускают его только «Сквозняк» до щелчка и «Занавес» до выстрела.</summary>
         public bool CanBreak => !IsAttacking || (strike == draft ? nextBlow > 0 && frozen <= 0f : strike != guns[4] || nextShot > 0);
+        /// <summary>
+        /// Тяжёлый приём, который удар обычного врага не сбивает: последний удар серии, «Сто порезов», «В упор», «Занавес» и выстрел
+        /// из прицела. Пока он не попал, её только качает. Остальные удары пропущенный кулак обрывает.
+        /// </summary>
+        public bool StandsFirm => IsAttacking && !CanLeave && (strike == series[series.Length - 1] || strike == flurry || strike == guns[3] || strike == guns[4]
+            || strike == aimShot || strike == airAimShot);
         /// <summary>«Сквозняк»: клинок неподвижен, режет её собственная скорость.</summary>
         public bool RidesBlade => IsAttacking && strike == draft;
         /// <summary>«Сквозняк» и выходы, после которых она бежит дальше. Для камеры бег не прерывался.</summary>
@@ -313,6 +321,7 @@ namespace Musou
             flight = GetComponent<KatanaFlight>();
             lines = GetComponent<StrikeLines>();
             aim = GetComponent<PlayerAim>();
+            charges = GetComponent<PlayerCharges>();
             animator = GetComponentInChildren<Animator>();
 
             Timing[] all = JsonUtility.FromJson<Timings>(timings.text).clips;
@@ -474,7 +483,7 @@ namespace Musou
 
         private void Listen(float dt)
         {
-            if (!player.Dashing) // нажатое в кувырке сработает, как только она встанет на ноги
+            if (!player.HoldsPresses) // нажатое в кувырке сработает, как только она встанет на ноги
             {
                 sincePress += dt;
                 sinceShot += dt;
@@ -484,15 +493,17 @@ namespace Musou
             replyLeft -= dt;
             // Ушла от него или он уже упал: колоть назад некого.
             if (replyLeft > 0f && (replyTo == null || !replyTo.IsAlive || (player.CanStrike && (replyTo.transform.position - transform.position).sqrMagnitude > ReplyRange * ReplyRange))) replyLeft = 0f;
+            // Зарядов нет: щёлкнула вхолостую, и для серии этого нажатия не было.
+            bool shoots = input.ShotPressed && !player.IsDead && (charges == null || charges.Press());
             if (IsAttacking && strike == draft && time > DraftDeaf)
             {
                 if (input.AttackPressed) exit = Exit.Katana;
-                if (input.ShotPressed) exit = Exit.Shot;
+                if (shoots) exit = Exit.Shot;
                 if (input.JumpPressed) exit = Exit.Jump;
             }
-            if (input.ShotPressed) sinceShot = 0f;
+            if (shoots) sinceShot = 0f;
             held = input.AttackHeld ? held + dt : 0f;
-            shotHeld = input.ShotHeld ? shotHeld + dt : 0f;
+            shotHeld = input.ShotHeld && (charges == null || !charges.IsDud) ? shotHeld + dt : 0f;
             if (!input.AttackPressed) return;
 
             sincePress = held = 0f;
@@ -506,6 +517,9 @@ namespace Musou
         }
 
         private bool IsHeld => held >= holdTime && !holdSpent;
+
+        /// <summary>Списывает заряд за нынешнее нажатие ПКМ, второй раз за него же не берёт.</summary>
+        private bool Pay() => charges == null || charges.Pay();
 
         /// <summary>Отвечает на нажатия: начинает следующий удар, если он уже можно. true — ответила или ждёт такта.</summary>
         private bool Answer()
@@ -534,7 +548,7 @@ namespace Musou
             }
             if (!CanLeave) return false;
             // Держит ПКМ: первый выстрел уже был, рука осталась поднятой. Новое нажатие ЛКМ важнее.
-            if (aim != null && !IsAiming && !Shoots && !pressed && shotHeld >= aimHold)
+            if (aim != null && !IsAiming && !Shoots && !pressed && shotHeld >= aimHold && Pay())
             {
                 Raise();
                 return true;
@@ -542,15 +556,15 @@ namespace Musou
 
             if (flight.IsAway)
             {
-                if (flight.IsStuck && sinceShot <= buffer) Begin(nail);
-                else if (Shoots) BeginShot(0);
+                if (flight.IsStuck && sinceShot <= buffer && Pay()) Begin(nail);
+                else if (Shoots && Pay()) BeginShot(0);
                 // Катана вот-вот вернётся: ногой уже не бьём, нажатие подождёт и начнёт серию.
                 else if (pressed && flight.ArrivesIn > catchWindow.x) Begin(kicks[Follows(kicks, out int kick) ? (kick + 1) % kicks.Length : 0]);
                 else return false;
                 return true;
             }
 
-            if (Shoots) BeginShot(Follows(series, out int struck) ? struck + 1 : 0);
+            if (Shoots && Pay()) BeginShot(Follows(series, out int struck) ? struck + 1 : 0);
             else if (pressed && replyLeft > 0f) Begin(reply);
             else if (IsAttacking && IsHeld) Begin(toss);
             else if (pressed)
@@ -637,7 +651,7 @@ namespace Musou
             if (!Floats)
             {
                 Leave(); // слетела с края посреди удара
-                if (aim == null || shotHeld < aimHold || player.VerticalSpeed > airAimFrom || player.TimeToGround < 0.2f) return;
+                if (aim == null || shotHeld < aimHold || player.VerticalSpeed > airAimFrom || player.TimeToGround < 0.2f || player.IsOut || !Pay()) return;
                 Hover();
             }
             float before = time;
@@ -732,7 +746,7 @@ namespace Musou
             if (frozen > 0f || time < draft.timing.next) return;
             bool steers = player.Heading.sqrMagnitude > 0.01f;
             if (exit == Exit.Jump) Begin(draftJump);
-            else if (exit == Exit.Shot) Begin(draftShot);
+            else if (exit == Exit.Shot && Pay()) Begin(draftShot);
             else if (exit == Exit.Katana) Begin(draftKatana);
             else if (steers && Vector3.Angle(transform.forward, player.Heading) <= 100f) Begin(draftRun);
             else if (steers || time >= draftWait) Begin(draftTurn);

@@ -57,6 +57,7 @@ Shader "Musou/Blood/Mark"
             #include "BloodCore.hlsl"
 
             float4 _Color; // w глянец
+            float _Clock;  // часы крови, секунды: по ним шейдер сам знает, как далеко стекло
 
             void GetSurfaceData(FragInputs input, float3 V, PositionInputs posInput, float angleFadeFactor, out DecalSurfaceData surfaceData)
             {
@@ -70,6 +71,12 @@ Shader "Musou/Blood/Mark"
 
                 float4x4 data = UNITY_ACCESS_INSTANCED_PROP(Decal, _NormalToWorld);
                 float kind = data[3][0], seed = data[3][1], grow = data[3][2], run = data[3][3], field;
+                if (kind < 3.5)
+                {
+                    // Здесь лежит время появления. 2,4 с ползёт, то же число в BloodMarks.cs.
+                    float left = 1.0 - saturate((_Clock - grow) / 2.4);
+                    grow = 1.0 - left * left;
+                }
                 if (kind < 0.5)
                 {
                     // Коробка опущена на половину потёков, середина удара выше её центра.

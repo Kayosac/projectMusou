@@ -26,7 +26,26 @@ namespace Musou
             internal EnemyCrowdNests Nests;
             internal Bounds Place;
             internal Vector3 At;
+            /// <summary>Больше стольких здесь не поместится. 0 — сколько угодно.</summary>
+            public int Most;
+            /// <summary>Кто живёт здесь, пока толпа на другом куске. Пусто, если кусок не заселяли.</summary>
+            public EnemyCrowdHerd Herd { get; internal set; }
         }
+
+        /// <summary>
+        /// Враги, которых ведёт не толпа, а уровень: живут на соседних кусках, летят. Бой о них не знает и спрашивает толпу,
+        /// а она передаёт вопрос дальше.
+        /// </summary>
+        public interface IBeyond
+        {
+            /// <summary>Сейчас по этому отрезку ударят: кто рядом, пусть станет настоящим (Dive). Отрезок на высоте стоп.</summary>
+            void Wake(Vector3 from, Vector3 to, float radius);
+            /// <summary>Сейчас сюда прилетит прицельная пуля: кто на линии, пусть станет настоящим.</summary>
+            void Wake(Vector3 from, Vector3 way, float reach, float wide);
+            /// <summary>То же, что Sight у толпы.</summary>
+            bool Sight(Vector3 from, Vector3 way, float reach, float wide, out float distance);
+        }
+
         private static readonly ProfilerMarker ReadTime = new ProfilerMarker("Musou.Crowd.Read"), BirthTime = new ProfilerMarker("Musou.Crowd.Birth"), PathTime = new ProfilerMarker("Musou.Crowd.Path"), WaitTime = new ProfilerMarker("Musou.Crowd.Wait");
 
         [Header("Сколько и откуда")]
@@ -58,6 +77,7 @@ namespace Musou
         private readonly List<int> fallen = new List<int>();
         private readonly List<float2> justBorn = new List<float2>();
         private PlayerController player;
+        private Ground here;
         private EnemyCrowdField field;
         private EnemyCrowdView view;
         private EnemyCrowdNests nests;
@@ -87,6 +107,18 @@ namespace Musou
         public EnemyCrowdView View => view;
         public EnemyCrowdNests Nests => nests;
         public EnemyCrowdBake Bake => bake;
+        /// <summary>На каком куске толпа сейчас. Пусто, если уровень не из кусков или она ни на каком.</summary>
+        public Ground Here => here;
+        /// <summary>Столько мест толпа бережёт для тех, кто придёт с других кусков. Остальные вылезают из земли.</summary>
+        public int Spare { get; set; }
+        public IBeyond Beyond { get; set; }
+        public CrowdLook Look => look;
+        internal CrowdNature Nature => nature;
+        internal int CrowdCost => crowdCost;
+        internal float RunClipSpeed => runClipSpeed;
+        internal NativeArray<float> RunToIdle => runToIdle;
+        internal NativeArray<float> IdleToRun => idleToRun;
+        internal NativeArray<EnemyCrowdBake.Birth> Births => births;
         /// <summary>Сколько миллисекунд главный поток ждал шага толпы в прошлом кадре.</summary>
         public float WaitMilliseconds { get; private set; }
 
@@ -96,6 +128,10 @@ namespace Musou
             get => count;
             set => count = math.clamp(value, 0, 8000);
         }
+
+        /// <summary>То же, но с поправкой на тесноту: на маленьком куске всем не поместиться.</summary>
+        public int Room => RoomOn(here);
+        public int RoomOn(Ground place) => place != null && place.Most > 0 ? math.min(count, place.Most) : count;
 
         /// <summary>Враг по номеру. Номера держатся до ближайшего RemoveAt.</summary>
         public CrowdAgent this[int index]
@@ -111,15 +147,19 @@ namespace Musou
 
         private void Update()
         {
-            if (field == null) return;
+            if (field == null)
+            {
+                if (Count > 0) Drift();
+                return;
+            }
             EnemyFrames.Rate = look.poseRate;
-            while (Count > count) Drop(Count - 1);
+            while (Count > Room) Drop(Count - 1);
             BeginStep(math.min(Time.deltaTime, 0.05f) * WorldTime.Pace);
         }
 
         private void LateUpdate()
         {
-            if (field == null)
+            if (field == null && Count == 0)
             {
                 view?.Hide();
                 return;
@@ -196,18 +236,34 @@ namespace Musou
             return survey;
         }
 
-        /// <summary>Переводит толпу на другой кусок. Прежние враги исчезают, на новом вылезают новые. null — толпы пока нет.</summary>
+        /// <summary>Заселяет кусок: пока толпа на другом, здесь живёт столько своих врагов. Звать после Begin.</summary>
+        public void Populate(Ground place, int amount)
+        {
+            if (view != null && place.Herd == null) place.Herd = new EnemyCrowdHerd(this, place, amount);
+        }
+
+        /// <summary>
+        /// Переводит толпу на другой кусок. Прежние враги остаются жить на своём, а живущие на новом становятся толпой.
+        /// Если кусок не заселяли, на нём все просто исчезают. null — толпы пока нет.
+        /// </summary>
         /// <param name="at">На сколько кусок сдвинут от того места, где его снимали. Повёрнут он быть не должен.</param>
         public void Settle(Ground next, Vector3 at)
         {
             FinishStep();
-            while (Count > 0) Drop(Count - 1);
+            // Пока толпы нет, в ней бывают только сбитые в полёте: они просто падают дальше.
+            bool falling = here == null;
+            if (here?.Herd != null)
+                for (int i = 0; i < Count; i++)
+                    if (agents[i].Held == 0 && field.Floor[agents[i].Node] > CrowdGrid.NoFloor) here.Herd.Add(agents[i]); // сорвавшиеся с края не в счёт
+            while (Count > 0 && !falling) Drop(Count - 1);
+            here = next;
             fallen.Clear();
             justBorn.Clear();
             birthDue = 0f;
             field = next?.Field;
             nests = next?.Nests;
             if (next == null) return;
+            next.Herd?.Finish();
             Vector3 by = at - next.At;
             next.Field.Shift(by);
             next.Nests.Shift(by);
@@ -216,15 +272,90 @@ namespace Musou
             area = next.Place;
             Spread(area);
             sincePath = 0f;
+            for (int i = 0; i < Count; i++)
+            {
+                CrowdAgent a = agents[i];
+                a.Node = NodeAt(a.Pos);
+                agents[i] = this.next[i] = a;
+            }
+            if (next.Herd != null) Recall(next.Herd, by);
             field.Refresh(player.transform.position, agents, Count, crowdCost);
         }
 
-        /// <summary>Все враги, какие они сейчас: чтобы показать их где-то ещё, когда толпа уйдёт с куска.</summary>
-        public void CopyTo(List<CrowdAgent> list)
+        /// <summary>Живущие на куске становятся толпой, каждый там, где стоит.</summary>
+        private void Recall(EnemyCrowdHerd herd, float3 by)
+        {
+            int amount = math.min(herd.Count, Room - Count);
+            Reserve(Count + amount);
+            for (int i = 0; i < amount; i++)
+            {
+                CrowdAgent a = herd[i];
+                a.Pos += by;
+                a.Show();
+                agents[Count] = next[Count] = a;
+                Count++;
+            }
+            herd.Clear();
+        }
+
+        /// <summary>
+        /// Летящий враг становится настоящим: с этого мига его можно сбить. Не сбили — приземлится и вольётся в толпу,
+        /// поднимаясь клипом who.Birth с места who.Phase. false — свободных живых врагов сейчас нет.
+        /// </summary>
+        /// <param name="down">Ускорение вниз, м/с².</param>
+        public bool Dive(CrowdAgent who, Vector3 at, Vector3 speed, float down)
+        {
+            if (view == null) return false;
+            FinishStep();
+            if (Count >= Room && !MakeRoom()) return false;
+            who.Pos = at;
+            who.Node = field != null ? NodeAt(at) : 0;
+            who.Held = 2;
+            who.Show();
+            Reserve(Count + 1);
+            agents[Count] = next[Count] = who;
+            if (!view.Dive(agents, Count, speed, down, look)) return false;
+            Count++;
+            return true;
+        }
+
+        /// <summary>Любой узел под этим местом: летящему он нужен, только чтобы числиться в какой-то клетке.</summary>
+        private int NodeAt(float3 at) => field.Grid.First(field.Grid.CellAt(at.xz));
+
+        /// <summary>Толпа полна, а место нужно тому, кто на виду: уходит кто-нибудь из дальних.</summary>
+        private bool MakeRoom()
+        {
+            int farthest = -1;
+            float best = 25f * 25f;
+            for (int i = 0; i < Count; i++)
+            {
+                float far = math.distancesq(agents[i].Pos, player.transform.position);
+                if (agents[i].Held != 0 || far <= best) continue;
+                best = far;
+                farthest = i;
+            }
+            if (farthest < 0) return false;
+            Drop(farthest);
+            return true;
+        }
+
+        /// <summary>Героиня на висящем столбе, толпы вокруг неё нет, но сбитые в полёте ещё падают.</summary>
+        private void Drift()
         {
             FinishStep();
-            list.Clear();
-            for (int i = 0; i < Count; i++) list.Add(agents[i]);
+            view.ReadBodies(agents, null, fallen);
+            if (fallen.Count > 0) Bury();
+        }
+
+        /// <summary>Враг пришёл или свалился с другого куска. false — толпа полна или рядом с этим местом стоять негде.</summary>
+        public bool Accept(CrowdAgent who, Vector3 at, float radius)
+        {
+            if (field == null || Count >= Room || !field.Place(ref who, at, radius)) return false;
+            FinishStep();
+            Reserve(Count + 1);
+            agents[Count] = next[Count] = who;
+            Count++;
+            return true;
         }
 
         public void End()
@@ -232,8 +363,13 @@ namespace Musou
             FinishStep();
             view?.Dispose();
             if (grounds.Count == 0) field?.Dispose();
-            foreach (Ground each in grounds) each.Field.Dispose();
+            foreach (Ground each in grounds)
+            {
+                each.Herd?.Dispose(); // раньше карты: его шаг её читает
+                each.Field.Dispose();
+            }
             grounds.Clear();
+            here = null;
             view = null;
             field = null;
             nests = null;
@@ -303,18 +439,35 @@ namespace Musou
         /// </summary>
         public void Wake(Vector3 from, Vector3 to, float radius)
         {
+            Beyond?.Wake(from, to, radius);
             if (field == null || Count == 0) return;
             FinishStep();
             view.Wake(agents, Count, from, to, radius, look);
+        }
+
+        /// <summary>То же для прицельной пули: оживают только те, кого она задевает.</summary>
+        public void Wake(Vector3 from, Vector3 way, float reach, float wide)
+        {
+            const float Piece = 9f;
+            Beyond?.Wake(from, way, reach, wide);
+            if (field == null || Count == 0) return;
+            FinishStep();
+            for (float at = 0f; at < reach; at += Piece)
+            {
+                // Высоту меряем от начала отрезка, а пуля может лететь в гору. Поэтому кусками, и ближние первыми.
+                Vector3 a = from + way * at, b = from + way * Mathf.Min(at + Piece, reach);
+                a.y = b.y = (a.y + b.y) * 0.5f - 0.9f;
+                view.Wake(agents, Count, a, b, wide + 0.2f, look);
+            }
         }
 
         /// <summary>Упирается ли взгляд в кого-нибудь из толпы. Для прицела: никого при этом не оживляет. distance — до ближайшего.</summary>
         public bool Sight(Vector3 from, Vector3 way, float reach, float wide, out float distance)
         {
             distance = reach;
-            if (field == null || Count == 0) return false;
+            bool found = Beyond != null && Beyond.Sight(from, way, reach, wide, out distance);
+            if (field == null || Count == 0) return found;
             FinishStep();
-            bool found = false;
             for (int i = 0; i < Count; i++)
             {
                 CrowdAgent a = agents[i];
@@ -366,7 +519,8 @@ namespace Musou
         private void GiveBirth(float dt)
         {
             justBorn.Clear();
-            if (Count >= count)
+            int most = Room - Spare;
+            if (Count >= most)
             {
                 birthDue = 0f;
                 return;
@@ -375,7 +529,7 @@ namespace Musou
             var random = Random.CreateFromIndex((uint)(frame * 31 + nextId));
             Camera eye = Camera.main;
             Vector3 ahead = eye != null ? eye.transform.forward : player.transform.forward;
-            while (birthDue >= 1f && Count < count)
+            while (birthDue >= 1f && Count < most)
             {
                 birthDue -= 1f;
                 if (!nests.Next(player.transform.position, ahead, spawnPoints, birth, isFree, ref random, out EnemyCrowdNests.Place place)) continue;
@@ -411,7 +565,7 @@ namespace Musou
             Count++;
         }
 
-        private CrowdAgent Born(float3 position, int node, float yaw, ref Random random)
+        internal CrowdAgent Born(float3 position, int node, float yaw, ref Random random)
         {
             float seed = random.NextFloat();
             var a = new CrowdAgent
@@ -457,7 +611,7 @@ namespace Musou
             view.Reserve(capacity);
         }
 
-        private static void Grow<T>(ref NativeArray<T> array, int capacity) where T : struct
+        internal static void Grow<T>(ref NativeArray<T> array, int capacity) where T : struct
         {
             var grown = new NativeArray<T>(capacity, Allocator.Persistent);
             if (array.IsCreated)

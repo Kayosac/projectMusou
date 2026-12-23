@@ -25,6 +25,10 @@ namespace Musou
         /// <summary>Где появляется игрок, если вылазка началась здесь.</summary>
         public abstract Vector2 Start { get; }
 
+        /// <summary>Насколько торчит вверх и вниз от земли, м. По этой коробке куски расходятся в пространстве.</summary>
+        public virtual float Tall => 22f;
+        public virtual float Deep => 34f;
+
         /// <summary>Край ровный, а не рваный: здесь кусок склеен с соседом.</summary>
         public readonly bool[] Straight = new bool[4];
         /// <summary>Выходы, к которым что-то подвели.</summary>
@@ -42,10 +46,10 @@ namespace Musou
         {
             float x = (ix + 0.5f - Columns.x * 0.5f) * ShoreSlab.Pitch, z = (iz + 0.5f - Columns.y * 0.5f) * ShoreSlab.Pitch;
             return Torn(x, z) ? ShoreSlab.Void : Ground(x, z);
-        }, Seed);
+        }, Seed, Deep);
 
         /// <summary>Рваный край. У выходов и вдоль склейки он ровный.</summary>
-        private bool Torn(float x, float z)
+        protected virtual bool Torn(float x, float z)
         {
             Vector2 half = Half;
             for (int side = 0; side < 4; side++)

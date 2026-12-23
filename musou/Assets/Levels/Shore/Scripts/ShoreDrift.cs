@@ -31,11 +31,20 @@ namespace Musou
         private const float WallGap = 8.5f, FirstStone = 10f, StoneStep = 13f;
 
         public readonly List<Node> Nodes = new List<Node>();
+        /// <summary>Бродячие куски: плавают вокруг больших и по очереди к ним пристают.</summary>
+        public readonly List<ShoreOrbit> Strays = new List<ShoreOrbit>();
 
         public ShoreDrift(int seed)
         {
-            for (int attempt = 0; attempt < 3000; attempt++)
-                if (Try(new Random(seed * 6151 + attempt), seed)) return;
+            // Раскладка, вокруг которой бродячим негде ходить, не годится. Но бесконечно тоже не перебираем.
+            for (int attempt = 0, made = 0; attempt < 3000; attempt++)
+            {
+                if (!Try(new Random(seed * 6151 + attempt), seed)) continue;
+                List<ShoreOrbit> strays = ShoreOrbit.Chart(Nodes, seed);
+                if (strays.Count < 3 && ++made < 8) continue;
+                Strays.AddRange(strays);
+                return;
+            }
             throw new InvalidOperationException("Живой берег не сложился, число " + seed);
         }
 
@@ -79,7 +88,7 @@ namespace Musou
             Quaternion Bent(float angle) => Quaternion.AngleAxis(-angle, right);
             if (link == Link.Wall)
             {
-                at += way * WallGap;
+                at += Bent(node.Bend * 0.5f) * way * WallGap; // под половинным углом: так прыгать одинаково и туда, и обратно
             }
             else if (link == Link.Arc)
             {

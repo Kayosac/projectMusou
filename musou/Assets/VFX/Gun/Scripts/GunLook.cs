@@ -36,6 +36,9 @@ namespace Musou
         [Range(0f, 4f), Tooltip("Сколько секунд горят враги, задетые взрывом. 0 — не загораются")] public float burn = 1.3f;
         [Range(0, 30), Tooltip("Сколько врагов горит одновременно")] public int burning = 10;
 
+        [Header("Предвестник удара врага")]
+        [Range(0f, 3f), Tooltip("Размах звезды у груди врага перед самым ударом, м. 0 — без неё. Когда загорается, задаёт EnemyBody")] public float omen = 0.7f;
+
         [Header("Цвета")]
         [ColorUsage(false), Tooltip("Середина вспышки")] public Color white = Color.white;
         [ColorUsage(false), Tooltip("Весь остальной огонь: один цвет, без переходов")] public Color fire = new Color(1f, 0.36f, 0.07f);

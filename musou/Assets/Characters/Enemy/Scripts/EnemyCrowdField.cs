@@ -266,6 +266,21 @@ namespace Musou
             return best;
         }
 
+        /// <summary>Ставит врага на ближайшее к точке место. false — рядом стоять негде.</summary>
+        public bool Place(ref CrowdAgent who, Vector3 at, float radius)
+        {
+            int node = NearestStand(at, radius, true);
+            if (node < 0) return false;
+            float2 p = ((float3)at).xz;
+            if (!Grid.CellAt(p).Equals(Grid.CellOf(node))) p = Grid.Center(Grid.CellOf(node));
+            who.Pos = new float3(p.x, Floor[node], p.y);
+            who.Node = node;
+            who.Fall = 0f;
+            who.Held = 0;
+            who.Show();
+            return true;
+        }
+
         /// <summary>Отмечает всё, куда можно дойти из этого узла. Зовётся для каждой точки появления.</summary>
         public void MarkReachable(int start)
         {

@@ -112,6 +112,7 @@ MonoBehaviour:
   barrel: 0.55
   burn: 1.3
   burning: 10
+  omen: 0.7
   white: {r: 1, g: 1, b: 1, a: 1}
   fire: {r: 1, g: 0.36, b: 0.07, a: 1}
   smokeLight: {r: 1, g: 1, b: 1, a: 1}

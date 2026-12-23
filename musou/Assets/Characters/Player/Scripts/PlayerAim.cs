@@ -81,15 +81,8 @@ namespace Musou
         /// <summary>Все живые враги на пути пули. Дальних перед этим оживляет.</summary>
         public void Pierce(Vector3 from, Vector3 way, float reach, List<EnemyBody> into)
         {
-            const float Piece = 9f;
             into.Clear();
-            for (float at = 0f; crowd != null && at < reach; at += Piece)
-            {
-                // Толпа меряет высоту от начала отрезка, а пуля может лететь в гору. Поэтому кусками, и ближние первыми.
-                Vector3 a = from + way * at, b = from + way * Mathf.Min(at + Piece, reach);
-                a.y = b.y = (a.y + b.y) * 0.5f - 0.9f;
-                crowd.Wake(a, b, width + 0.2f);
-            }
+            if (crowd != null) crowd.Wake(from, way, reach, width);
             foreach (EnemyBody enemy in EnemyBody.All)
                 if (enemy.CanBeHit && Crosses(from, way, reach, enemy.transform.position, enemy.transform.localScale.y, width, out _)) into.Add(enemy);
         }

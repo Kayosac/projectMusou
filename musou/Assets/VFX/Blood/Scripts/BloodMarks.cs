@@ -15,7 +15,6 @@ namespace Musou
     {
         // Виды следа, их же читает BloodMark.shader. У пореза дробь хранит угол.
         private const float OnWall = 0f, Splash = 1f, Cut = 2f, OnBlade = 4f;
-        private const float RunSeconds = 2.4f; // столько ползут потёки
         private const float Room = 3.5f;       // коробка на теле во столько раз больше полуразмера пятна, то же число в BloodMark.shader
 
         private sealed class Mark
@@ -26,7 +25,7 @@ namespace Musou
             public Vector3 local; // от кости, уже в метрах
             public Quaternion turn;
             public Body body;
-            public float kind, seed, run, half, age, sent;
+            public float kind, seed, run, half, since, sent; // since — время появления: сколько стекло, по нему считает сам шейдер
             public bool used;
             public Vector3 boneAt;
             public Quaternion boneTurn;
@@ -50,6 +49,7 @@ namespace Musou
         private readonly Dictionary<Transform, Body> bodies = new Dictionary<Transform, Body>();
         private readonly List<Transform> gone = new List<Transform>();
         private int nextSkin, sweep;
+        private float clock; // часы крови, стоят вместе с миром
         // Следы на стенах считает BloodWallJob, проектор с тем же номером лежит в walls.
         private NativeArray<BloodWallSpot> spots;
         private NativeArray<int> wallState;
@@ -302,10 +302,10 @@ namespace Musou
 
         // ───────── Стены ─────────
 
-        internal JobHandle GrowWalls(float dt, uint seed, JobHandle after)
+        internal JobHandle GrowWalls(uint seed, JobHandle after)
         {
             if (spots.Length == 0 || book.onWalls <= 0f) return after;
-            return new BloodWallJob { hits = wallHits, spots = spots, changed = changed, state = wallState, scale = book.onWalls, dt = dt, seconds = RunSeconds, seed = seed }.Schedule(after);
+            return new BloodWallJob { hits = wallHits, spots = spots, changed = changed, state = wallState, scale = book.onWalls, clock = clock, seed = seed }.Schedule(after);
         }
 
         /// <summary>Обновляет проекторы тех следов на стенах, которые заметно изменились.</summary>
@@ -334,7 +334,7 @@ namespace Musou
                     m.projector.size = new Vector3(s.half * 2f, s.half * 2f + s.run, 0.34f);
                     m.place.SetPositionAndRotation((Vector3)s.at - up * (s.run * 0.5f), Quaternion.LookRotation(-flat, up));
                 }
-                m.projector.uvBias = new Vector2(s.sent, s.run);
+                m.projector.uvBias = new Vector2(s.since, s.run);
                 m.used = true;
                 if (s.born != 0) m.projector.enabled = true;
                 s.born = s.grown = 0;
@@ -388,21 +388,13 @@ namespace Musou
             m.run = run;
             m.half = half;
             m.seed = Random.value;
-            m.age = 0f;
+            m.since = clock;
             m.used = true;
             m.projector.fadeFactor = 1f;
             m.projector.uvScale = new Vector2(m.kind, m.seed);
-            Send(m, true);
+            m.sent = kind >= OnBlade ? m.body.onBlade : clock;
+            m.projector.uvBias = new Vector2(m.sent, run);
             m.projector.enabled = true;
-        }
-
-        /// <summary>Каждая запись в проектор заставляет HDRP пересобрать его данные, поэтому шлём только заметную глазу разницу.</summary>
-        private static void Send(Mark m, bool always = false)
-        {
-            float t = Mathf.Clamp01(m.age / RunSeconds), now = m.kind >= OnBlade ? m.body.onBlade : 1f - (1f - t) * (1f - t);
-            if (!always && Mathf.Abs(now - m.sent) < 0.03f && (t < 1f || m.sent >= 1f || m.kind >= OnBlade)) return;
-            m.sent = now;
-            m.projector.uvBias = new Vector2(now, m.run);
         }
 
         private static void Free(Mark m)
@@ -424,6 +416,7 @@ namespace Musou
         /// <summary>Следы едут за костями, клинок сохнет.</summary>
         public void TickBodies(float dt)
         {
+            clock += dt;
             BodyCount = 0;
             gone.Clear();
             bool sweeping = ++sweep % 64 == 0; // исчезнувших без крови ищем изредка
@@ -452,15 +445,14 @@ namespace Musou
                 for (int i = b.marks.Count - 1; i >= 0; i--)
                 {
                     Mark m = b.marks[i];
-                    m.age += dt;
-                    if (m.bone == null || book.bodyDry > 0f && m.age > book.bodyDry)
+                    float age = clock - m.since;
+                    if (m.bone == null || book.bodyDry > 0f && age > book.bodyDry)
                     {
                         b.marks.RemoveAt(i);
                         Free(m);
                         continue;
                     }
-                    if (m.sent < 1f) Send(m);
-                    else if (book.bodyDry > 0f && m.age > book.bodyDry * 0.85f) m.projector.fadeFactor = Mathf.Clamp01((book.bodyDry - m.age) / (book.bodyDry * 0.15f));
+                    if (book.bodyDry > 0f && age > book.bodyDry * 0.85f) m.projector.fadeFactor = Mathf.Clamp01((book.bodyDry - age) / (book.bodyDry * 0.15f));
                     Ride(m);
                     BodyCount++;
                 }
@@ -475,7 +467,12 @@ namespace Musou
                 bool wet = b.onBlade > 0.02f;
                 if (b.blade.projector.enabled != wet) b.blade.projector.enabled = wet;
                 if (!wet) continue;
-                Send(b.blade);
+                // Каждая запись в проектор заставляет HDRP пересобрать его данные, поэтому шлём только заметную глазу разницу.
+                if (Mathf.Abs(b.onBlade - b.blade.sent) > 0.02f)
+                {
+                    b.blade.sent = b.onBlade;
+                    b.blade.projector.uvBias = new Vector2(b.onBlade, 0f);
+                }
                 Ride(b.blade);
             }
             foreach (Transform t in gone) bodies.Remove(t);
@@ -498,6 +495,7 @@ namespace Musou
         {
             Color c = book.color.linear;
             material.SetVector("_Color", new Vector4(c.r, c.g, c.b, book.wet));
+            material.SetFloat("_Clock", clock);
         }
     }
 }

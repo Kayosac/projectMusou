@@ -60,6 +60,9 @@ namespace Musou
         private NativeList<BloodDab> falls; // пятна, которым в этом кадре пора лечь
         private readonly List<Emitter> emitters = new List<Emitter>(64);
         private readonly List<Late> late = new List<Late>(128); // пятна ждут своей задержки
+        private JobHandle flight; // рождение и полёт этого кадра, считаются в фоне между Begin и Finish
+        private bool moved;
+        private float flightTime;
         private int orderCount, strandsShown, dropsShown, nextSides;
         private readonly Vector4[] probes = new Vector4[16]; // xyz где щупали, w что нашли
         private int probeCount;
@@ -68,8 +71,22 @@ namespace Musou
 
         public BloodMap Map { get; }
         public BloodMarks Marks { get; }
-        public int DropCount => counts[0];
-        public int StrandCount => counts[1];
+        public int DropCount
+        {
+            get
+            {
+                flight.Complete();
+                return counts[0];
+            }
+        }
+        public int StrandCount
+        {
+            get
+            {
+                flight.Complete();
+                return counts[1];
+            }
+        }
         public NativeArray<BloodStrandData> StrandsOnScreen => strandData;
         public NativeArray<BloodDropData> DropsOnScreen => dropData;
         public bool IsBusy => DropCount > 0 || StrandCount > 0 || emitters.Count > 0 || late.Count > 0;
@@ -95,7 +112,7 @@ namespace Musou
             strandBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, strandData.Length, Marshal.SizeOf<BloodStrandData>());
             dropBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, dropData.Length, Marshal.SizeOf<BloodDropData>());
             strandIndices = Ribbon();
-            Map = new BloodMap(book, at, hidden);
+            Map = new BloodMap(book, at, hidden) { Settle = Settle };
             Marks = new BloodMarks(book, hidden);
         }
 
@@ -131,6 +148,7 @@ namespace Musou
         public void Dispose()
         {
             if (!drops.IsCreated) return;
+            flight.Complete();
             drops.Dispose();
             dropData.Dispose();
             strands.Dispose();
@@ -178,6 +196,10 @@ namespace Musou
 
         public void Clear()
         {
+            flight.Complete();
+            moved = false;
+            asks.Clear();
+            falls.Clear();
             emitters.Clear();
             late.Clear();
             orderCount = 0;
@@ -242,6 +264,7 @@ namespace Musou
         {
             if (book.onWalls <= 0f || book.wallMarks <= 0) return -1;
             for (int i = 0; i < probeCount; i++) if (((Vector3)probes[i] - at).sqrMagnitude < 0.8f * 0.8f) return (int)probes[i].w;
+            flight.Complete(); // полёт сейчас может читать стены
             int first = nextSides * Sectors;
             bool any = false;
             for (int i = 0; i < Sectors; i++)
@@ -271,22 +294,54 @@ namespace Musou
             Marks.Wound(body, at, at - way * 2f, move.cut, move.cutTurn, killed ? 2 : 1);
         }
 
+        /// <summary>Весь шаг сразу, для редактора. Игра зовёт Begin и Finish порознь, чтобы полёт считался, пока Unity занята анимацией.</summary>
         public void Tick(float dt)
         {
+            Begin(dt);
+            Finish();
+        }
+
+        private void Settle() => flight.Complete();
+
+        /// <summary>Первая половина шага: новая кровь рождается, старая летит. Всё в фоне.</summary>
+        public void Begin(float dt)
+        {
+            if (moved) Finish();
+            flight.Complete();
+            flightTime = Mathf.Min(dt, 0.05f);
+            if (dt <= 0f) return;
+            using (Prepared.Auto())
+            {
+                TickEmitters(flightTime);
+                TickLate(flightTime);
+                probeCount = 0;
+                if (orderCount == 0 && falls.Length == 0 && counts[0] == 0 && counts[1] == 0) return;
+                moved = true;
+                JobHandle born = orderCount > 0 ? Births().Schedule() : default;
+                orderCount = 0;
+                asks.Clear();
+                flight = new BloodMoveJob
+                {
+                    sides = sides, drops = drops, strands = strands, asks = asks, fresh = Map.Fresh, falls = falls, rays = rays, counts = counts,
+                    scene = Physics.defaultPhysicsScene, maxFloor = MaxGroundRays, maxWall = MaxWallRays, dt = flightTime, flood = book.flood, seed = Seed(),
+                }.Schedule(born);
+                JobHandle.ScheduleBatchedJobs();
+            }
+        }
+
+        /// <summary>Вторая половина: кто долетел, пятна, следы. После неё можно рисовать.</summary>
+        public void Finish()
+        {
+            float dt = flightTime;
+            flightTime = 0f;
             if (dt <= 0f)
             {
+                moved = false;
                 Marks.TickBodies(0f); // мир замер, а героиня нет: следы на ней едут дальше
                 return;
             }
-            probeCount = 0;
-            dt = Mathf.Min(dt, 0.05f);
-            using (Prepared.Auto())
-            {
-                TickEmitters(dt);
-                TickLate(dt);
-            }
-            JobHandle work = Fly(dt);
-            JobHandle.ScheduleBatchedJobs();
+            JobHandle work;
+            using (Flying.Auto()) work = Land(dt);
             try
             {
                 using (Bodies.Auto()) Marks.TickBodies(dt);
@@ -329,21 +384,14 @@ namespace Musou
             }
         }
 
-        /// <summary>Рождение и полёт считаем сразу, чтобы знать число лучей. Лучи и всё, что после них, уходит в фон.</summary>
-        private JobHandle Fly(float dt)
+        /// <summary>Лучи для долетевших и всё, что после них.</summary>
+        private JobHandle Land(float dt)
         {
-            using var _ = Flying.Auto();
             JobHandle work = default;
-            bool air = orderCount > 0 || DropCount > 0 || StrandCount > 0;
-            if (air || falls.Length > 0)
+            if (moved)
             {
-                Birth(dt);
-                asks.Clear();
-                new BloodMoveJob
-                {
-                    sides = sides, drops = drops, strands = strands, asks = asks, fresh = Map.Fresh, falls = falls, rays = rays, counts = counts,
-                    scene = Physics.defaultPhysicsScene, maxFloor = MaxGroundRays, maxWall = MaxWallRays, dt = dt, flood = book.flood, seed = Seed(),
-                }.Run();
+                flight.Complete();
+                moved = false;
                 int count = counts[2];
                 if (count > 0) work = RaycastCommand.ScheduleBatch(rays.GetSubArray(0, count), hits.GetSubArray(0, count), 32);
                 work = new BloodAnswerJob
@@ -356,7 +404,9 @@ namespace Musou
             {
                 drops = drops, strands = strands, dropData = dropData, strandData = strandData, counts = counts, dropsShown = dropsShown, strandsShown = strandsShown,
             }.Schedule(work);
-            return JobHandle.CombineDependencies(pack, Map.Lay(dt, work), Marks.GrowWalls(dt, Seed(), work));
+            work = JobHandle.CombineDependencies(pack, Map.Lay(dt, work), Marks.GrowWalls(Seed(), work));
+            JobHandle.ScheduleBatchedJobs();
+            return work;
         }
 
         private static uint Seed() => (uint)Random.Range(1, int.MaxValue);
@@ -429,7 +479,11 @@ namespace Musou
         {
             if (newDrops <= 0 && newStrands <= 0) return;
             BloodSpray spec = e.spec;
-            if (orderCount == orders.Length) Birth(dt);
+            if (orderCount == orders.Length)
+            {
+                Births().Run(); // заказов больше, чем помещается: рожаем в два приёма
+                orderCount = 0;
+            }
             orders[orderCount++] = new BloodOrder
             {
                 at = e.at, facing = e.facing, offset = spec.offset, line = spec.line, turn = spec.turn, spread = spec.spread, speed = spec.speed,
@@ -439,15 +493,10 @@ namespace Musou
             };
         }
 
-        private void Birth(float dt)
+        private BloodBirthJob Births() => new BloodBirthJob
         {
-            if (orderCount == 0) return;
-            new BloodBirthJob
-            {
-                orders = orders, sides = sides, drops = drops, strands = strands, counts = counts, orderCount = orderCount, seed = Seed(),
-            }.Run();
-            orderCount = 0;
-        }
+            orders = orders, sides = sides, drops = drops, strands = strands, counts = counts, orderCount = orderCount, seed = Seed(),
+        };
 
         /// <param name="warm">Рисовать пустой вызов, даже если крови нет: видеокарта заранее готовит шейдеры.</param>
         public void Draw(Vector3 around, bool warm = false)

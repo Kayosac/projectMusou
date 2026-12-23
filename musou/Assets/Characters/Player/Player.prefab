@@ -24,6 +24,10 @@ GameObject:
   - component: {fileID: 3253933061634290154}
   - component: {fileID: 2566176339270219784}
   - component: {fileID: 6657301803186534965}
+  - component: {fileID: 6206541380760322625}
+  - component: {fileID: 4408853268525432349}
+  - component: {fileID: 8225128883352707766}
+  - component: {fileID: 5538305435645564214}
   m_Layer: 0
   m_Name: Player
   m_TagString: Player
@@ -508,6 +512,25 @@ MonoBehaviour:
   aimPace: 0.3
   aimSlowIn: 0.2
   aimWalk: {x: 1.6, y: 2, z: 1.7}
+  airAimShot:
+    name: Air_Aim_Shot
+    blows:
+    - reach: 70
+      arc: 200
+      damage: 8
+      push: 17
+      lift: 4.5
+      crack: 0
+      freeze: 0.07
+      turn: 0
+      limit: 0
+      marks: 0
+    cutFrom: -1
+    stays: 1
+    steer: 0
+    gap: 0
+  airAimFrom: 6
+  airAimBrake: 5
   draft:
     name: Draft
     blows:
@@ -715,8 +738,6 @@ MonoBehaviour:
   openWidth: 0.055
   drawTime: 0.05
   openTime: 0.2
-  glint: 1
-  glintTime: 0.24
 --- !u!114 &7169231250855337762
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -809,6 +830,78 @@ MonoBehaviour:
   follow: 26
   limit: 62
   width: 0.4
+--- !u!114 &6206541380760322625
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5589086642117625186}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: be2bcdb26901cb24eb9d992c9882c293, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  mortal: 1
+  fadeTime: {x: 60, y: 25}
+  fadeMinutes: 15
+  perKill: 0.01
+  perBig: 0.15
+  perSlip: 0.1
+  perFall: 0.2
+  aimRate: 3
+  blows: 20
+  bigBlow: 4
+  starveTime: 20
+  perHeal: 0.15
+  perTrial: 0.33333334
+--- !u!114 &4408853268525432349
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5589086642117625186}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0a3744e370a3bb9438bad954f1c9d6ad, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  most: 6
+  refill: 2
+--- !u!114 &8225128883352707766
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5589086642117625186}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c54df7aeaf4cfba4291000abf533032f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+--- !u!114 &5538305435645564214
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5589086642117625186}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fcaf02a0e06e6a342b3214b63019c134, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  shader: {fileID: 4800000, guid: 2d2dc9924cb224e4688dc43a08d1dba9, type: 3}
+  edge: 0.05
+  middle: 0.32
+  soft: 0.7
+  reach: 0.95
+  ease: 0.25
+  preview: -0.01
+  rim: 0.07
+  glow: 4
 --- !u!1001 &1256584012021604405
 PrefabInstance:
   m_ObjectHideFlags: 0

@@ -29,6 +29,8 @@ namespace Musou
         [Header("Пропустила удар")]
         [SerializeField] private CameraFrame struck = new CameraFrame { distance = -0.25f, shift = new Vector3(0f, -0.1f, 0f), roll = 1.2f, fov = -3f };
         [SerializeField, Tooltip("Дрожь, градусы")] private float shake = 0.6f;
+        [SerializeField, Tooltip("На сколько кадр швыряет туда же, куда ударили, м")] private float throwBy = 0.22f;
+        [SerializeField, Range(0f, 1f), Tooltip("Громкость, если она не пошатнулась: посреди тяжёлого приёма, на бегу, в прыжке")] private float shrug = 0.6f;
 
         [Header("Характер")]
         [SerializeField, Range(0f, 2f), Tooltip("Общая громкость")] private float strength = 1f;
@@ -39,12 +41,13 @@ namespace Musou
         private PlayerDash source;
         private CameraFrame place, placeSpeed, low, lowSpeed, kick, kickSpeed;
         private bool slipping, passes;
-        private float shaking, clock, along;
+        private float shaking, clock, along, yaw;
 
         public void React(PlayerCamera look, float dt, ref CameraFrame frame)
         {
             Listen(look.Player, look.Dash);
             if (source == null) return;
+            yaw = look.Yaw;
             if (dt < 0f)
             {
                 place = placeSpeed = low = lowSpeed = kick = kickSpeed = new CameraFrame();
@@ -91,8 +94,15 @@ namespace Musou
 
         private void OnStruck(Vector3 way)
         {
-            Kick(struck, 1f);
-            shaking = Mathf.Max(shaking, shake * strength);
+            // Удар слева и справа, спереди и сзади видно и по самому кадру: он кренится и едет в ту же сторону.
+            Vector3 seen = Quaternion.Euler(0f, -yaw, 0f) * way;
+            CameraFrame peak = struck;
+            peak.shift.x += seen.x * throwBy;
+            peak.distance -= seen.z * throwBy;
+            peak.roll *= seen.x < 0f ? 1f : -1f;
+            float power = player.IsOut ? 1f : shrug;
+            Kick(peak, power);
+            shaking = Mathf.Max(shaking, shake * power * strength);
         }
 
         private void Kick(CameraFrame peak, float power) => kickSpeed += peak * (power * strength / CameraSpring.KickPeak(kickRate, KickDamping));

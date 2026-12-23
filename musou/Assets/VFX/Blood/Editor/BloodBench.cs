@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using Unity.Profiling;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -101,13 +102,11 @@ namespace Musou.EditorTools
         {
             Random.State before = Random.state;
             Random.InitState(7);
-            var hero = UnityEngine.Object.FindFirstObjectByType<PlayerController>();
-            Vector3 at = hero != null ? hero.transform.position : Vector3.zero;
-            Quaternion facing = hero != null ? Quaternion.Euler(0f, hero.transform.eulerAngles.y, 0f) : Quaternion.identity;
-            at += facing * new Vector3(0f, 0f, 7f);
-            if (Physics.Raycast(at + Vector3.up * 2f, Vector3.down, out RaycastHit hit, 50f, 1) && !hit.collider.CompareTag("Player")) at = hit.point;
-
+            // Своя площадка высоко над сценой: цифры не зависят от того, что открыто.
+            var at = new Vector3(0f, 300f, 0f);
+            Quaternion facing = Quaternion.identity;
             stage = new GameObject("Blood bench") { hideFlags = HideFlags.DontSave };
+            BloodArena.Build(stage.transform, at, facing);
             Transform her = Actor("Assets/Characters/Player/Player.prefab", at, facing);
             var victims = new Transform[Victims];
             for (int i = 0; i < Victims; i++)
@@ -134,6 +133,9 @@ namespace Musou.EditorTools
             clock = Stopwatch.GetTimestamp();
             foreach (Transform v in victims) system.Marks.Meet(v);
             log.AppendLine("meet one enemy " + (Ms(clock) / Victims).ToString("0.000") + " ms");
+            string[] names = { "Musou.Blood.Emit", "Musou.Blood.Fly", "Musou.Blood.Bodies", "Musou.Blood.Wait", "Musou.Blood.Paint", "Musou.Blood.Draw", "BloodBirthJob (Burst)", "BloodMoveJob (Burst)", "BloodAnswerJob (Burst)", "BloodLayJob (Burst)", "BloodWallJob (Burst)", "BloodPackJob (Burst)" };
+            const ProfilerRecorderOptions Way = ProfilerRecorderOptions.StartImmediately | ProfilerRecorderOptions.SumAllSamplesInFrame;
+            var meters = names.Select(n => new ProfilerRecorder(n.EndsWith(")") ? new ProfilerCategory("Jobs") : ProfilerCategory.Scripts, n, 64, Way)).ToArray();
             for (int warm = quick ? 1 : 0; warm < 2; warm++) // первый круг греет код
             {
                 hits.Clear();
@@ -141,6 +143,8 @@ namespace Musou.EditorTools
                 draws.Clear();
                 marks.Clear();
                 memory = 0;
+                foreach (ProfilerRecorder m in meters) m.Reset();
+                foreach (ProfilerRecorder m in meters) m.Start();
                 for (int n = 0; n < 15; n++)
                 {
                     long used = GC.GetTotalMemory(false);
@@ -156,8 +160,14 @@ namespace Musou.EditorTools
                         if (her != null) her.Rotate(0f, f % 2 == 0 ? 1f : -1f, 0f);
                         system.Map.Follow(at);
                         clock = Stopwatch.GetTimestamp();
-                        system.Tick(Step);
-                        ticks.Add(Ms(clock));
+                        system.Begin(Step);
+                        double half = Ms(clock);
+                        // Между половинами в игре проходит вся анимация, миллисекунды две. Ждём, но в счёт не берём.
+                        clock = Stopwatch.GetTimestamp();
+                        while (Ms(clock) < 1.5) { }
+                        clock = Stopwatch.GetTimestamp();
+                        system.Finish();
+                        ticks.Add(half + Ms(clock));
                         foreach (Transform v in victims) v.Rotate(0f, 0.5f, 0f);
                         clock = Stopwatch.GetTimestamp();
                         system.Marks.TickBodies(0f);
@@ -173,13 +183,22 @@ namespace Musou.EditorTools
                     yield return null;
                 }
             }
+            string split = "per tick, us:";
+            for (int m = 0; m < meters.Length; m++)
+            {
+                double total = 0;
+                for (int i = 0; i < meters[m].Count; i++) total += meters[m].GetSample(i).Value;
+                split += "  " + names[m].Replace("Musou.Blood.", "") + " " + (total / 1000.0 / ticks.Count).ToString("0");
+                meters[m].Dispose();
+            }
+            log.AppendLine(split);
             if (!quick)
             {
             log.AppendLine("hit on " + Victims + "  " + Sum(hits));
             log.AppendLine("tick       " + Sum(ticks));
             log.AppendLine("  of them marks " + Sum(marks));
             log.AppendLine("draw       " + Sum(draws));
-            log.AppendLine("garbage per hit " + memory / 15 / 1024 + " KB, peak drops " + mostDrops + ", strands " + mostStrands + ", marks " + system.Marks.BodyCount + "/" + system.Marks.WallCount);
+            log.AppendLine("wet " + system.Map.WetAt(at + Vector3.forward * 2f).ToString("0.0") + ", garbage per hit " + memory / 15 / 1024 + " KB, peak drops " + mostDrops + ", strands " + mostStrands + ", marks " + system.Marks.BodyCount + "/" + system.Marks.WallCount);
             }
 
             // ── Картинка: тот же кадр с кровью и без неё, разница и есть цена
@@ -201,14 +220,17 @@ namespace Musou.EditorTools
             DecalProjector[] ground = all.Where(d => d.enabled && d.material != null && d.material.shader == book.groundShader).ToArray();
             log.AppendLine("frame 1920x1080: strands " + system.StrandCount + " drops " + system.DropCount + " marks " + stuck.Length);
             Save(); // пересборка скриптов может оборвать картинку, процессор уже посчитан
-            var parts = new[] { ("dry", false, false), ("ground", true, false), ("marks", false, true), ("both", true, true), ("marks before", false, true) };
-            // Для сравнения «до и после» рядом можно положить старый шейдер следов.
-            const string OldPath = "Logs/BloodMark_old.shader";
-            Shader old = File.Exists(OldPath) ? ShaderUtil.CreateShaderAsset(File.ReadAllText(OldPath), true) : null;
-            if (old == null || ShaderUtil.ShaderHasError(old)) parts = parts.Take(4).ToArray();
-            bool async = ShaderUtil.allowAsyncCompilation;
-            ShaderUtil.allowAsyncCompilation = false; // недоготовленный шейдер рисуется заглушкой и врёт
-            Material skin = stuck.Length > 0 ? stuck[0].material : null;
+            var parts = new[] { ("dry", false, false), ("ground", true, false), ("marks", false, true), ("both", true, true), ("ground full, tiny map", true, false), ("ground dry, tiny map", true, false) };
+            // Те же пиксели, но карта крошечная: сплошь мокрая и сплошь сухая. Разница покажет, за что платим.
+            Texture2D Tiny(float wet)
+            {
+                var made = new Texture2D(4, 4, TextureFormat.RGBAFloat, false, true) { hideFlags = HideFlags.HideAndDontSave };
+                made.SetPixels(Enumerable.Repeat(new Color(wet, 0f, 0f, 0f), 16).ToArray());
+                made.Apply();
+                return made;
+            }
+            Texture2D wetMap = Tiny(1f), dryMap = Tiny(0f);
+            Material floor = ground.Length > 0 ? ground[0].material : null;
             var views = new[] { ("close view", new Vector3(0.4f, 1.6f, -1.3f), new Vector3(0.1f, 1.1f, 2f)), ("game view ", new Vector3(0.65f, 1.9f, -4.2f), new Vector3(0.3f, 1.1f, 2f)) };
             void Look(int v)
             {
@@ -235,7 +257,7 @@ namespace Musou.EditorTools
                     int k = i % 2 == 0 ? n : parts.Length - 1 - n; // туда и обратно: постепенный нагрев сокращается
                     foreach (DecalProjector d in ground) d.enabled = parts[k].Item2;
                     foreach (DecalProjector d in stuck) d.enabled = parts[k].Item3;
-                    if (skin != null) skin.shader = k == 4 ? old : book.markShader;
+                    if (floor != null) floor.SetTexture("_BloodMap", k == 4 ? wetMap : k == 5 ? dryMap : (Texture)system.Map.Texture);
                     double one = Frame();
                     if (i > 1) times[k].Add(one);
                     int frame = Time.frameCount;
@@ -250,10 +272,12 @@ namespace Musou.EditorTools
                     log.Append("  " + parts[k].Item1 + " " + times[k][0].ToString("0.00") + " / " + times[k][times[k].Count / 2].ToString("0.00"));
                 }
                 log.AppendLine("  (best / middle ms)");
-                if (skin != null) skin.shader = book.markShader;
+                if (floor != null) floor.SetTexture("_BloodMap", system.Map.Texture);
                 Save();
             }
-            ShaderUtil.allowAsyncCompilation = async;
+
+            UnityEngine.Object.DestroyImmediate(wetMap);
+            UnityEngine.Object.DestroyImmediate(dryMap);
             // Потом воздух. Вызовы отрисовки внутри одного кадра редактора копятся, поэтому кладём их пачкой и делим.
             const int Pile = 10;
             for (int v = 0; v < views.Length; v++)

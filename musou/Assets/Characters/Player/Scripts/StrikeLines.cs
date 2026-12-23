@@ -4,8 +4,8 @@ using UnityEngine;
 namespace Musou
 {
     /// <summary>
-    /// Тонкие линии в воздухе. Порезы «Сто порезов» висят до последнего удара и раскрываются все разом,
-    /// блик над врагом, который сейчас ударит, гаснет сам. Всё одной сеткой, повёрнутой к камере.
+    /// Тонкие линии в воздухе. Порезы «Сто порезов» висят до последнего удара и раскрываются все разом.
+    /// Всё одной сеткой, повёрнутой к камере.
     /// Огонь пистолета (Shot, Burn, Blast) рисует GunFx, отсюда вызовы только передаются.
     /// </summary>
     [DefaultExecutionOrder(60)]
@@ -18,10 +18,6 @@ namespace Musou
         [SerializeField, Tooltip("Толщина в момент, когда раскрылся, м")] private float openWidth = 0.055f;
         [SerializeField, Tooltip("За сколько секунд прочерчивается")] private float drawTime = 0.05f;
         [SerializeField, Tooltip("За сколько секунд гаснет раскрытый")] private float openTime = 0.2f;
-
-        [Header("Блик перед ударом врага")]
-        [SerializeField, Tooltip("Размах лучей, м")] private float glint = 1f;
-        [SerializeField, Tooltip("Сколько секунд горит")] private float glintTime = 0.24f;
 
         private const int Most = 400;
         private const float Widest = 0.012f; // толщина на метр расстояния до камеры
@@ -92,28 +88,6 @@ namespace Musou
 
         /// <summary>Взрыв.</summary>
         public void Blast(Vector3 at, float radius) => GunFx.Blast(at, radius);
-
-        /// <summary>Четырёхлучевой блик, развёрнутый к камере: враг сейчас ударит, пора уклоняться.</summary>
-        public void Glint(Vector3 at, float size)
-        {
-            Camera eye = Camera.main;
-            Vector3 right = transform.right, up = Vector3.up;
-            if (eye != null)
-            {
-                right = eye.transform.right;
-                up = eye.transform.up;
-                at -= eye.transform.forward * 0.35f; // чтобы не утонул в кулаке
-            }
-            float ray = glint * size * 0.5f;
-            Ray4(at, right * ray, up * (ray * 0.7f), 0.075f * size);
-            Ray4(at, (right + up) * (ray * 0.22f), (right - up) * (ray * 0.22f), 0.05f * size);
-        }
-
-        private void Ray4(Vector3 at, Vector3 a, Vector3 b, float width)
-        {
-            Add(new Line { from = at - a, to = at + a, width = width, life = glintTime });
-            Add(new Line { from = at - b, to = at + b, width = width, life = glintTime });
-        }
 
         private void Add(Line line)
         {
