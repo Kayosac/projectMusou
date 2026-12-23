@@ -1,0 +1,112 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c78d91e11dffb024985e5e204bb98f48, type: 3}
+  m_Name: Katana4_Swing
+  m_EditorClassIdentifier: 
+  note: "\u0413\u0438\u043B\u044C\u043E\u0442\u0438\u043D\u0430. \u0414\u0443\u0433\u0430
+    \u0441\u0432\u0435\u0440\u0445\u0443 \u0432\u043D\u0438\u0437, \u0438\u0437-\u043F\u043E\u0434
+    \u043A\u043B\u0438\u043D\u043A\u0430 \u0431\u044C\u0451\u0442 \u0432\u0432\u0435\u0440\u0445,
+    \u043F\u043E \u0442\u0440\u0435\u0449\u0438\u043D\u0435 \u0432\u043F\u0435\u0440\u0451\u0434
+    \u043E\u0434\u0438\u043D \u0437\u0430 \u0434\u0440\u0443\u0433\u0438\u043C \u0444\u043E\u043D\u0442\u0430\u043D\u044B"
+  sprays:
+  - name: "\u0421 \u043A\u043B\u0438\u043D\u043A\u0430"
+    strands: 50
+    drops: 120
+    delay: 0
+    duration: 0
+    pulses: 0
+    offset: {x: 0, y: 0.2, z: 0}
+    line: {x: 0, y: 0, z: 0}
+    radius: 0.06
+    blade: 1.4
+    span: -185
+    sweep: 0.045
+    whip: 0.5
+    turn: {x: 0, y: 0, z: 90}
+    spread: {x: 12, y: 7}
+    speed: {x: 3, y: 9}
+    thick: {x: 0.01, y: 0.042}
+    size: {x: 0.006, y: 0.035}
+    gravity: 16
+    drag: 0.7
+    stain: 1
+  - name: "\u0418\u0437-\u043F\u043E\u0434 \u043A\u043B\u0438\u043D\u043A\u0430"
+    strands: 40
+    drops: 170
+    delay: 0
+    duration: 0
+    pulses: 0
+    offset: {x: 0, y: -1, z: 1.4}
+    line: {x: 0, y: 0, z: 0}
+    radius: 0.25
+    blade: 0
+    span: 180
+    sweep: 0.05
+    whip: 0.5
+    turn: {x: -52, y: 0, z: 0}
+    spread: {x: 180, y: 22}
+    speed: {x: 3, y: 10}
+    thick: {x: 0.01, y: 0.035}
+    size: {x: 0.006, y: 0.035}
+    gravity: 16
+    drag: 0.7
+    stain: 1
+  - name: "\u0418\u0437 \u0442\u0440\u0435\u0449\u0438\u043D\u044B"
+    strands: 60
+    drops: 260
+    delay: 0.03
+    duration: 0.26
+    pulses: 0
+    offset: {x: 0, y: -1.05, z: 1.6}
+    line: {x: 0, y: 0, z: 4.2}
+    radius: 0.08
+    blade: 0
+    span: 180
+    sweep: 0.05
+    whip: 0.5
+    turn: {x: -84, y: 0, z: 0}
+    spread: {x: 180, y: 10}
+    speed: {x: 4, y: 12}
+    thick: {x: 0.01, y: 0.035}
+    size: {x: 0.006, y: 0.035}
+    gravity: 16
+    drag: 0.7
+    stain: 1
+  stains:
+  - name: "\u0423\u0434\u0430\u0440 \u0441 \u0431\u0440\u044B\u0437\u0433\u0430\u043C\u0438"
+    kind: 1
+    count: 1
+    delay: 0
+    stagger: 0
+    grow: 0
+    offset: {x: 0, y: 0, z: 1.4}
+    line: {x: 0, y: 0, z: 0}
+    scatter: 0
+    turn: 0
+    turnScatter: 180
+    size: {x: 2.8, y: 3.3}
+    stretch: 1
+    amount: 1
+  - name: "\u041A\u0440\u043E\u0432\u044C \u0432 \u0442\u0440\u0435\u0449\u0438\u043D\u0435"
+    kind: 0
+    count: 8
+    delay: 0
+    stagger: 0.03
+    grow: 0.5
+    offset: {x: 0, y: 0, z: 1.6}
+    line: {x: 0, y: 0, z: 4.3}
+    scatter: 0.25
+    turn: 0
+    turnScatter: 20
+    size: {x: 0.8, y: 1.4}
+    stretch: 1.6
+    amount: 1.2

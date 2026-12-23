@@ -1,0 +1,503 @@
+using System.Collections.Generic;
+using UnityEngine;
+using Random = System.Random;
+
+namespace Musou
+{
+    /// <summary>
+    /// Прототип базальтового берега: на старте собирает карту из четырёх кусков, ставит героиню и отдаёт карту толпе.
+    /// R — новая карта, T — живое пространство или ровное, для сравнения. Число карты видно на экране, его же можно вписать в Seed.
+    /// Форма кусков в ShorePieces, столбы в ShoreSlab, материалы и детали в ShoreKit. Раскладка ровного мира в ShoreLayout, живого в ShoreDrift.
+    /// Дрейф и гравитация живого в ShoreSpace.
+    /// </summary>
+    [DefaultExecutionOrder(-500)] // карта должна стоять раньше, чем проснутся камера и толпа
+    public sealed class ShoreMap : MonoBehaviour
+    {
+        [SerializeField, Tooltip("Число карты. Одно и то же число всегда даёт одну и ту же карту")] private int seed = 1;
+        [SerializeField, Tooltip("Куски дрейфуют, стоят под углом друг к другу, и у каждого своя гравитация")] private bool living = true;
+        [SerializeField, Tooltip("Как живёт пространство. Можно крутить прямо в игре")] private ShoreSpace.Feel feel = ShoreSpace.Feel.Default;
+        [SerializeField, Tooltip("Любой материал HDRP/Lit, от него делаются все остальные")] private Material source;
+        [SerializeField] private EnemyCrowd crowd;
+        [SerializeField, Tooltip("По одной на кусок: отсюда толпа узнаёт, где ей можно ходить")] private Transform[] marks = new Transform[0];
+        [SerializeField] private Font font;
+
+        /// <summary>Безопасное место у края: сюда выбрасывает упавшую.</summary>
+        public struct Refuge
+        {
+            public Vector3 At;
+            /// <summary>В сторону пустоты, по земле.</summary>
+            public Vector3 Out;
+            /// <summary>Кусок, которому принадлежит место. At и Out в списке записаны в его координатах.</summary>
+            public Transform Home;
+        }
+
+        private readonly List<Refuge> refuges = new List<Refuge>();
+        private PlayerController player;
+        private PlayerCamera eye;
+        private ShoreKit kit;
+        private Transform root;
+        private Bounds bounds;
+        private float flow;
+
+        /// <summary>Раскладка ровного мира. В живом её нет.</summary>
+        public ShoreLayout Layout { get; private set; }
+        /// <summary>Живое пространство. В ровном мире его нет.</summary>
+        public ShoreSpace Space { get; private set; }
+        public ShoreDrift Drift { get; private set; }
+        public bool Living => living;
+        public int Seed => seed;
+        public Font Font => font;
+
+        private void Awake()
+        {
+            player = FindFirstObjectByType<PlayerController>();
+            eye = FindFirstObjectByType<PlayerCamera>();
+            Build();
+        }
+
+        private void Start() => WakeCrowd();
+
+        /// <summary>Толпа снимает карту с готовых кусков. Это самая долгая часть загрузки, поэтому время пишем в консоль.</summary>
+        private void WakeCrowd()
+        {
+            if (crowd == null) return;
+            float started = Time.realtimeSinceStartup;
+            crowd.Begin();
+            if (living) crowd.Settle(Space.Current.Ground, Vector3.zero);
+            Debug.Log($"[Shore] Толпа: карта проходимости за {(crowd.Field != null ? crowd.Field.BuildMilliseconds : 0f):0} мс, всё вместе {(Time.realtimeSinceStartup - started) * 1000f:0} мс");
+        }
+
+        private void Update()
+        {
+            if (Input.GetKeyDown(KeyCode.R)) Next();
+            if (Input.GetKeyDown(KeyCode.T)) Toggle();
+            if (living) Space.Settings = feel;
+            flow = Mathf.Repeat(flow + Time.deltaTime * 0.55f, 1f);
+            kit.Foam.SetTextureOffset("_BaseColorMap", new Vector2(0f, flow));
+        }
+
+        private void OnDestroy() => kit?.Dispose();
+
+        public void Next()
+        {
+            seed++;
+            Rebuild();
+        }
+
+        public void Toggle()
+        {
+            living = !living;
+            Rebuild();
+        }
+
+        private void Rebuild()
+        {
+            crowd.End();
+            if (Space != null) Space.Close();
+            EnemyPieces.Clear();
+            root.gameObject.SetActive(false); // Destroy сработает только в конце кадра, а физике старая карта мешает уже сейчас
+            Destroy(root.gameObject);
+            kit.Dispose();
+            Build();
+            WakeCrowd();
+            if (eye != null) eye.Snap();
+        }
+
+        private void Build()
+        {
+            float started = Time.realtimeSinceStartup;
+            kit = new ShoreKit(source);
+            refuges.Clear();
+            root = new GameObject("Берег " + seed).transform;
+            root.SetParent(transform, false);
+            if (living) BuildLiving();
+            else BuildFlat();
+            Debug.Log($"[Shore] Карта {seed}: {Describe()}. Собрана за {(Time.realtimeSinceStartup - started) * 1000f:0} мс");
+        }
+
+        // ───────── Живой мир ─────────
+
+        private void BuildLiving()
+        {
+            Layout = null;
+            Drift = new ShoreDrift(seed);
+            if (Space == null)
+            {
+                Space = GetComponent<ShoreSpace>();
+                if (Space == null) Space = gameObject.AddComponent<ShoreSpace>();
+            }
+            var swarm = GetComponent<ShoreSwarm>();
+            if (swarm == null) swarm = gameObject.AddComponent<ShoreSwarm>();
+            swarm.Bind(crowd);
+
+            var body = player.GetComponent<CharacterController>();
+            body.enabled = false; // чтобы карта толпы не приняла героиню за столб
+            body.slopeLimit = 50f; // у сгиба земля на миг становится крутой
+            var made = new Dictionary<ShoreDrift.Node, ShoreBody>();
+            bounds = new Bounds(Vector3.zero, Vector3.zero);
+            for (int i = 0; i < Drift.Nodes.Count; i++)
+            {
+                ShoreDrift.Node node = Drift.Nodes[i];
+                // Снимаем карту толпы, пока кусок стоит ровно и далеко от остальных.
+                var spot = new ShoreLayout.Spot { Piece = node.Piece, Center = new Vector3(i * 900f, 0f, 0f) };
+                FindRefuges(spot, Place(spot));
+                Vector2 half = node.Piece.Half;
+                var box = new Bounds(spot.Center + Vector3.up * 9f, new Vector3(half.x * 2f + 4f, 28f, half.y * 2f + 4f));
+                var piece = new ShoreBody
+                {
+                    Name = node.Piece.Name, Home = Home(spot), Piece = node.Piece, Half = half, Surveyed = spot.Center, Reach = 26f, Near = 5f,
+                    Ground = crowd != null ? crowd.Survey(box, spot.World(node.Piece.Start)) : null,
+                };
+                Rigid(piece.Home);
+                int own = seed * 37 + i;
+                if (node.Parent == null)
+                {
+                    piece.Path = time => ShorePose.Identity;
+                }
+                else
+                {
+                    ShoreBody parent = made[node.Parent];
+                    float far = node.Link == ShoreDrift.Link.Wall ? 1f : node.Link == ShoreDrift.Link.Arc ? 3f : 0f;
+                    Vector3 lean = ShoreDrift.Lean(node);
+                    var pivot = new Vector3(node.Entry.At.x, 0f, node.Entry.At.y);
+                    piece.Path = time => parent.Now * node.Local * ShoreDrift.Sway(time, own, far, lean, pivot);
+                    if (node.Link == ShoreDrift.Link.Fold) Space.Creases.Add(Crease(parent, piece, node));
+                }
+                made[node] = piece;
+                Space.Bodies.Add(piece);
+                var around = new Bounds(node.Rest.At, Vector3.one * (half.magnitude * 2f));
+                if (i == 0) bounds = around;
+                else bounds.Encapsulate(around);
+            }
+            foreach (ShoreDrift.Node node in Drift.Nodes)
+                for (int i = 0; i < node.Stones.Count; i++) Stepping(made[node.Parent], made[node], node, i);
+
+            Orbits();
+            Sea();
+            Space.Settings = feel;
+            Space.Open(player, eye, crowd, swarm, Space.Bodies[0]);
+            body.enabled = true;
+            Land(new Vector3(Drift.Nodes[0].Piece.Start.x, 0f, Drift.Nodes[0].Piece.Start.y), Drift.Nodes[1].Parent == Drift.Nodes[0] ? Drift.Nodes[1] : Drift.Nodes[2].Parent == Drift.Nodes[0] ? Drift.Nodes[2] : Drift.Nodes[3]);
+        }
+
+        private Transform Home(ShoreLayout.Spot spot) => root.GetChild(root.childCount - 1);
+
+        private static void Rigid(Transform home)
+        {
+            var body = home.gameObject.AddComponent<Rigidbody>();
+            body.isKinematic = true;
+            body.useGravity = false;
+        }
+
+        private static ShoreCrease Crease(ShoreBody a, ShoreBody b, ShoreDrift.Node node)
+        {
+            Vector2 outA = ShoreLayout.Out(node.Exit.Side), outB = ShoreLayout.Out(node.Entry.Side);
+            float Room(ShoreBody body, ShorePort port) => (port.Side & 1) == 0 ? body.Half.y - Mathf.Abs(port.At.y) : body.Half.x - Mathf.Abs(port.At.x);
+            return new ShoreCrease
+            {
+                A = a, B = b, HalfWidth = Mathf.Min(Room(a, node.Exit), Room(b, node.Entry)),
+                AtA = new Vector3(node.Exit.At.x, 0f, node.Exit.At.y), OutA = new Vector3(outA.x, 0f, outA.y),
+                AtB = new Vector3(node.Entry.At.x, 0f, node.Entry.At.y), OutB = new Vector3(outB.x, 0f, outB.y),
+            };
+        }
+
+        /// <summary>Висящий столб дуги: держится сразу за оба куска, поэтому дуга гнётся вместе с их дрейфом.</summary>
+        private void Stepping(ShoreBody a, ShoreBody b, ShoreDrift.Node node, int i)
+        {
+            Transform home = Loose("Висящий столб", new Vector3(-900f - i * 40f, 0f, 0f), Quaternion.identity);
+            Pour(StoneSlab(seed * 17 + i), home, true);
+            Rigid(home);
+            ShorePose onA = node.Stones[i], onB = node.Local.Inverse * node.Stones[i];
+            float share = (i + 1f) / (node.Stones.Count + 1f);
+            int own = seed * 53 + i;
+            Space.Bodies.Add(new ShoreBody
+            {
+                Name = "Столб " + (i + 1), Home = home, Half = new Vector2(3f, 3f), Reach = 10f, Near = 6.5f,
+                Path = time => ShorePose.Blend(a.Now * onA, b.Now * onB, share) * ShoreDrift.Sway(time * 1.6f, own, 0.5f, new Vector3(5f, 3f, 5f), Vector3.zero),
+            });
+        }
+
+        /// <summary>Обломки кружат вокруг кусков, каждый по своей орбите. До них не добраться.</summary>
+        private void Orbits()
+        {
+            var random = new Random(seed * 13);
+            float Between(float a, float b) => Mathf.Lerp(a, b, (float)random.NextDouble());
+            float reach = Mathf.Max(bounds.extents.x, bounds.extents.z);
+            for (int i = 0; i < 26; i++)
+            {
+                int own = seed * 29 + i, size = random.Next(4, i < 6 ? 17 : 10);
+                Transform home = Loose("Обломок", Vector3.zero, Quaternion.identity);
+                Pour(ShardSlab(own, size), home, false);
+                if (random.NextDouble() < 0.35) kit.Car(new Vector3(0f, 3f, 0f), Between(0f, 360f), i);
+                float far = Between(0.7f, 1.25f) * reach, start = Between(0f, 360f), speed = Between(1.2f, 4.5f) * (random.NextDouble() < 0.5 ? -1f : 1f), spin = Between(-9f, 9f);
+                Quaternion plane = Quaternion.Euler(Between(-75f, 75f), Between(0f, 360f), 0f), lie = Quaternion.Euler(Between(0f, 360f), Between(0f, 360f), 0f);
+                Vector3 middle = bounds.center, axis = lie * Vector3.up;
+                Space.Scenery.Add((home, time => new ShorePose(middle + plane * Quaternion.Euler(0f, start + speed * time, 0f) * Vector3.forward * far, Quaternion.AngleAxis(spin * time, axis) * lie)));
+            }
+        }
+
+        // ───────── Ровный мир ─────────
+
+        private void BuildFlat()
+        {
+            Drift = null;
+            Layout = new ShoreLayout(seed);
+            bool any = false;
+            for (int i = 0; i < Layout.Spots.Count; i++)
+            {
+                ShoreLayout.Spot spot = Layout.Spots[i];
+                ShoreSlab slab = Place(spot);
+                FindRefuges(spot, slab);
+                Vector2 half = spot.WorldHalf;
+                var box = new Bounds(spot.Center + Vector3.up * 9f, new Vector3(half.x * 2f + 4f, 28f, half.y * 2f + 4f));
+                if (any) bounds.Encapsulate(box);
+                else bounds = box;
+                any = true;
+                if (i < marks.Length) marks[i].position = spot.World(spot.Piece.Start, 0.5f);
+            }
+            foreach (ShoreLayout.Bridge bridge in Layout.Bridges) Join(bridge);
+            Shards();
+            Sea();
+            Physics.SyncTransforms();
+            if (crowd != null) crowd.Area = bounds;
+            Land(Layout.Start.World(Layout.Start.Piece.Start), Layout.Bridges[0].From);
+        }
+
+        public string Describe()
+        {
+            if (living)
+            {
+                var chain = new System.Text.StringBuilder(Drift.Nodes[0].Piece.Name);
+                for (int i = 1; i < Drift.Nodes.Count; i++)
+                    chain.Append(Drift.Nodes[i].Link == ShoreDrift.Link.Fold ? " + сгиб: " : Drift.Nodes[i].Link == ShoreDrift.Link.Wall ? " + стена: " : " + дуга: ").Append(Drift.Nodes[i].Piece.Name);
+                return chain.ToString();
+            }
+            var text = new System.Text.StringBuilder(Layout.Spots[0].Piece.Name);
+            for (int i = 1; i < Layout.Spots.Count; i++)
+            {
+                ShoreLink link = Layout.Bridges[i - 1].Link;
+                text.Append(link == ShoreLink.Splice ? " + склейка: " : link == ShoreLink.Stones ? " + столбы: " : " + трубы: ").Append(Layout.Spots[i].Piece.Name);
+            }
+            return text.ToString();
+        }
+
+        private ShoreSlab Place(ShoreLayout.Spot spot)
+        {
+            var home = new GameObject(spot.Piece.Name).transform;
+            home.SetParent(root, false);
+            home.SetPositionAndRotation(spot.Center, spot.Rotation);
+            kit.Parent = home;
+            ShoreSlab slab = spot.Piece.Build();
+            Pour(slab, home, true);
+            spot.Piece.Dress(kit);
+            return slab;
+        }
+
+        private void Pour(ShoreSlab slab, Transform home, bool solid)
+        {
+            kit.Parent = home;
+            foreach (ShoreMesh block in slab.Look()) kit.Shape("Столбы", block, kit.Rock);
+            if (solid) home.gameObject.AddComponent<MeshCollider>().sharedMesh = kit.Bake(slab.Body(), "Столбы, коллайдер");
+        }
+
+        /// <summary>Перекидывает между кусками столбы или трубы.</summary>
+        private void Join(ShoreLayout.Bridge bridge)
+        {
+            var aside = new Vector3(bridge.Way.z, 0f, -bridge.Way.x);
+            if (bridge.Link == ShoreLink.Stones)
+            {
+                int number = 0;
+                foreach (Vector3 at in ShoreLayout.Stones(bridge, seed))
+                {
+                    Transform stone = Loose("Висящий столб", at, Quaternion.LookRotation(bridge.Way));
+                    Pour(StoneSlab(seed * 17 + number++), stone, true);
+                }
+            }
+            else if (bridge.Link == ShoreLink.Pipes)
+            {
+                kit.Parent = root;
+                const float apothem = 2f, above = 1.3f; // выше шага толпы: сама она на трубу не взойдёт
+                for (int i = -1; i <= 1; i += 2)
+                {
+                    Vector3 shift = aside * (i * 3.1f) + Vector3.up * (above - apothem);
+                    kit.Prism("Труба", bridge.From - bridge.Way * 9f + shift, bridge.To + bridge.Way * 9f + shift, apothem, kit.Metal, true);
+                }
+                for (float along = 4f; along < bridge.Gap; along += 10f)
+                    kit.Beam("Стяжка", Vector3.Lerp(bridge.From, bridge.To, along / bridge.Gap) + aside * -3.1f + Vector3.up * (above - apothem),
+                        Vector3.Lerp(bridge.From, bridge.To, along / bridge.Gap) + aside * 3.1f + Vector3.up * (above - apothem), 0.5f, kit.Dark);
+            }
+        }
+
+        /// <summary>Два на два столба, рядом ещё пара пониже: стоять можно и на них.</summary>
+        private static ShoreSlab StoneSlab(int own) => new ShoreSlab(4, 4, (x, z) =>
+        {
+            if (x > 0 && x < 3 && z > 0 && z < 3) return 0.1f * ShoreNoise.Hash(x, z, own);
+            bool corner = (x == 0 || x == 3) && (z == 0 || z == 3);
+            return !corner && ShoreNoise.Hash(x, z, own + 9) > 0.78f ? -0.9f - 2f * ShoreNoise.Hash(x, z, own + 3) : ShoreSlab.Void;
+        }, own, 26f);
+
+        private static ShoreSlab ShardSlab(int own, int size) => new ShoreSlab(size, size, (x, z) =>
+        {
+            float off = new Vector2(x - size * 0.5f + 0.5f, z - size * 0.5f + 0.5f).magnitude / (size * 0.5f);
+            return off > 0.65f + 0.4f * ShoreNoise.Hash(x, z, own) ? ShoreSlab.Void : 3f * ShoreNoise.Soft(x / 2.5f, z / 2.5f, own);
+        }, own, 30f);
+
+        private Transform Loose(string name, Vector3 at, Quaternion rotation)
+        {
+            Transform thing = new GameObject(name).transform;
+            thing.SetParent(root, false);
+            thing.SetPositionAndRotation(at, rotation);
+            return thing;
+        }
+
+        /// <summary>Обломки в пустоте вокруг: просто вид, до них не добраться.</summary>
+        private void Shards()
+        {
+            var random = new Random(seed * 13);
+            float reach = Mathf.Max(bounds.extents.x, bounds.extents.z);
+            for (int i = 0, made = 0; i < 90 && made < 18; i++)
+            {
+                float angle = (float)random.NextDouble() * Mathf.PI * 2f, far = Mathf.Lerp(0.25f, 1.25f, (float)random.NextDouble()) * reach;
+                var at = new Vector3(bounds.center.x + Mathf.Cos(angle) * far, 0f, bounds.center.z + Mathf.Sin(angle) * far);
+                bool above = random.NextDouble() < 0.4;
+                at.y = above ? Mathf.Lerp(46f, 95f, (float)random.NextDouble()) : Mathf.Lerp(-46f, 14f, (float)random.NextDouble());
+                bool free = above;
+                if (!above)
+                {
+                    free = true;
+                    foreach (ShoreLayout.Spot spot in Layout.Spots)
+                    {
+                        Vector2 half = spot.WorldHalf;
+                        if (Mathf.Abs(at.x - spot.Center.x) < half.x + 24f && Mathf.Abs(at.z - spot.Center.z) < half.y + 24f) free = false;
+                    }
+                    foreach (ShoreLayout.Bridge bridge in Layout.Bridges)
+                        if (Vector3.Distance(new Vector3(at.x, 0f, at.z), Vector3.Scale(Vector3.Lerp(bridge.From, bridge.To, 0.5f), new Vector3(1f, 0f, 1f))) < 60f) free = false;
+                }
+                if (!free) continue;
+                int own = seed * 29 + i, size = random.Next(5, 13);
+                var tilt = Quaternion.Euler(Mathf.Lerp(-28f, 28f, (float)random.NextDouble()), (float)random.NextDouble() * 360f, Mathf.Lerp(-28f, 28f, (float)random.NextDouble()));
+                Pour(ShardSlab(own, size), Loose("Обломок", at, tilt), false);
+                made++;
+            }
+        }
+
+        /// <summary>Море вокруг стекает в разрыв, посреди которого висят куски.</summary>
+        private void Sea()
+        {
+            const int sides = 160;
+            const float deep = 170f, level = -9f, lip = 7f;
+            var water = new ShoreMesh();
+            var falls = new ShoreMesh();
+            Vector3 middle = new Vector3(bounds.center.x, level, bounds.center.z);
+            Vector3 Edge(int i, float shift)
+            {
+                float angle = i % sides * Mathf.PI * 2f / sides;
+                // Замкнутая рваная линия: шум берём по кругу.
+                float rag = ShoreNoise.Soft(20f + Mathf.Cos(angle) * 4f, 20f + Mathf.Sin(angle) * 4f, seed + 80) * 90f + ShoreNoise.Soft(60f + Mathf.Cos(angle) * 15f, 60f + Mathf.Sin(angle) * 15f, seed + 81) * 22f;
+                return middle + new Vector3(Mathf.Cos(angle) * (bounds.extents.x + 95f + rag + shift), 0f, Mathf.Sin(angle) * (bounds.extents.z + 95f + rag + shift));
+            }
+            float around = 0f;
+            for (int i = 0; i < sides; i++)
+            {
+                Vector3 a = Edge(i, 0f), b = Edge(i + 1, 0f), farA = Edge(i, 2400f), farB = Edge(i + 1, 2400f);
+                water.Quad(a, b, farB, farA, 0.5f, 0.5f, 0.5f);
+                float u = around / 22f, next = (around + Vector3.Distance(a, b)) / 22f;
+                around += Vector3.Distance(a, b);
+                Vector3 lipA = Edge(i, -lip) + Vector3.down * 9f, lipB = Edge(i + 1, -lip) + Vector3.down * 9f;
+                Vector3 lowA = Edge(i, -lip - 12f) + Vector3.down * deep, lowB = Edge(i + 1, -lip - 12f) + Vector3.down * deep;
+                falls.Quad(lipA, lipB, b, a, new Vector2(u, -0.5f), new Vector2(next, -0.5f), new Vector2(next, 0f), new Vector2(u, 0f));
+                falls.Quad(lowA, lowB, lipB, lipA, new Vector2(u, -deep / 24f), new Vector2(next, -deep / 24f), new Vector2(next, -0.5f), new Vector2(u, -0.5f));
+            }
+            kit.Parent = Loose("Море вокруг", Vector3.zero, Quaternion.identity);
+            kit.Shape("Море", water, kit.Water, false);
+            kit.Shape("Море стекает в разрыв", falls, kit.Foam, false);
+            if (!living) return;
+            // Горизонт медленно плывёт и кренится: видно, что качаются не только куски.
+            Transform home = kit.Parent;
+            Vector3 around_ = bounds.center;
+            Space.Scenery.Add((home, time =>
+            {
+                Quaternion turn = Quaternion.Euler(10f * Mathf.Sin(time * 0.045f), time * 0.8f, 9f * Mathf.Sin(time * 0.037f + 1f));
+                return new ShorePose(around_ - turn * around_, turn);
+            }));
+        }
+
+        // ───────── Героиня ─────────
+
+        private void Land(Vector3 at, ShoreDrift.Node next)
+        {
+            Land(at, new Vector3(next.Exit.At.x, 0f, next.Exit.At.y));
+        }
+
+        /// <summary>Ставит её на первый кусок лицом к дороге дальше.</summary>
+        private void Land(Vector3 at, Vector3 ahead)
+        {
+            if (player == null) return;
+            Vector3 to = ahead - at;
+            if (Physics.Raycast(at + Vector3.up * 8f, Vector3.down, out RaycastHit hit, 30f, 1, QueryTriggerInteraction.Ignore)) at = hit.point;
+            to.y = 0f;
+            Move(at + Vector3.up * 0.05f, Quaternion.LookRotation(to));
+        }
+
+        public void Move(Vector3 to, Quaternion facing)
+        {
+            var body = player.GetComponent<CharacterController>();
+            body.enabled = false; // иначе он вернёт её обратно
+            player.transform.SetPositionAndRotation(to, facing);
+            body.enabled = true;
+        }
+
+        /// <summary>Места в нескольких метрах от края, где вокруг ровно и пусто.</summary>
+        private void FindRefuges(ShoreLayout.Spot spot, ShoreSlab slab)
+        {
+            Physics.SyncTransforms();
+            Transform home = Home(spot);
+            for (int z = 0; z < slab.Depth; z += 2)
+                for (int x = 0; x < slab.Width; x += 2)
+                {
+                    if (!Even(slab, x, z)) continue;
+                    Vector2 toVoid = Vector2.zero;
+                    for (int dz = -4; dz <= 4; dz++)
+                        for (int dx = -4; dx <= 4; dx++)
+                            if (!slab.Solid(x + dx, z + dz)) toVoid += new Vector2(dx, dz).normalized;
+                    if (toVoid.magnitude < 6f) continue; // край далеко
+                    Vector3 local = slab.Center(x, z), at = home.TransformPoint(local);
+                    if (Physics.CheckSphere(at + Vector3.up * 1.6f, 1.3f, 1, QueryTriggerInteraction.Ignore)) continue; // занято машиной или стеной
+                    refuges.Add(new Refuge { At = local, Out = new Vector3(toVoid.x, 0f, toVoid.y).normalized, Home = home });
+                }
+        }
+
+        private static bool Even(ShoreSlab slab, int x, int z)
+        {
+            for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++)
+                    if (!slab.Solid(x + dx, z + dz) || Mathf.Abs(slab.Height(x + dx, z + dz)) > 0.35f) return false;
+            return true;
+        }
+
+        /// <summary>Ближайшее место, куда можно выбросить упавшую. Место и направление сразу в сцене.</summary>
+        public Refuge NearestRefuge(Vector3 from)
+        {
+            Refuge best = refuges[0];
+            float closest = float.MaxValue;
+            foreach (Refuge refuge in refuges)
+            {
+                Vector3 at = refuge.Home.TransformPoint(refuge.At);
+                // В ровном мире важна только дорога по земле, в живом соседний кусок может быть и над головой.
+                float far = living ? (at - from).sqrMagnitude : new Vector2(at.x - from.x, at.z - from.z).sqrMagnitude;
+                if (far >= closest) continue;
+                closest = far;
+                best = refuge;
+            }
+            return InScene(best);
+        }
+
+        /// <summary>То же место в координатах сцены. После поворота мира спросить заново.</summary>
+        public static Refuge InScene(Refuge refuge)
+        {
+            refuge.At = refuge.Home.TransformPoint(refuge.At);
+            refuge.Out = refuge.Home.TransformDirection(refuge.Out);
+            return refuge;
+        }
+    }
+}

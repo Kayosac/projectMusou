@@ -1,0 +1,611 @@
+using System.Collections.Generic;
+using Unity.Profiling;
+using UnityEngine;
+
+namespace Musou
+{
+    /// <summary>Чем врага задели.</summary>
+    public enum HitBy { Weapon, Body }
+
+    /// <summary>
+    /// Простой враг толпы: идёт на героиню, получает удары, летит, падает, умирает и через пару секунд возвращается.
+    /// Коллайдеров у него нет: удары и толкотню считаем по списку All. Так дешевле для орды, и камера за толпу не цепляется.
+    /// Сам бьёт медленно и предупреждает: долгий замах, перед ударом блик. Урона пока нет, у героини нет ни здоровья, ни клипа «получила удар».
+    /// Живёт по WorldTime: после уклонения «Сквозь» враги вязнут, а героиня нет.
+    /// Если врага ведёт толпа (EnemyCrowd), ходит за него она, а удар, полёт, падение и смерть остаются здесь.
+    /// </summary>
+    [DefaultExecutionOrder(5)]
+    public sealed class EnemyBody : MonoBehaviour
+    {
+        private enum State { Stand, Stagger, Air, Down, Dead, Gone, Swing }
+
+        public const float Radius = 0.35f;
+        private const float BigFrom = 1.25f; // с такого роста враг считается крупным
+        private const float RunClipSpeed = 2.05f; // под этот шаг сделан клип Run
+        private const float Gravity = 28f;
+        private const float FallSeconds = 1.2f, GetUpSeconds = 3.6f; // длина клипов Fall и GetUp
+        private const float SinkSeconds = 0.45f;
+
+        // В клипе Attack: с какой секунды начинаем (до неё он только приседает), когда попадает и когда уже уходит в айдл.
+        private const float ClipFrom = 0.3f, ClipContact = 1.5f, ClipSwing = 3.05f;
+        private const float Touch = 0.9f; // на таком расстоянии от центра до центра кулак как раз приходит в героиню
+        private const float SwingBlend = 0.2f; // за сколько переходит из айдла или бега в замах
+        private const float LungeFrom = 0.25f; // какую долю времени от блика до удара ещё стоит, потом шагает
+
+        private static readonly ProfilerMarker UpdateTime = new ProfilerMarker("Musou.Enemy.Body"), CrowdTime = new ProfilerMarker("Musou.Enemy.Push");
+        private static readonly List<EnemyBody> all = new List<EnemyBody>();
+        // Кто где стоит и сколько замахов в этом кадре. Считаем один раз на всех: в драке это спрашивают десятки врагов.
+        private static EnemyBody[] standing = new EnemyBody[256];
+        private static Vector3[] spots = new Vector3[256];
+        private static int spotCount, spotFrame = -1, swings, swingFrame = -1;
+        private static float nextSwing; // раньше этого никто новый не замахнётся
+        public static IReadOnlyList<EnemyBody> All => all;
+
+        [SerializeField, Tooltip("Обычный удар снимает 1")] private int health = 2;
+        [SerializeField, Tooltip("Здоровье крупного врага (капитан). В нём застревает брошенная катана")] private int bigHealth = 40;
+        [SerializeField, Tooltip("м/с")] private float runSpeed = 2.4f;
+        [SerializeField, Tooltip("С какого расстояния замечает героиню, м")] private float sight = 25f;
+        [SerializeField, Tooltip("Кольцо вокруг героини, м: ближний и дальний край")] private Vector2 ring = new Vector2(1.5f, 3.2f);
+        [SerializeField, Tooltip("Через сколько секунд после смерти возвращается. 0 — не возвращается")] private float respawn = 1f;
+        [SerializeField, Tooltip("На каком расстоянии от героини возвращается, м")] private Vector2 returnRing = new Vector2(8f, 13f);
+
+        [Header("Удар")]
+        [SerializeField, Tooltip("Бьют одновременно не больше стольких. 0 — не бьёт никто")] private int atOnce = 3;
+        [SerializeField, Tooltip("Сколько секунд замахивается. 1,2 — как в клипе, меньше — быстрее клипа")] private float windup = 1.1f;
+        [SerializeField, Tooltip("За сколько секунд до удара вспыхивает блик. С этого момента перекат это уклонение «Сквозь»")] private float cue = 0.35f;
+        [SerializeField, Tooltip("Вместе с ударом шагает к героине не дальше этого, м. Крупный дальше")] private float lunge = 0.85f;
+        [SerializeField, Tooltip("Кулак задевает героиню, если от центра до центра не больше этого, м. Руки в клипах длиной около метра. Крупный достаёт дальше")] private float blowReach = 1.2f;
+        [SerializeField, Range(0f, 360f), Tooltip("Размах, градусы")] private float blowArc = 60f;
+        [SerializeField, Tooltip("Отдыхает между своими ударами, с: от и до")] private Vector2 rest = new Vector2(2f, 6f);
+        [SerializeField, Tooltip("Пауза между замахами разных врагов, с: от и до")] private Vector2 apart = new Vector2(0.5f, 1.4f);
+        [SerializeField, Range(0f, 1f), Tooltip("Как охотно бьёт, когда его не видно в кадре: 0 — никогда")] private float unseen = 0.25f;
+
+        private static readonly int SpeedId = Animator.StringToHash("Speed");
+        private static readonly int AttackId = Animator.StringToHash("Attack"); // состояние, не триггер
+        private static readonly int AttackRateId = Animator.StringToHash("AttackRate");
+        private static readonly int RunRateId = Animator.StringToHash("RunRate");
+        private static readonly int HitId = Animator.StringToHash("Hit");
+        private static readonly int AirId = Animator.StringToHash("Air");
+        private static readonly int AirborneId = Animator.StringToHash("Airborne");
+        private static readonly int DeadId = Animator.StringToHash("Dead");
+
+        private Animator animator;
+        private Transform model;
+        private Transform hero;
+        private PlayerController heroine;
+        private StrikeLines lines;
+        private Transform[] fists;
+        private Vector3 home, modelRest, scale;
+        private Vector3 velocity;
+        private EnemyFrames frames;
+        private State state;
+        private int left;
+        private float timer, frozen, resting, leap, myRing, myPace;
+        private bool cued, struck, dragged;
+
+        public bool IsAlive => left > 0 && state != State.Gone && !Buried;
+        /// <summary>Тело ещё можно подбить, пока оно в воздухе, даже если враг уже мёртв.</summary>
+        public bool CanBeHit => IsAlive || state == State.Air;
+
+        /// <summary>Врага ведёт толпа: пока он не под ударом, она сама ставит его на место и крутит ноги.</summary>
+        public bool Led { get; private set; }
+        /// <summary>Удар ещё не отпустил. Толпа в это время врага не трогает.</summary>
+        public bool IsBusy => state != State.Stand || frozen > 0f;
+        public bool IsOnFeet => state == State.Stand || state == State.Stagger || state == State.Swing;
+        public bool IsGone => state == State.Gone;
+        /// <summary>Блик уже вспыхнул, а кулак ещё не прилетел: самое время уклониться.</summary>
+        public bool IsAboutToHit => state == State.Swing && !struck && timer <= cue && frozen <= 0f;
+        /// <summary>Через сколько секунд мира прилетит кулак. Имеет смысл, пока IsAboutToHit.</summary>
+        public float HitsIn => timer;
+        /// <summary>Замахивается: удар или пуля сейчас собьют ему замах.</summary>
+        public bool IsSwinging => state == State.Swing && !struck;
+        /// <summary>Вылезает из земли или стены. Ставит толпа. Удар в это время вышибает врага наружу, на спину.</summary>
+        public bool Emerging { get; set; }
+        /// <summary>Ещё не показался: бить некого.</summary>
+        public bool Buried { get; set; }
+        /// <summary>Крупный: обычный удар его не подбрасывает и почти не сдвигает, брошенная катана в нём застревает.</summary>
+        public bool IsBig => transform.localScale.y >= BigFrom;
+        public int MaxHealth => IsBig ? bigHealth : health;
+        public int Health => left;
+        /// <summary>С какой скоростью его ведёт толпа, м/с. По ней он тормозит, когда замахивается с подхода.</summary>
+        public Vector3 Going { get; set; }
+        /// <summary>Сдвиг такта позы. Пока врага ведёт толпа, он у них общий.</summary>
+        public float Beat => frames.Beat;
+        /// <summary>Сколько секунд мира прошло с прошлой позы. Для тех, кто работает только в её кадр.</summary>
+        public float PoseSeconds => frames.Passed;
+        /// <summary>Чем его убили. За снесённых телом материальность не возвращается.</summary>
+        public HitBy KilledBy { get; private set; }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void Forget()
+        {
+            nextSwing = 0f;
+            spotFrame = swingFrame = -1;
+            System.Array.Clear(standing, 0, standing.Length);
+        }
+
+        /// <summary>Толпа берёт врага из запаса: он снова цел и стоит, место и позу она задаст сама.</summary>
+        public void Join(int healthLeft, Vector3 size, float beat)
+        {
+            frames.Reset(beat);
+            Led = true;
+            Emerging = Buried = dragged = false;
+            left = healthLeft;
+            state = State.Stand;
+            velocity = Vector3.zero;
+            frozen = 0f;
+            resting = Random.Range(0.3f, rest.y);
+            model.localPosition = modelRest;
+            transform.localScale = size;
+        }
+
+        private void Awake()
+        {
+            animator = GetComponentInChildren<Animator>();
+            model = animator.transform;
+            frames = new EnemyFrames(animator);
+            modelRest = model.localPosition;
+            home = transform.position;
+            scale = transform.localScale;
+            left = MaxHealth;
+            myRing = Random.Range(ring.x, ring.y);
+            myPace = Random.Range(0.85f, 1.2f);
+            resting = Random.Range(0.3f, rest.y);
+            fists = new[] { animator.GetBoneTransform(HumanBodyBones.LeftHand), animator.GetBoneTransform(HumanBodyBones.RightHand) };
+        }
+
+        private void Start()
+        {
+            var player = FindFirstObjectByType<PlayerController>();
+            if (player != null)
+            {
+                heroine = player;
+                hero = player.transform;
+                lines = player.GetComponent<StrikeLines>();
+            }
+            if (!Led) animator.Play("Idle", 0, Random.value); // чтобы толпа не качалась в такт
+        }
+
+        private void OnEnable() => all.Add(this);
+        private void OnDisable() => all.Remove(this);
+
+        /// <param name="way">Куда сносит, по земле, длина 1.</param>
+        public void TakeHit(Vector3 way, int damage, float push, float lift, float freeze, HitBy by = HitBy.Weapon)
+        {
+            bool wasAlive = left > 0;
+            dragged = false;
+            // Замах только начался, аниматор ещё перетекает в него и сам на удар не отзовётся: переключаем напрямую.
+            bool early = state == State.Swing && timer > windup - SwingBlend - 0.05f;
+            left -= damage;
+            bool dying = wasAlive && left <= 0;
+            if (dying)
+            {
+                KilledBy = by;
+                // Последний удар всегда сносит с ног: так видно, кого убили.
+                push = Mathf.Max(push, 5f);
+                lift = Mathf.Max(lift, 3f);
+                animator.SetBool(DeadId, true);
+            }
+            else if (IsBig)
+            {
+                push *= 0.2f;
+                lift = 0f;
+            }
+
+            transform.rotation = Quaternion.LookRotation(-way);
+            if (lift > 0f || state == State.Air)
+            {
+                if (state == State.Air) animator.SetTrigger(HitId);
+                velocity = way * push + Vector3.up * Mathf.Max(lift, 2f);
+                animator.SetBool(AirborneId, true);
+                if (early) animator.CrossFadeInFixedTime(AirId, 0.06f, 0, 0f);
+                state = State.Air;
+            }
+            else
+            {
+                velocity = way * push;
+                if (early) animator.CrossFadeInFixedTime(HitId, 0.03f, 0, 0f); // состояние зовут так же, как триггер
+                else animator.SetTrigger(HitId);
+                if (Emerging)
+                {
+                    state = State.Down; // аниматор кладёт его на спину, дальше он поднимается сам
+                    timer = FallSeconds + GetUpSeconds;
+                }
+                else if (state != State.Down)
+                {
+                    state = State.Stagger;
+                    timer = 0.55f;
+                }
+            }
+            Emerging = false;
+            frozen = freeze;
+            if (freeze > 0f) frames.Hold();
+            else frames.Snap(true);
+        }
+
+        /// <summary>Уже разрезан, но ещё не понял: стоит как стоял, пока не придёт удар. Толпа его в это время не трогает.</summary>
+        public void Daze(float seconds)
+        {
+            if (!IsOnFeet) return;
+            timer = state == State.Stagger ? Mathf.Max(timer, seconds) : seconds;
+            state = State.Stagger;
+            velocity = Vector3.zero;
+        }
+
+        /// <summary>
+        /// Насажен на клинок: место ему задаёт код боя, сам он не шагает и от соседей не пятится. Звать каждый кадр.
+        /// Перестали звать — через seconds стоит на своих ногах.
+        /// </summary>
+        public void Drag(Vector3 at, float seconds)
+        {
+            if (!IsOnFeet) return;
+            state = State.Stagger;
+            timer = seconds;
+            velocity = Vector3.zero;
+            dragged = true;
+            at.y = transform.position.y;
+            transform.position = at;
+        }
+
+        private void Update()
+        {
+            using ProfilerMarker.AutoScope time = UpdateTime.Auto();
+            float pace = WorldTime.Pace, dt = Time.deltaTime * pace;
+            if (frozen > 0f)
+            {
+                frozen -= Time.deltaTime; // хитстоп длится одинаково, даже когда мир вязнет
+                model.localPosition = modelRest + new Vector3(Random.Range(-0.04f, 0.04f), 0f, Random.Range(-0.04f, 0.04f));
+                if (frozen > 0f)
+                {
+                    frames.Hold();
+                    return;
+                }
+                model.localPosition = modelRest;
+                frames.Snap(true);
+            }
+            frames.Begin(dt);
+
+            switch (state)
+            {
+                case State.Stand:
+                    if (!Led && frames.Due) Walk(frames.Passed); // шагает в такт с позой, иначе едут стопы
+                    Itch(dt);
+                    break;
+                case State.Swing: Swing(dt); break;
+                case State.Stagger:
+                    Skid(8f, dt);
+                    if (!dragged) Crowd();
+                    if ((timer -= dt) > 0f) break;
+                    state = State.Stand;
+                    dragged = false;
+                    break;
+                case State.Air: Fly(dt); break;
+                case State.Down:
+                    Skid(6f, dt);
+                    if ((timer -= dt) <= 0f) state = State.Stand;
+                    break;
+                case State.Dead:
+                    Skid(6f, dt);
+                    timer -= dt;
+                    // Под конец уходит в землю, откуда и вылез.
+                    if (timer < SinkSeconds) model.localPosition = modelRest + Vector3.down * ((1f - timer / SinkSeconds) * 0.45f);
+                    if (timer <= 0f) Vanish();
+                    break;
+                case State.Gone:
+                    if (!Led && respawn > 0f && (timer -= dt) <= 0f) Return();
+                    break;
+            }
+            frames.End();
+        }
+
+        private void Walk(float dt)
+        {
+            Vector3 want = Vector3.zero;
+            if (hero != null)
+            {
+                Vector3 to = hero.position - transform.position;
+                to.y = 0f;
+                float distance = to.magnitude;
+                if (distance < sight && distance > 0.1f)
+                {
+                    // Гистерезис: дошёл до своего места в кольце и стоит, пока героиня не отойдёт.
+                    bool moving = velocity.sqrMagnitude > 0.05f;
+                    // Когда чешутся кулаки, подходит на расстояние удара.
+                    float near = resting <= 0f && atOnce > 0 ? Mathf.Min(myRing, (Touch + lunge * 0.6f) * transform.localScale.y) : myRing;
+                    if (distance > near + (moving ? 0f : near < myRing ? 0.1f : 0.7f)) want = to / distance * (runSpeed * myPace);
+                    transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(to), 220f * dt);
+                }
+            }
+            velocity = Vector3.MoveTowards(velocity, want, 7f * dt);
+            if (!Step(velocity * dt)) velocity = Vector3.zero;
+            Crowd();
+            float speed = velocity.magnitude;
+            animator.SetFloat(SpeedId, speed);
+            animator.SetFloat(RunRateId, Mathf.Max(speed / RunClipSpeed, 0.4f));
+        }
+
+        // ───────── Удар ─────────
+
+        /// <summary>Чешутся кулаки: героиня рядом, отдохнул, и бьют ещё не все, кому можно.</summary>
+        private void Itch(float dt)
+        {
+            if (heroine == null || atOnce <= 0 || Emerging || Buried || (resting -= dt) > 0f) return;
+            // Замахивается, только когда шаг приведёт его к ней вплотную: иначе она выходит из-под удара, просто стоя на месте.
+            if (Time.time < nextSwing || Swinging() >= atOnce) return;
+            Vector3 to = hero.position - transform.position;
+            if (Mathf.Abs(to.y) > 1.2f) return;
+            to.y = 0f;
+            if (to.magnitude > (Touch + lunge) * transform.localScale.y || !Clear(to)) return;
+            if (!Seen() && Random.value > unseen)
+            {
+                resting = Random.Range(rest.x, rest.y) * 0.5f;
+                return;
+            }
+            nextSwing = Time.time + Random.Range(apart.x, apart.y);
+            state = State.Swing;
+            swings++;
+            timer = windup;
+            leap = 0f;
+            cued = struck = false;
+            // Подошёл с разбега: тормозит, пока заносит руки, а не встаёт как вкопанный.
+            if (Led) velocity = Vector3.ClampMagnitude(Going, 3f);
+            animator.SetFloat(AttackRateId, (ClipContact - ClipFrom) / Mathf.Max(windup, 0.1f));
+            animator.CrossFadeInFixedTime(AttackId, SwingBlend, 0, ClipFrom);
+            frames.Snap(false); // клип и таймер удара должны тронуться вместе
+        }
+
+        /// <summary>Замах, блик, шаг с ударом, потом долго приходит в себя. Уходить надо с блика: дальше он уже не доворачивает.</summary>
+        private void Swing(float dt)
+        {
+            float before = Stepped(timer);
+            timer -= dt;
+            if (!cued)
+            {
+                Vector3 to = hero.position - transform.position;
+                to.y = 0f;
+                if (to.sqrMagnitude > 0.01f) transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(to), 160f * dt);
+                Skid(9f, dt);
+                if (timer <= cue)
+                {
+                    cued = true;
+                    frames.Snap(false); // блик и занесённый кулак в одном кадре
+                    leap = Lunge(to, lunge * transform.localScale.y);
+                    if (lines != null) lines.Glint(Fist(), transform.localScale.y);
+                }
+            }
+            else if (!struck) Step(transform.forward * (leap * (Stepped(timer) - before)));
+
+            if (!struck && timer <= 0f)
+            {
+                struck = true;
+                animator.SetFloat(AttackRateId, 1f);
+                frames.Snap(false); // поза касания обязана попасть на экран вместе с ударом
+                if (Reaches(hero.position, 0f)) heroine.TakeBlow(transform.forward);
+            }
+            // Соседей вокруг живого места расставляет толпа, сам он от них не пятится: иначе его увозит посреди удара.
+            Crowd(!Led);
+            if (timer > ClipContact - ClipSwing) return;
+            state = State.Stand;
+            resting = Random.Range(rest.x, rest.y);
+        }
+
+        /// <summary>Какая доля шага уже пройдена, когда до удара осталось столько секунд.</summary>
+        private float Stepped(float left)
+        {
+            float t = Mathf.Clamp01((1f - left / Mathf.Max(cue, 0.05f) - LungeFrom) / (1f - LungeFrom));
+            return t * t * (3f - 2f * t);
+        }
+
+        /// <summary>Сколько шагнуть, чтобы кулак пришёл в эту точку. to — по земле от него.</summary>
+        private float Lunge(Vector3 to, float most) => Mathf.Clamp(Vector3.Dot(to, transform.forward) - Touch * transform.localScale.y, 0f, most);
+
+        /// <summary>Достанет ли удар до этой точки вместе с шагом, который ещё впереди. slack — запас, м.</summary>
+        public bool Reaches(Vector3 point, float slack)
+        {
+            Vector3 to = point - transform.position;
+            if (Mathf.Abs(to.y) > 1.2f) return false;
+            to.y = 0f;
+            float ahead = state != State.Swing || !cued ? lunge * transform.localScale.y : struck ? 0f : leap * (1f - Stepped(timer));
+            to -= transform.forward * Lunge(to, ahead);
+            float distance = to.magnitude;
+            return distance <= blowReach * transform.localScale.y + slack
+                && (distance < 0.3f || Vector3.Angle(transform.forward, to) <= blowArc * 0.5f + slack * 40f);
+        }
+
+        /// <summary>Между ним и героиней никто не стоит: сквозь своих не бьёт.</summary>
+        private bool Clear(Vector3 to)
+        {
+            float distance = to.magnitude;
+            if (distance < 0.1f) return true;
+            to /= distance;
+            foreach (EnemyBody other in all)
+            {
+                if (other == this || !other.IsOnFeet) continue;
+                Vector3 at = other.transform.position - transform.position;
+                at.y = 0f;
+                float along = Vector3.Dot(at, to);
+                if (along > 0.2f && along < distance - 0.3f && (at - to * along).sqrMagnitude < 0.16f) return false;
+            }
+            return true;
+        }
+
+        private static int Swinging()
+        {
+            if (swingFrame == Time.frameCount) return swings;
+            swingFrame = Time.frameCount;
+            swings = 0;
+            foreach (EnemyBody other in all)
+                if (other.state == State.Swing && !other.struck) swings++;
+            return swings;
+        }
+
+        private static void Survey()
+        {
+            if (spotFrame == Time.frameCount) return;
+            spotFrame = Time.frameCount;
+            spotCount = 0;
+            if (spots.Length < all.Count)
+            {
+                spots = new Vector3[all.Count * 2];
+                standing = new EnemyBody[all.Count * 2];
+            }
+            foreach (EnemyBody other in all)
+            {
+                if (!other.IsOnFeet) continue;
+                standing[spotCount] = other;
+                spots[spotCount++] = other.transform.position;
+            }
+        }
+
+        private bool Seen()
+        {
+            Camera eye = Camera.main;
+            return eye == null || Vector3.Angle(eye.transform.forward, transform.position - eye.transform.position) < 50f;
+        }
+
+        /// <summary>Какой кулак занесён: клипы бывают зеркальные, поэтому берём тот, что выше.</summary>
+        private Vector3 Fist()
+        {
+            if (fists[0] == null || fists[1] == null) return transform.position + Vector3.up * (1.8f * transform.localScale.y);
+            return fists[0].position.y > fists[1].position.y ? fists[0].position : fists[1].position;
+        }
+
+        /// <summary>Не даёт толпе слипаться и расступается перед героиней.</summary>
+        private void Crowd(bool shy = true)
+        {
+            using ProfilerMarker.AutoScope time = CrowdTime.Auto();
+            Vector3 away = Vector3.zero, at = transform.position;
+            if (shy)
+            {
+                Survey();
+                for (int i = 0; i < spotCount; i++)
+                    if (!ReferenceEquals(standing[i], this)) away += Overlap(at, spots[i], 0.95f) * 0.5f;
+            }
+            if (heroine != null && !heroine.PassesThrough) away += Overlap(at, hero.position, 0.8f);
+            if (away.sqrMagnitude > 0.000001f) Step(Vector3.ClampMagnitude(away, 6f * Time.deltaTime));
+        }
+
+        private Vector3 Overlap(Vector3 at, Vector3 other, float distance)
+        {
+            Vector3 from = at - other;
+            if (from.x > distance || from.x < -distance || from.z > distance || from.z < -distance || from.y > 1.5f || from.y < -1.5f) return Vector3.zero;
+            from.y = 0f;
+            float length = from.magnitude;
+            if (length >= distance) return Vector3.zero;
+            return (length > 0.01f ? from / length : transform.right) * (distance - length);
+        }
+
+        private void Skid(float friction, float dt)
+        {
+            velocity.y = 0f;
+            velocity *= Mathf.Exp(-friction * dt);
+            if (velocity.sqrMagnitude > 0.01f) Step(velocity * dt);
+        }
+
+        private void Fly(float dt)
+        {
+            Vector3 before = velocity;
+            velocity.y -= Gravity * dt;
+            Vector3 move = (before + velocity) * (0.5f * dt);
+            var along = new Vector3(move.x, 0f, move.z);
+            if (Blocked(along))
+            {
+                along = Vector3.zero;
+                velocity.x = velocity.z = 0f;
+            }
+            Vector3 next = transform.position + along + Vector3.up * move.y;
+            bool landing = velocity.y <= 0f && Ground(next, out float floor) && next.y <= floor;
+            if (landing)
+            {
+                Ground(next, out floor);
+                next.y = floor;
+            }
+            transform.position = next;
+            if (next.y < home.y - 40f) Vanish(); // улетел за край уровня
+            if (!landing) return;
+            BloodFx.Fall(transform.position, velocity, left <= 0);
+
+            animator.SetBool(AirborneId, false);
+            frames.Snap(true);
+            state = left > 0 ? State.Down : State.Dead;
+            timer = left > 0 ? FallSeconds + GetUpSeconds : 1.6f;
+        }
+
+        /// <summary>Шаг по земле. Не лезет на стены и не сходит с обрывов.</summary>
+        private bool Step(Vector3 move)
+        {
+            if (Blocked(move)) return false;
+            Vector3 next = transform.position + move;
+            if (!Ground(next, out float floor) || Mathf.Abs(floor - transform.position.y) > 0.6f) return false;
+            next.y = floor;
+            transform.position = next;
+            return true;
+        }
+
+        private bool Blocked(Vector3 move)
+        {
+            float length = move.magnitude;
+            if (length < 0.00001f) return false;
+            return Physics.Raycast(transform.position + Vector3.up * 0.8f, move / length, out RaycastHit hit, length + Radius, 1, QueryTriggerInteraction.Ignore)
+                && !hit.collider.CompareTag("Player");
+        }
+
+        private static bool Ground(Vector3 at, out float floor)
+        {
+            bool found = Physics.Raycast(at + Vector3.up * 1.2f, Vector3.down, out RaycastHit hit, 12f, 1, QueryTriggerInteraction.Ignore);
+            floor = found ? hit.point.y : 0f;
+            return found && !hit.collider.CompareTag("Player");
+        }
+
+        /// <summary>Место для возвращения: неподалёку от героини, чтобы толпа не кончалась, но не у неё под ногами.</summary>
+        private bool FindPlace(out Vector3 place)
+        {
+            place = home;
+            if (hero == null || (hero.position - home).sqrMagnitude > sight * sight) return true;
+            for (int i = 0; i < 6; i++)
+            {
+                float angle = Random.Range(0f, 360f), distance = Random.Range(returnRing.x, returnRing.y);
+                place = hero.position + Quaternion.Euler(0f, angle, 0f) * Vector3.forward * distance;
+                if (!Ground(place, out float floor) || Mathf.Abs(floor - hero.position.y) > 1f) continue;
+                place.y = floor;
+                // Между ним и героиней не должно быть стены, иначе не дойдёт.
+                Vector3 to = hero.position - place;
+                if (!Physics.Raycast(place + Vector3.up * 0.8f, to.normalized, out RaycastHit wall, distance, 1, QueryTriggerInteraction.Ignore)
+                    || wall.collider.CompareTag("Player")) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Разрублен: дальше его куски ведёт EnemyPieces, а сам он сразу уходит.</summary>
+        public void Shatter()
+        {
+            frozen = 0f;
+            Vanish();
+        }
+
+        private void Vanish()
+        {
+            model.localPosition = modelRest;
+            state = State.Gone;
+            timer = respawn;
+            transform.localScale = Vector3.zero;
+        }
+
+        private void Return()
+        {
+            if (!FindPlace(out Vector3 place))
+            {
+                timer = 0.5f; // подходящего места пока нет, попробуем позже
+                return;
+            }
+            transform.position = place;
+            transform.localScale = scale;
+            velocity = Vector3.zero;
+            left = MaxHealth;
+            state = State.Stand;
+            animator.Rebind();
+            animator.Play("Idle", 0, Random.value);
+            frames.Snap(false);
+        }
+    }
+}

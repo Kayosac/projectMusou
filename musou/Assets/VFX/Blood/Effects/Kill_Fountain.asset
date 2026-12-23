@@ -1,0 +1,54 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c78d91e11dffb024985e5e204bb98f48, type: 3}
+  m_Name: Kill_Fountain
+  m_EditorClassIdentifier: 
+  note: "\u0423\u0431\u0438\u0442. \u0410\u0440\u0442\u0435\u0440\u0438\u044F \u0431\u044C\u0451\u0442
+    \u0442\u043E\u043B\u0447\u043A\u0430\u043C\u0438 \u0438 \u0442\u044F\u043D\u0435\u0442\u0441\u044F
+    \u0437\u0430 \u043B\u0435\u0442\u044F\u0449\u0438\u043C \u0442\u0435\u043B\u043E\u043C"
+  sprays:
+  - name: "\u041B\u044C\u0451\u0442"
+    strands: 46
+    drops: 210
+    delay: 0
+    duration: 1.05
+    pulses: 4
+    offset: {x: 0, y: 0.25, z: 0}
+    line: {x: 0, y: 0, z: 0}
+    radius: 0.04
+    blade: 0
+    span: 180
+    sweep: 0.05
+    whip: 0.5
+    turn: {x: -70, y: 0, z: 0}
+    spread: {x: 40, y: 8}
+    speed: {x: 3.5, y: 9}
+    thick: {x: 0.01, y: 0.035}
+    size: {x: 0.006, y: 0.035}
+    gravity: 16
+    drag: 0.7
+    stain: 1
+  stains:
+  - name: "\u0423\u0434\u0430\u0440 \u0441 \u0431\u0440\u044B\u0437\u0433\u0430\u043C\u0438"
+    kind: 1
+    count: 2
+    delay: 0.5
+    stagger: 0.2
+    grow: 0
+    offset: {x: 0, y: 0, z: 1.4}
+    line: {x: 0, y: 0, z: 0}
+    scatter: 0.9
+    turn: 0
+    turnScatter: 180
+    size: {x: 0.6, y: 1}
+    stretch: 1
+    amount: 1

@@ -1,0 +1,29 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2cef7d7b49a846afb0b9b5914dc0b603, type: 3}
+  m_Name: Dust
+  m_EditorClassIdentifier: 
+  amount: 1
+  steps: 1
+  skids: 1
+  jumps: 1
+  kicks: 1
+  color: {r: 1, g: 1, b: 1, a: 1}
+  dark: {r: 0.43, g: 0.51, b: 0.66, a: 1}
+  size: 1.25
+  life: 1
+  sharp: 1
+  shards: 1
+  near: {x: 0.9, y: 2.3}
+  dryOnly: 1
+  maxPuffs: 400
+  shader: {fileID: 4800000, guid: 3e5be6e1eb0245dab291bd239fa02b3d, type: 3}

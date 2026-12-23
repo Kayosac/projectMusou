@@ -1,0 +1,102 @@
+using System;
+using System.IO;
+using System.Text;
+using UnityEditor;
+using UnityEngine;
+
+namespace Musou.EditorTools
+{
+    /// <summary>
+    /// Вешает на готовые префабы то, чего в них ещё нет: PlayerCombat, полёт катаны, след клинка, линии порезов и пуль, наклон в поворотах, перекат, кегли, стопы по земле, взгляд и прицел на игрока, EnemyBody на врага. Уже стоящие компоненты и их цифры не трогает.
+    /// Один раз запускается сам (пока рядом лежит setup.pending.txt), дальше только из меню Musou/Combat.
+    /// </summary>
+    public static class CombatSetup
+    {
+        private const string PlayerPath = "Assets/Characters/Player/Player.prefab";
+        private const string EnemyPath = "Assets/Characters/Enemy/Enemy.prefab";
+        private const string TimingsPath = "Assets/Characters/Player/Animations/Combat.json";
+        private const string TrailPath = "Assets/Characters/Player/Weapons/Weapon_Trail.mat";
+        private const string LinesPath = "Assets/Characters/Player/Weapons/Weapon_Lines.mat";
+        private const string PendingPath = "Assets/Combat/Editor/setup.pending.txt";
+        private const string LogPath = "Logs/CombatSetup.log";
+
+        [InitializeOnLoadMethod]
+        private static void RunOnce()
+        {
+            if (File.Exists(PendingPath)) EditorApplication.update += WaitAndRun;
+        }
+
+        private static void WaitAndRun()
+        {
+            if (EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode) return;
+            EditorApplication.update -= WaitAndRun;
+            if (!File.Exists(PendingPath)) return;
+            AssetDatabase.DeleteAsset(PendingPath);
+            Install();
+        }
+
+        [MenuItem("Musou/Combat/Повесить бой на префабы")]
+        private static void Install()
+        {
+            var report = new StringBuilder();
+            try
+            {
+                var timings = AssetDatabase.LoadAssetAtPath<TextAsset>(TimingsPath);
+                if (timings == null) throw new FileNotFoundException("Нет таймингов", TimingsPath);
+                report.AppendLine("player: " + Add<PlayerCombat>(PlayerPath, combat => combat.FindProperty("timings").objectReferenceValue = timings));
+                Material trail = Unlit(TrailPath, new Color(1f, 0.42f, 0.46f)), white = Unlit(LinesPath, Color.white);
+                report.AppendLine("flight: " + Add<KatanaFlight>(PlayerPath, null));
+                report.AppendLine("lines: " + Add<StrikeLines>(PlayerPath, view => view.FindProperty("material").objectReferenceValue = white));
+                report.AppendLine("trail: " + Add<SwordTrail>(PlayerPath, view => view.FindProperty("material").objectReferenceValue = trail));
+                report.AppendLine("lean: " + Add<PlayerLean>(PlayerPath, null));
+                report.AppendLine("feet: " + Add<PlayerFeet>(PlayerPath, null));
+                report.AppendLine("gaze: " + Add<PlayerGaze>(PlayerPath, null));
+                report.AppendLine("dash: " + Add<PlayerDash>(PlayerPath, null));
+                report.AppendLine("ram: " + Add<PlayerRam>(PlayerPath, null));
+                report.AppendLine("aim: " + Add<PlayerAim>(PlayerPath, null));
+                report.AppendLine("enemy: " + Add<EnemyBody>(EnemyPath, null));
+                AssetDatabase.SaveAssets();
+                report.AppendLine("OK");
+                Debug.Log("[Combat] Готово");
+            }
+            catch (Exception e)
+            {
+                report.AppendLine("FAILED " + e);
+                Debug.LogException(e);
+            }
+            finally
+            {
+                Directory.CreateDirectory("Logs");
+                File.WriteAllText(LogPath, report.ToString());
+            }
+        }
+
+        private static Material Unlit(string path, Color color)
+        {
+            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (material != null) return material;
+            material = new Material(Shader.Find("HDRP/Unlit")) { name = Path.GetFileNameWithoutExtension(path) };
+            material.SetColor("_UnlitColor", color);
+            AssetDatabase.CreateAsset(material, path);
+            return material;
+        }
+
+        private static string Add<T>(string path, Action<SerializedObject> setup) where T : Component
+        {
+            GameObject contents = PrefabUtility.LoadPrefabContents(path);
+            try
+            {
+                if (contents.GetComponent<T>() != null) return "kept";
+                var component = new SerializedObject(contents.AddComponent<T>());
+                if (setup != null) setup(component);
+                component.ApplyModifiedPropertiesWithoutUndo();
+                PrefabUtility.SaveAsPrefabAsset(contents, path);
+                return "added";
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(contents);
+            }
+        }
+    }
+}

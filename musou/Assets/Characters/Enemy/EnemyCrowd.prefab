@@ -1,0 +1,97 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &2460354612479340044
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 6812568570739190495}
+  - component: {fileID: 5169062482245605189}
+  - component: {fileID: 5933824504187327988}
+  m_Layer: 0
+  m_Name: EnemyCrowd
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &6812568570739190495
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2460354612479340044}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &5169062482245605189
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2460354612479340044}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: deeb5fab6027e4242a0950e9581301eb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  count: 1000
+  spawnPoints: []
+  wakePlaced: 1
+  refill: 1
+  nature:
+    speed: 2.9
+    speedSpread: 0.25
+    rush: 1.5
+    rushFrom: 24
+    acceleration: 5
+    turnSpeed: 200
+    reaction: {x: 0.1, y: 0.7}
+    fan: 50
+    sway: 11
+    stopDistance: {x: 1.25, y: 1.9}
+    radius: 0.42
+    playerRadius: 0.8
+  look:
+    puppets: 120
+    puppetRange: 14
+    simpleFrom: 24
+    shadowRange: 50
+    clearView: 0.55
+  enemyPrefab: {fileID: 7671206844285678946, guid: 47db90630fae406498891b6a4f096f7f, type: 3}
+  bake: {fileID: 11400000, guid: fd895f4f44a84cb44b988b1f09bd448c, type: 2}
+  runClipSpeed: 2.05
+  area:
+    m_Center: {x: 0, y: 0, z: 0}
+    m_Extent: {x: 0, y: 0, z: 0}
+  ground:
+    serializedVersion: 2
+    m_Bits: 1
+  cell: 0.5
+  stepHeight: 0.55
+  maxDrop: 5
+  crowdCost: 4
+--- !u!114 &5933824504187327988
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2460354612479340044}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2c184476bf396684280421f105803e13, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  show: 1
+  font: {fileID: 12800000, guid: d4f52403cc02b104c8579dd0a56e85ed, type: 3}
