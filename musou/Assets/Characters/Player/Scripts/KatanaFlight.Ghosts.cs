@@ -135,7 +135,7 @@ namespace Musou
         {
             if (ghostLook == null)
             {
-                ghostLook = new Material(Shader.Find("HDRP/Unlit"));
+                ghostLook = new Material(Shader.Find("Musou/HD Unlit"));
                 ghostLook.SetColor("_UnlitColor", new Color(1.25f, 1.45f, 1.9f));
             }
             var ghost = new Ghost { Body = new GameObject("Призрачная катана " + (index + 1)).transform };

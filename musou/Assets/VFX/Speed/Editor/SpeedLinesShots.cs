@@ -6,7 +6,7 @@ using System.Text;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.HighDefinition;
+using UnityEngine.Rendering.Universal;
 
 namespace Musou.EditorTools
 {
@@ -122,8 +122,7 @@ namespace Musou.EditorTools
             camera.fieldOfView = 69f;
             camera.nearClipPlane = 0.1f;
             camera.farClipPlane = 2000f;
-            var extra = host.AddComponent<HDAdditionalCameraData>();
-            if (Camera.main != null && Camera.main.TryGetComponent(out HDAdditionalCameraData main)) main.CopyTo(extra);
+            UniversalAdditionalCameraData extra = Musou.Rendering.HdCamera.Copy(Camera.main, camera);
             target = new RenderTexture(1920, 1080, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             target.Create();
             rig = new SpeedLinesRig(look);

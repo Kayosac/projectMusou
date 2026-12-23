@@ -9,10 +9,10 @@ namespace Musou
         private static readonly Vector3[] Up = { Vector3.up };
         private static readonly Color[] Seen = new Color[1];
 
-        /// <summary>Свет неба. HDRP каждый кадр кладёт его в RenderSettings. По одному солнцу эффекты в пасмурной сцене чернеют.</summary>
+        /// <summary>Свет неба, его считает HdSkyLight. По одному солнцу эффекты в пасмурной сцене чернеют.</summary>
         public static Vector4 Sky()
         {
-            RenderSettings.ambientProbe.Evaluate(Up, Seen);
+            Musou.Rendering.HdFeature.Ambient.Evaluate(Up, Seen);
             return new Vector4(Mathf.Max(Seen[0].r, 0f), Mathf.Max(Seen[0].g, 0f), Mathf.Max(Seen[0].b, 0f), 0f);
         }
 

@@ -3,8 +3,7 @@ Shader "Musou/Dust"
     HLSLINCLUDE
     #pragma target 4.5
     #pragma only_renderers d3d11 playstation xboxone xboxseries vulkan metal switch
-    #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
-    #include "Packages/com.unity.render-pipelines.high-definition/Runtime/ShaderLibrary/ShaderVariables.hlsl"
+    #include "Assets/Rendering/Shaders/HdCore.hlsl"
     #include "DustCore.hlsl"
 
     struct DustPuffData
@@ -23,7 +22,7 @@ Shader "Musou/Dust"
     float4 _DustNear;  // x ближе этого к камере пыль выедена целиком, y дальше этого целая
 
     // Как светло на улице: солнце и небо вместе, как на ровном белом полу. Оба числа даёт DayLight.
-    float3 DustDay(float lit) { return (_DustBeam.rgb * lit + _DustSky.rgb) * GetCurrentExposureMultiplier(); }
+    float3 DustDay(float lit) { return (_DustBeam.rgb * lit + _DustSky.rgb) * HdExposure(); }
 
     struct Varyings
     {
@@ -39,7 +38,7 @@ Shader "Musou/Dust"
         DustPuffData d = _Puffs[id];
         uint corner = vid % 6u;
         float2 uv = float2((corner == 1u || corner == 2u || corner == 4u) ? 1.0 : -1.0, (corner == 2u || corner == 4u || corner == 5u) ? 1.0 : -1.0);
-        float3 at = GetCameraRelativePositionWS(d.place.xyz);
+        float3 at = HdFrom(d.place.xyz);
         float3 eye = -at / max(length(at), 0.001);
         float3 side = cross(eye, d.way.xyz);
         side = dot(side, side) > 0.0001 ? normalize(side) : UNITY_MATRIX_V[0].xyz;
@@ -49,7 +48,7 @@ Shader "Musou/Dust"
         float3 along = d.look.z > 0.5 ? d.way.xyz : across / seen * max(seen, 0.34);
         Varyings o;
         float3 place = at + along * (uv.x * d.place.w * d.way.w) + side * (uv.y * d.place.w);
-        o.position = mul(UNITY_MATRIX_VP, float4(place, 1.0));
+        o.position = HdClip(place);
         o.uv = uv;
         o.look = d.look;
         float2 light = float2(dot(across / seen, _DustSun.xyz), dot(side, _DustSun.xyz));
@@ -71,17 +70,15 @@ Shader "Musou/Dust"
 
     SubShader
     {
-        Tags { "RenderPipeline" = "HDRenderPipeline" "RenderType" = "HDUnlitShader" "Queue" = "Transparent" }
+        Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "Transparent" "Queue" = "Transparent" }
         Pass
         {
-            Name "ForwardOnly"
-            Tags { "LightMode" = "ForwardOnly" }
+            Name "Forward"
+            Tags { "LightMode" = "UniversalForward" }
             Cull Off
             ZWrite Off
             ZTest LEqual
-            Blend 0 One OneMinusSrcAlpha, One OneMinusSrcAlpha
-            ColorMask 0 1
-            ColorMask 0 2
+            Blend One OneMinusSrcAlpha, Zero One
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag

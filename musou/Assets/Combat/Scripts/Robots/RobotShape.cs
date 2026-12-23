@@ -95,7 +95,7 @@ namespace Musou
 
         private Material Lit(Color color, float metal)
         {
-            var look = new Material(Shader.Find("HDRP/Lit"));
+            var look = new Material(Shader.Find("Musou/HD Lit"));
             look.SetColor("_BaseColor", color);
             look.SetFloat("_Metallic", metal);
             look.SetFloat("_Smoothness", 0.35f);
@@ -105,7 +105,7 @@ namespace Musou
 
         private Material Glow(Color color)
         {
-            var look = new Material(Shader.Find("HDRP/Unlit"));
+            var look = new Material(Shader.Find("Musou/HD Unlit"));
             look.SetColor("_UnlitColor", color);
             made.Add(look);
             return look;

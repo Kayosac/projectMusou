@@ -20,7 +20,9 @@ namespace Musou.EditorTools
 
         private static readonly StringBuilder report = new StringBuilder();
         private static IEnumerator<float> steps;
-        private static double until, calm;
+        private static double until, calm, opened;
+        private static bool chosen;
+        private static UpgradeMenu menu;
         private static int frame, failed, frames, quiet;
         private static float sum, worst;
         private static ShoreMap map;
@@ -96,6 +98,7 @@ namespace Musou.EditorTools
             if (--quiet < 0) worst = Mathf.Max(worst, Time.unscaledDeltaTime);
             if (input != null) input.JumpPressed = input.AttackPressed = input.ShotPressed = input.DashPressed = input.Clicked = input.ConfirmPressed = false;
             if (input != null) input.Look = Vector2.zero; // ввод выключен и помнит последнее движение мыши
+            if (Chooses()) return;
             if (EditorApplication.timeSinceStartup < until) return;
             try
             {
@@ -109,6 +112,26 @@ namespace Musou.EditorTools
             }
         }
 
+        /// <summary>После испытания окно с роботами открывается само и держит время. Берёт первого, проверка пока ждёт.</summary>
+        private static bool Chooses()
+        {
+            if (input == null) return false;
+            input.NumberPressed = 0;
+            if (menu == null) menu = UnityEngine.Object.FindFirstObjectByType<UpgradeMenu>();
+            if (menu == null || !menu.IsOpen)
+            {
+                if (opened > 0) until += EditorApplication.timeSinceStartup - opened;
+                opened = 0;
+                return false;
+            }
+            if (opened == 0) opened = EditorApplication.timeSinceStartup;
+            double held = EditorApplication.timeSinceStartup - opened;
+            if (held > 1.5 && !chosen) Shot("06_robots");
+            if (held > 1.5) chosen = true;
+            if (held > 2 && Time.frameCount % 20 == 0) input.NumberPressed = 1;
+            return true;
+        }
+
         private static void End(string why)
         {
             EditorApplication.update -= Tick;
@@ -119,6 +142,9 @@ namespace Musou.EditorTools
             steps = null;
             map = null;
             input = null;
+            menu = null;
+            opened = 0;
+            chosen = false;
             Time.timeScale = 1f;
             if (EditorApplication.isPlaying) EditorApplication.ExitPlaymode();
         }

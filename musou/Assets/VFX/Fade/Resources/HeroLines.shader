@@ -5,12 +5,12 @@ Shader "Musou/Hero Lines"
     HLSLINCLUDE
     #pragma target 4.5
     #pragma only_renderers d3d11 playstation xboxone xboxseries vulkan metal switch
-    #include "Packages/com.unity.render-pipelines.high-definition/Runtime/RenderPipeline/RenderPass/CustomPass/CustomPassCommon.hlsl"
+    #include "Assets/Rendering/Shaders/HdFrame.hlsl"
     ENDHLSL
 
     SubShader
     {
-        Tags { "RenderPipeline" = "HDRenderPipeline" }
+        Tags { "RenderPipeline" = "UniversalPipeline" }
 
         // Что где у героини: x расстояние до камеры, 0 — здесь её нет; y 1 — чёрное, 2 — её никто не закрыл, 3 — и то и другое.
         // Рисуется крупнее кадра, чтобы было из чего сгладить линию.
@@ -39,7 +39,7 @@ Shader "Musou/Hero Lines"
             struct BodyOut
             {
                 float4 positionCS : SV_POSITION;
-                float3 positionRWS : TEXCOORD0;
+                float3 positionWS : TEXCOORD0;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -48,18 +48,18 @@ Shader "Musou/Hero Lines"
                 BodyOut output;
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
-                output.positionRWS = TransformObjectToWorld(input.positionOS);
-                output.positionCS = TransformWorldToHClip(output.positionRWS);
+                output.positionWS = TransformObjectToWorld(input.positionOS);
+                output.positionCS = TransformWorldToHClip(output.positionWS);
                 return output;
             }
 
             float2 BodyFrag(BodyOut input) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
-                float3 at = GetAbsolutePositionWS(input.positionRWS);
+                float3 at = input.positionWS;
                 if (_LinesPart.x < 0.5) HeroMelt(at);
                 // Глубина кадра дрожит вместе со сглаживанием, а этот рисунок нет, поэтому сравниваем с запасом.
-                float scene = LinearEyeDepth(CustomPassLoadCameraDepth(uint2(input.positionCS.xy * _LinesFine.y)), _ZBufferParams), own = input.positionCS.w;
+                float scene = LinearEyeDepth(HdDepthAt(input.positionCS.xy * _LinesFine.y * _FrameSize.zw), _ZBufferParams), own = input.positionCS.w;
                 return float2(own, (HeroShade(at, _LinesPart.y > 0.5) > 0.0 ? 1.0 : 0.0) + (scene + 0.08 > own ? 2.0 : 0.0));
             }
             ENDHLSL
@@ -73,17 +73,17 @@ Shader "Musou/Hero Lines"
             ZTest Always
             Blend SrcAlpha OneMinusSrcAlpha
             HLSLPROGRAM
-            #pragma vertex Vert
+            #pragma vertex FrameVert
             #pragma fragment Frag
 
-            TEXTURE2D_X(_LinesBody);
+            TEXTURE2D(_LinesBody);
             float2 _LinesFine;
             float4 _LinesWay;   // xy откуда падает свет, в точках картинки: на столько и толщина белой линии; zw то же для алой, с другой стороны
             float4 _LinesWhite, _LinesRed;
 
             float2 Body(float2 at)
             {
-                return LOAD_TEXTURE2D_X(_LinesBody, uint2(clamp(at, 0.0, _ScreenSize.xy * _LinesFine.x - 1.0))).xy;
+                return LOAD_TEXTURE2D(_LinesBody, uint2(clamp(at, 0.0, _FrameSize.xy * _LinesFine.x - 1.0))).xy;
             }
 
             // Край: рядом её уже нет или там другая её часть, заметно дальше. Поэтому рука поверх туловища тоже обведена.
@@ -93,9 +93,8 @@ Shader "Musou/Hero Lines"
                 return next <= 0.0 || next - own > 0.05 + own * 0.008 ? 1.0 : 0.0;
             }
 
-            float4 Frag(Varyings varyings) : SV_Target
+            float4 Frag(FrameOut varyings) : SV_Target
             {
-                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(varyings);
                 float2 middle = varyings.positionCS.xy * _LinesFine.x;
                 float2 far = 1.5 * _LinesFine.xx;
                 // Вдали от героини делать нечего.

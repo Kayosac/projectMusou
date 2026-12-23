@@ -4,8 +4,7 @@ Shader "Musou/Hero Petals"
     HLSLINCLUDE
     #pragma target 4.5
     #pragma only_renderers d3d11 playstation xboxone xboxseries vulkan metal switch
-    #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
-    #include "Packages/com.unity.render-pipelines.high-definition/Runtime/ShaderLibrary/ShaderVariables.hlsl"
+    #include "Assets/Rendering/Shaders/HdCore.hlsl"
 
     struct PetalData
     {
@@ -35,7 +34,7 @@ Shader "Musou/Hero Petals"
         uint corner = vid % 6u;
         float half0 = vid < 6u ? -1.0 : 1.0;
         float2 uv = float2((corner == 1u || corner == 2u || corner == 4u) ? 1.0 : -1.0, (corner == 2u || corner == 4u || corner == 5u) ? half0 : 0.0);
-        float3 at = GetCameraRelativePositionWS(d.place.xyz);
+        float3 at = HdFrom(d.place.xyz);
         float size = d.place.w;
         // Издалека лепесток не мельчает до мерцающей точки.
         float pixel = max(dot(at, -UNITY_MATRIX_V[2].xyz), 0.1) * 2.0 / (UNITY_MATRIX_P._m11 * _ScreenSize.y);
@@ -43,13 +42,13 @@ Shader "Musou/Hero Petals"
         float3 side = cross(d.face.xyz, d.along.xyz);
         float3 wing = normalize(side * half0 + d.face.xyz * 0.55); // половинка приподнята
         Varyings o;
-        o.position = mul(UNITY_MATRIX_VP, float4(at + (d.along.xyz * uv.x + wing * abs(uv.y) * d.face.w) * size, 1.0));
+        o.position = HdClip(at + (d.along.xyz * uv.x + wing * abs(uv.y) * d.face.w) * size);
         o.uv = uv;
         float3 normal = normalize(cross(d.along.xyz, wing) * half0);
         normal *= dot(normal, at) > 0.0 ? -1.0 : 1.0; // к нам всегда повёрнута какая-то сторона
         bool lit = dot(normal, normalize(_PetalSun.xyz + float3(0.0, 0.35, 0.0))) > 0.0;
         float3 white = lit ? _PetalWhite.rgb : _PetalWhiteDark.rgb, red = lit ? _PetalRed.rgb : _PetalRedDark.rgb;
-        o.colour = lerp(white, red, d.along.w) * (_PetalBeam.rgb + _PetalSky.rgb) * GetCurrentExposureMultiplier();
+        o.colour = lerp(white, red, d.along.w) * (_PetalBeam.rgb + _PetalSky.rgb) * HdExposure();
         return o;
     }
 
@@ -67,17 +66,15 @@ Shader "Musou/Hero Petals"
 
     SubShader
     {
-        Tags { "RenderPipeline" = "HDRenderPipeline" "RenderType" = "HDUnlitShader" "Queue" = "Transparent" }
+        Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "Transparent" "Queue" = "Transparent" }
         Pass
         {
-            Name "ForwardOnly"
-            Tags { "LightMode" = "ForwardOnly" }
+            Name "Forward"
+            Tags { "LightMode" = "UniversalForward" }
             Cull Off
             ZWrite Off
             ZTest LEqual
-            Blend 0 One OneMinusSrcAlpha, One OneMinusSrcAlpha
-            ColorMask 0 1
-            ColorMask 0 2
+            Blend One OneMinusSrcAlpha, Zero One
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag

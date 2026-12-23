@@ -1,4 +1,4 @@
-// Одна наклейка HDRP на весь участок вокруг героини: показывает карту крови на полу, ступенях и стенках.
+// Одна наклейка на весь участок вокруг героини: показывает карту крови на полу, ступенях и стенках.
 // Цвет один и плоский. Тени сцены на кровь ложатся, глянец по умолчанию выключен (ручка wet в книге крови).
 Shader "Musou/Blood/Ground"
 {
@@ -16,45 +16,29 @@ Shader "Musou/Blood/Ground"
     #pragma target 4.5
     #pragma only_renderers d3d11 playstation xboxone xboxseries vulkan metal switch
     #pragma multi_compile_instancing
-    #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
-    #include "Packages/com.unity.render-pipelines.high-definition/Runtime/RenderPipeline/ShaderPass/FragInputs.hlsl"
-    #include "Packages/com.unity.render-pipelines.high-definition/Runtime/RenderPipeline/ShaderPass/ShaderPass.cs.hlsl"
-    #pragma vertex Vert
-    #pragma fragment Frag
+    #pragma vertex BloodVert
+    #pragma fragment BloodFrag
+    #include "BloodDecal.hlsl"
+    #include "BloodCore.hlsl"
     ENDHLSL
 
     SubShader
     {
-        Tags { "RenderPipeline" = "HDRenderPipeline" }
+        Tags { "RenderPipeline" = "UniversalPipeline" }
 
         Pass
         {
             Name "DBufferProjector"
             Tags { "LightMode" = "DBufferProjector" }
-            Stencil
-            {
-                WriteMask 16
-                Ref 16
-                Comp Always
-                Pass Replace
-            }
             Cull Front
             ZWrite Off
             ZTest Greater
             Blend 0 SrcAlpha OneMinusSrcAlpha, Zero OneMinusSrcAlpha
             Blend 1 SrcAlpha OneMinusSrcAlpha, Zero OneMinusSrcAlpha
             Blend 2 SrcAlpha OneMinusSrcAlpha, Zero OneMinusSrcAlpha
-            Blend 3 Zero OneMinusSrcColor
 
             HLSLPROGRAM
-            #pragma multi_compile_fragment DECALS_3RT DECALS_4RT
-            #pragma multi_compile_fragment _ DECAL_SURFACE_GRADIENT
-            #define SHADERPASS SHADERPASS_DBUFFER_PROJECTOR
-            #include "Packages/com.unity.render-pipelines.high-definition/Runtime/ShaderLibrary/ShaderVariables.hlsl"
-            #include "Packages/com.unity.render-pipelines.high-definition/Runtime/Material/Decal/DecalProperties.hlsl"
-            #include "Packages/com.unity.render-pipelines.high-definition/Runtime/Material/Decal/Decal.hlsl"
-            #include "Packages/com.unity.render-pipelines.high-definition/Runtime/Material/Decal/ShaderPass/DecalSharePass.hlsl"
-            #include "BloodCore.hlsl"
+            #pragma multi_compile_fragment _DBUFFER_MRT1 _DBUFFER_MRT2 _DBUFFER_MRT3
 
             TEXTURE2D(_BloodMap);
             SAMPLER(sampler_BloodMap);
@@ -67,12 +51,10 @@ Shader "Musou/Blood/Ground"
                 return BloodField(map, at, _BloodMapInfo.z, _BloodMapInfo.w);
             }
 
-            void GetSurfaceData(FragInputs input, float3 V, PositionInputs posInput, float angleFadeFactor, out DecalSurfaceData surfaceData)
+            void Blood(float3 at, float3 V, float4x4 data, inout BloodPaint paint)
             {
-                ZERO_INITIALIZE(DecalSurfaceData, surfaceData);
-                float3 at = GetAbsolutePositionWS(posInput.positionWS);
-                // Нормаль грани из глубины: декалям без слоёв HDRP её не даёт.
-                float3 face = cross(ddy(posInput.positionWS), ddx(posInput.positionWS));
+                // Нормаль грани из глубины.
+                float3 face = cross(ddy(at), ddx(at));
                 face /= max(length(face), 1e-9);
                 if (dot(face, V) < 0.0) face = -face;
 
@@ -81,19 +63,13 @@ Shader "Musou/Blood/Ground"
                 clip(alpha - 0.004);
                 float level = smoothstep(0.85, 0.96, face.y);
 
-                surfaceData.baseColor = float4(_Color.rgb, alpha);
+                paint.colour = float4(_Color.rgb, alpha);
                 // Лужа разглаживает пол под собой. На стенках нормаль остаётся своя.
-                #ifdef DECAL_SURFACE_GRADIENT
-                surfaceData.normalWS = float4(0.0, 0.0, 0.0, alpha * level);
-                #else
-                surfaceData.normalWS = float4(0.0, 1.0, 0.0, alpha * level);
-                #endif
-                // x металл, y затенение, z глянец, w непрозрачность
-                surfaceData.mask = float4(0.0, 1.0, _Color.w, alpha);
-                surfaceData.MAOSBlend = float2(alpha, alpha);
+                paint.normal = float4(0.0, 1.0, 0.0, alpha * level);
+                paint.gloss = _Color.w;
             }
 
-            #include "Packages/com.unity.render-pipelines.high-definition/Runtime/RenderPipeline/ShaderPass/ShaderPassDecal.hlsl"
+            BLOOD_DECAL
             ENDHLSL
         }
     }

@@ -1,0 +1,65 @@
+// Самое быстрое движение в каждой плитке экрана и вокруг неё: по нему HdMotionBlur решает, что и вдоль чего мазать.
+#pragma kernel Tiles
+#pragma kernel Around
+#pragma only_renderers d3d11 playstation xboxone xboxseries vulkan metal switch
+
+#include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
+
+Texture2D<float4> _MotionFrom; // на сколько точка сдвинулась за кадр, доли экрана
+Texture2D<float4> _TilesFrom;
+RWTexture2D<float4> _TilesTo;  // xy самое быстрое движение, z длина самого медленного (в тех же долях, что w), w длина быстрого
+float4 _MotionSize;            // размер картинки движения и обратный
+float4 _TileInfo;              // xy сколько плиток, z сторона плитки в точках картинки движения
+float4 _MotionLook;            // x сила, y предел длины, z во сколько раз длина в точках больше длины в долях, w ширина к высоте
+
+groupshared uint most, least;
+
+float2 Speed(uint2 at)
+{
+    float2 way = _MotionFrom[min(at, uint2(_MotionSize.xy) - 1u)].xy * _MotionLook.x;
+    float far = length(way);
+    return far > 0.0001 ? way * (min(far, _MotionLook.y) / far) : 0.0;
+}
+
+// Внутри плитки смотрим сетку 16 × 16: движение меняется плавно, каждую точку читать незачем.
+[numthreads(16, 16, 1)]
+void Tiles(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID, uint index : SV_GroupIndex)
+{
+    if (index == 0u)
+    {
+        most = 0u;
+        least = 0xffffffffu;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    float step0 = _TileInfo.z / 16.0;
+    float2 corner = float2(group.xy) * _TileInfo.z;
+    uint far = min(uint(length(Speed(uint2(corner + (float2(thread.xy) + 0.5) * step0))) * 4000000.0), 0xffffffu);
+    // Старшие биты длина, младшие — где она нашлась: сравниваем сразу всё число.
+    InterlockedMax(most, (far << 8u) | index);
+    InterlockedMin(least, far);
+    GroupMemoryBarrierWithGroupSync();
+    if (index != 0u) return;
+    uint spot = most & 255u;
+    float2 way = Speed(uint2(corner + (float2(spot & 15u, spot >> 4u) + 0.5) * step0));
+    _TilesTo[group.xy] = float4(way, float(least) / 4000000.0, length(way));
+}
+
+// Соседи дальше одной плитки считаются, только если их след и правда сюда дотягивается.
+[numthreads(8, 8, 1)]
+void Around(uint3 id : SV_DispatchThreadID)
+{
+    int2 last = int2(_TileInfo.xy) - 1;
+    if (any(int2(id.xy) > last)) return;
+    float4 best = _TilesFrom[id.xy];
+    for (int y = -2; y <= 2; y++)
+    for (int x = -2; x <= 2; x++)
+    {
+        int2 off = int2(x, y);
+        float4 one = _TilesFrom[clamp(int2(id.xy) + off, 0, last)];
+        bool close = max(abs(x), abs(y)) <= 1;
+        if (!close && any(abs(one.xy) * 0.25 * _TileInfo.xy < float2(abs(off)) - 1.0)) continue;
+        if (one.w > best.w) best.xyw = one.xyw;
+        if (close) best.z = min(best.z, one.z);
+    }
+    _TilesTo[id.xy] = best;
+}

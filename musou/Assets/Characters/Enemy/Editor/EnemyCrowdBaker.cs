@@ -444,6 +444,9 @@ namespace Musou.EditorTools
             mesh.SetIndexBufferData(indices, 0, 0, indices.Length, MeshUpdateFlags.DontValidateIndices);
             mesh.subMeshCount = frames.Count * parts;
             Bounds all = bounds[0];
+            // Unity 6.7 ворчит на каждый кадр: куски делят одни треугольники. Так и задумано, а журнал от этого вырастал до сотен мегабайт.
+            StackTraceLogType traces = Application.GetStackTraceLogType(LogType.Warning);
+            Application.SetStackTraceLogType(LogType.Warning, StackTraceLogType.None);
             for (int f = 0; f < frames.Count; f++)
             {
                 all.Encapsulate(bounds[f]);
@@ -453,6 +456,7 @@ namespace Musou.EditorTools
                         baseVertex = f * size, firstVertex = f * size, vertexCount = size, bounds = bounds[f],
                     }, MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices);
             }
+            Application.SetStackTraceLogType(LogType.Warning, traces);
             mesh.bounds = all;
             return new EnemyGuiseBake.Detail { triangles = indices.Length / 3, materials = cut.Materials, mesh = Keep(bake, mesh) };
         }

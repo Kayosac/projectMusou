@@ -6,7 +6,8 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.HighDefinition;
+using UnityEngine.Rendering.Universal;
+using Musou.Rendering;
 using UnityEngine.SceneManagement;
 
 namespace Musou.EditorTools
@@ -94,22 +95,22 @@ namespace Musou.EditorTools
                 if (!AssetDatabase.CopyAsset(SourceLook, LookPath)) throw new InvalidOperationException("Не скопировалось " + SourceLook);
                 look = AssetDatabase.LoadAssetAtPath<VolumeProfile>(LookPath);
             }
-            if (look.TryGet(out Exposure exposure)) exposure.fixedExposure.Override(12.75f);
-            if (look.TryGet(out GradientSky sky))
+            if (look.TryGet(out ExposureVolume exposure)) exposure.fixedExposure.Override(13.013f); // 12,75 из HDRP и её делитель 1,2
+            if (look.TryGet(out HdSky sky))
             {
                 sky.top.Override(new Color(0.5f, 0.54f, 0.58f));
                 sky.middle.Override(new Color(0.66f, 0.69f, 0.71f));
                 sky.bottom.Override(new Color(0.46f, 0.49f, 0.51f));
-                sky.gradientDiffusion.Override(1.2f);
+                sky.diffusion.Override(1.2f);
                 sky.exposure.Override(13.2f);
             }
-            if (look.TryGet(out Fog fog))
+            if (look.TryGet(out HdFog fog))
             {
                 fog.tint.Override(new Color(0.93f, 0.97f, 1f));
                 fog.meanFreePath.Override(330f);
                 fog.baseHeight.Override(-22f);
                 fog.maximumHeight.Override(130f);
-                fog.maxFogDistance.Override(3000f);
+                fog.maxDistance.Override(3000f);
             }
             if (look.TryGet(out ColorAdjustments color))
             {
@@ -132,21 +133,12 @@ namespace Musou.EditorTools
                 GameObject[] roots = scene.GetRootGameObjects();
 
                 foreach (Volume volume in roots.SelectMany(g => g.GetComponentsInChildren<Volume>(true))) volume.sharedProfile = look;
-                foreach (MonoBehaviour sky in roots.SelectMany(g => g.GetComponentsInChildren<MonoBehaviour>(true)).Where(b => b != null && b.GetType().Name == "StaticLightingSky"))
-                {
-                    var link = new SerializedObject(sky);
-                    SerializedProperty profile = link.FindProperty("m_Profile");
-                    if (profile == null) continue;
-                    profile.objectReferenceValue = look;
-                    link.ApplyModifiedPropertiesWithoutUndo();
-                }
                 foreach (Light sun in roots.SelectMany(g => g.GetComponentsInChildren<Light>(true)).Where(l => l.type == LightType.Directional))
                 {
                     sun.intensity = 14000f;
                     sun.color = new Color(0.93f, 0.96f, 1f);
                     sun.transform.rotation = Quaternion.Euler(58f, -38f, 0f);
-                    var data = sun.GetComponent<HDAdditionalLightData>();
-                    if (data != null) data.angularDiameter = 5f;
+                    if (sun.TryGetComponent(out HdSun disk)) disk.angle = 5f;
                 }
 
                 var home = new GameObject("Shore");

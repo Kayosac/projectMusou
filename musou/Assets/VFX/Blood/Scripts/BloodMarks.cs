@@ -2,13 +2,13 @@ using System.Collections.Generic;
 using Unity.Collections;
 using Unity.Jobs;
 using UnityEngine;
-using UnityEngine.Rendering.HighDefinition;
+using UnityEngine.Rendering.Universal;
 
 namespace Musou
 {
     /// <summary>
     /// Следы крови на стенах, телах и клинке. Каждый след — маленький проектор HDRP, который едет за костью.
-    /// Сама модель ничего о крови не знает: новой нужен только материал с включённым Receive Decals (в HDRP/Lit он включён сразу).
+    /// Сама модель ничего о крови не знает: новой нужен только материал с включённым Receive Decals (Musou/HD Lit принимает их всегда).
     /// Проекторы берутся из запаса и ходят по кругу, поэтому их число не растёт.
     /// </summary>
     public sealed class BloodMarks
@@ -93,7 +93,7 @@ namespace Musou
             m.projector.enabled = on;
         }
 
-        private HideFlags Flags => hidden ? HideFlags.HideAndDontSave : HideFlags.DontSave;
+        private HideFlags Flags => BloodMap.Flags(hidden);
 
         public void Dispose()
         {
@@ -378,7 +378,6 @@ namespace Musou
             projector.pivot = Vector3.zero;
             projector.drawDistance = 60f;
             projector.fadeScale = 0.9f;
-            projector.affectsTransparency = false;
             return new Mark { place = made.transform, projector = projector };
         }
 

@@ -1,0 +1,24 @@
+// Гистограмма яркости кадра для автоэкспозиции: сколько точек какой яркости. Середина кадра важнее краёв.
+#pragma kernel Clear
+#pragma kernel Count
+#pragma only_renderers d3d11 playstation xboxone xboxseries vulkan metal switch
+
+#include "HdCore.hlsl"
+
+RWStructuredBuffer<uint> _EyeBins;
+Texture2D<float4> _EyeFrame;
+float4 _EyeInfo; // xy сколько точек смотрим, z наименьший EV, w клеток на один EV
+
+[numthreads(128, 1, 1)]
+void Clear(uint id : SV_DispatchThreadID) { _EyeBins[id] = 0u; }
+
+[numthreads(8, 8, 1)]
+void Count(uint2 id : SV_DispatchThreadID)
+{
+    if (any(id >= uint2(_EyeInfo.xy))) return;
+    float light = Luminance(_EyeFrame[id * 2u].rgb) * HdInvExposure();
+    float ev = log2(max(light, 1e-6) * 100.0 / 12.5);
+    float2 off = (id + 0.5) / _EyeInfo.xy * 2.0 - 1.0;
+    uint weight = (uint)(16.0 * saturate(1.0 - 0.45 * dot(off, off)) + 0.5);
+    InterlockedAdd(_EyeBins[(uint)clamp((ev - _EyeInfo.z) * _EyeInfo.w, 0.0, 127.0)], weight);
+}

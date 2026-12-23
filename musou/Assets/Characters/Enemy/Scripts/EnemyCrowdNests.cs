@@ -225,7 +225,7 @@ namespace Musou
             {
                 int best = -1;
                 for (int i = e * Ways; i < (e + 1) * Ways; i++)
-                    if (hits[i].colliderInstanceID != 0 && math.abs(hits[i].normal.y) < 0.25f && (best < 0 || hits[i].distance < hits[best].distance)) best = i;
+                    if (hits[i].colliderEntityId != EntityId.None && math.abs(hits[i].normal.y) < 0.25f && (best < 0 || hits[i].distance < hits[best].distance)) best = i;
                 if (best < 0) continue;
                 float2 normal = math.normalizesafe(((float3)hits[best].normal).xz);
                 float2 p = ((float3)hits[best].point).xz + normal * WallGap;
@@ -256,7 +256,7 @@ namespace Musou
                 float close = float.MaxValue, deep = 0f;
                 for (int i = f * Probes; i < (f + 1) * Probes; i++)
                 {
-                    float distance = hits[i].colliderInstanceID != 0 ? hits[i].distance : float.MaxValue;
+                    float distance = hits[i].colliderEntityId != EntityId.None ? hits[i].distance : float.MaxValue;
                     close = math.min(close, distance);
                     deep = math.max(deep, distance);
                 }

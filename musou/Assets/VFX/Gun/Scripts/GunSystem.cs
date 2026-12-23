@@ -3,7 +3,8 @@ using System.Runtime.InteropServices;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.HighDefinition;
+using UnityEngine.Rendering.Universal;
+using Musou.Rendering;
 
 namespace Musou
 {
@@ -47,12 +48,11 @@ namespace Musou
                 var holder = new GameObject("Вспышка " + i);
                 if (parent != null) holder.transform.SetParent(parent, false);
                 else holder.hideFlags = HideFlags.HideAndDontSave;
-                HDAdditionalLightData extra = holder.AddHDLight(LightType.Point);
-                extra.affectsVolumetric = true; // в тумане вокруг огня встаёт ореол
-                extra.SetShadowResolutionOverride(true);
-                extra.SetShadowResolution(512);
-                extra.shapeRadius = 0.25f;
-                lamps[i] = holder.GetComponent<Light>();
+                lamps[i] = holder.AddComponent<Light>();
+                lamps[i].type = LightType.Point;
+                HdLamp extra = holder.AddComponent<HdLamp>();
+                extra.fog = 1f; // в тумане вокруг огня встаёт ореол
+                extra.radius = 0.25f;
                 lamps[i].shadows = LightShadows.None;
                 lamps[i].enabled = false;
             }

@@ -8,7 +8,7 @@ using Unity.Profiling;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.HighDefinition;
+using UnityEngine.Rendering.Universal;
 using Debug = UnityEngine.Debug;
 using Random = UnityEngine.Random;
 
@@ -210,8 +210,7 @@ namespace Musou.EditorTools
             camera.farClipPlane = 600f;
             target = new RenderTexture(1920, 1080, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             target.Create();
-            var extra = host.AddComponent<HDAdditionalCameraData>();
-            if (Camera.main != null && Camera.main.TryGetComponent(out HDAdditionalCameraData main)) main.CopyTo(extra);
+            UniversalAdditionalCameraData extra = Musou.Rendering.HdCamera.Copy(Camera.main, camera);
 
             Hit(book, "Katana_4", 0, at, facing, victims, her);
             for (int i = 0; i < 9; i++) system.Tick(Step);

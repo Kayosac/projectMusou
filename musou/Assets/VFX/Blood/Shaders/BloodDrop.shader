@@ -3,8 +3,7 @@ Shader "Musou/Blood/Drop"
     HLSLINCLUDE
     #pragma target 4.5
     #pragma only_renderers d3d11 playstation xboxone xboxseries vulkan metal switch
-    #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
-    #include "Packages/com.unity.render-pipelines.high-definition/Runtime/ShaderLibrary/ShaderVariables.hlsl"
+    #include "Assets/Rendering/Shaders/HdCore.hlsl"
     #include "BloodCore.hlsl"
 
     struct BloodDropData
@@ -44,7 +43,7 @@ Shader "Musou/Blood/Drop"
         float3 side = cross(eye, across);
         float3 world = d.place.xyz + across * (uv.x * radius * stretch) + side * (uv.y * radius);
         Varyings o;
-        o.position = mul(UNITY_MATRIX_VP, float4(GetCameraRelativePositionWS(world), 1.0));
+        o.position = HdClip(HdFrom(world));
         o.uv = uv;
         o.shape = float2(stretch, d.way.w);
         return o;
@@ -53,17 +52,17 @@ Shader "Musou/Blood/Drop"
     float4 Frag(Varyings i) : SV_Target0
     {
         clip(BloodDropShape(i.uv, i.shape.x, i.shape.y));
-        return float4(_Air.rgb * lerp(1.0, GetCurrentExposureMultiplier(), _Air.w), 1.0);
+        return float4(_Air.rgb * lerp(1.0, HdExposure(), _Air.w), 1.0);
     }
     ENDHLSL
 
     SubShader
     {
-        Tags { "RenderPipeline" = "HDRenderPipeline" "RenderType" = "HDUnlitShader" "Queue" = "Transparent" }
+        Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "Transparent" "Queue" = "Transparent" }
         Pass
         {
-            Name "ForwardOnly"
-            Tags { "LightMode" = "ForwardOnly" }
+            Name "Forward"
+            Tags { "LightMode" = "UniversalForward" }
             Cull Off
             ZWrite On
             ZTest LEqual

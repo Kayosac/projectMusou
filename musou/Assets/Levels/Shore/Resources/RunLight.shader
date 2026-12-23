@@ -5,8 +5,7 @@ Shader "Musou/Run Light"
     HLSLINCLUDE
     #pragma target 4.5
     #pragma only_renderers d3d11 playstation xboxone xboxseries vulkan metal switch
-    #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
-    #include "Packages/com.unity.render-pipelines.high-definition/Runtime/ShaderLibrary/ShaderVariables.hlsl"
+    #include "Assets/Rendering/Shaders/HdCore.hlsl"
 
     #define RUN_SEGMENTS 192.0
 
@@ -28,7 +27,7 @@ Shader "Musou/Run Light"
     {
         uint corner = vid % 6u;
         float a = (corner == 1u || corner == 2u || corner == 4u) ? 1.0 : 0.0, b = (corner == 2u || corner == 4u || corner == 5u) ? 1.0 : 0.0;
-        float3 at = GetCameraRelativePositionWS(_RunAt.xyz);
+        float3 at = HdFrom(_RunAt.xyz);
         Varyings o;
         if (_RunAt.w < 0.5)
         {
@@ -42,7 +41,7 @@ Shader "Musou/Run Light"
         {
             at += _RunUp.xyz * (_RunUp.w * b);
             // Издалека луч не тоньше пары пикселей, иначе он мерцает.
-            float pixel = max(dot(at, -UNITY_MATRIX_V[2].xyz), 0.1) * 2.0 / (abs(UNITY_MATRIX_P._m11) * _ScreenSize.y);
+            float pixel = max(dot(at, -UNITY_MATRIX_V[2].xyz), 0.1) * 2.0 / (abs(UNITY_MATRIX_P._m11) * _HdSize.y);
             float3 side = cross(_RunUp.xyz, at);
             at += side / max(length(side), 0.001) * ((a * 2.0 - 1.0) * max(_RunSide.w, pixel * 1.6));
             o.uv = float2(a * 2.0 - 1.0, b);
@@ -54,7 +53,7 @@ Shader "Musou/Run Light"
             at += _RunSide.xyz * off.x + _RunUp.xyz * off.y;
             o.uv = off;
         }
-        o.position = mul(UNITY_MATRIX_VP, float4(at, 1.0));
+        o.position = HdClip(at);
         o.depth = length(at);
         return o;
     }
@@ -91,23 +90,21 @@ Shader "Musou/Run Light"
         }
         alpha = saturate(alpha * _RunColor.a);
         clip(alpha - 0.003);
-        return float4(_RunColor.rgb * (bright * alpha * GetCurrentExposureMultiplier()), alpha);
+        return float4(_RunColor.rgb * (bright * alpha * HdExposure()), alpha);
     }
     ENDHLSL
 
     SubShader
     {
-        Tags { "RenderPipeline" = "HDRenderPipeline" "RenderType" = "HDUnlitShader" "Queue" = "Transparent" }
+        Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "Transparent" "Queue" = "Transparent" }
         Pass
         {
-            Name "ForwardOnly"
-            Tags { "LightMode" = "ForwardOnly" }
+            Name "Forward"
+            Tags { "LightMode" = "UniversalForward" }
             Cull Off
             ZWrite Off
             ZTest LEqual
-            Blend 0 One OneMinusSrcAlpha, One OneMinusSrcAlpha
-            ColorMask 0 1
-            ColorMask 0 2
+            Blend One OneMinusSrcAlpha, Zero One
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag

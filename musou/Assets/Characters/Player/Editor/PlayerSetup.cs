@@ -268,7 +268,7 @@ namespace Musou.EditorTools
             string path = WeaponsDir + "/" + name + ".mat";
             var material = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (material != null) return material;
-            material = new Material(Shader.Find("HDRP/Lit")) { name = name };
+            material = new Material(Shader.Find("Musou/HD Lit")) { name = name };
             material.SetColor("_BaseColor", color);
             material.SetFloat("_Metallic", metallic);
             material.SetFloat("_Smoothness", smoothness);
@@ -615,7 +615,7 @@ namespace Musou.EditorTools
                 UnityEngine.Object.DestroyImmediate(pixels);
                 AssetDatabase.ImportAsset(texturePath);
             }
-            var material = new Material(Shader.Find("HDRP/Lit")) { name = name };
+            var material = new Material(Shader.Find("Musou/HD Lit")) { name = name };
             material.SetColor("_BaseColor", color);
             material.SetFloat("_Smoothness", 0.25f);
             material.SetTexture("_BaseColorMap", AssetDatabase.LoadAssetAtPath<Texture2D>(texturePath));

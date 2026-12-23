@@ -6,7 +6,6 @@ using System.Text;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.HighDefinition;
 
 namespace Musou.EditorTools
 {
@@ -394,11 +393,10 @@ namespace Musou.EditorTools
         /// <summary>Срез: тот же плоский матовый цвет, что у луж. Сам цвет приходит в игре из книги крови.</summary>
         private static Material Flesh()
         {
-            var flesh = new Material(Shader.Find("HDRP/Lit")) { name = "Cut_Flesh", enableInstancing = true };
+            var flesh = new Material(Shader.Find("Musou/HD Lit")) { name = "Cut_Flesh", enableInstancing = true };
             flesh.SetColor("_BaseColor", new Color(0.55f, 0f, 0.02f));
             flesh.SetFloat("_Smoothness", 0f);
             flesh.SetFloat("_Metallic", 0f);
-            HDMaterial.ValidateMaterial(flesh);
             return flesh;
         }
 

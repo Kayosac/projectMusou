@@ -184,7 +184,7 @@ namespace Musou
                 RaycastCommand.ScheduleBatch(rays, hits, 256).Complete();
                 for (int i = 0; i < cells; i++)
                 {
-                    bool found = from[i] > bottom && hits[i].colliderInstanceID != 0;
+                    bool found = from[i] > bottom && hits[i].colliderEntityId != EntityId.None;
                     // Слишком крутой склон полом не считаем.
                     Floor[i * CrowdGrid.Layers + layer] = found && hits[i].normal.y > 0.6f ? hits[i].point.y : CrowdGrid.NoFloor;
                     from[i] = found ? hits[i].point.y - 0.05f : bottom;
@@ -199,7 +199,7 @@ namespace Musou
                 }
                 RaycastCommand.ScheduleBatch(rays, hits, 256).Complete();
                 for (int i = 0; i < cells; i++)
-                    if (hits[i].colliderInstanceID == 0) Floor[i * CrowdGrid.Layers + layer] = CrowdGrid.NoFloor;
+                    if (hits[i].colliderEntityId == EntityId.None) Floor[i * CrowdGrid.Layers + layer] = CrowdGrid.NoFloor;
             }
             from.Dispose();
             rays.Dispose();
@@ -225,7 +225,7 @@ namespace Musou
             {
                 var hits = new NativeArray<ColliderHit>(count, Allocator.TempJob);
                 OverlapCapsuleCommand.ScheduleBatch(bodies.GetSubArray(0, count), hits, 256, 1).Complete();
-                for (int i = 0; i < count; i++) kind[owner[i]] = hits[i].instanceID == 0 ? Walk : Tight;
+                for (int i = 0; i < count; i++) kind[owner[i]] = hits[i].entityId == EntityId.None ? Walk : Tight;
                 hits.Dispose();
             }
             owner.Dispose();

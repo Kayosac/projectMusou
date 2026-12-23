@@ -327,7 +327,7 @@ namespace Musou
         [ReadOnly] public NativeList<BloodAsk> asks;
         [ReadOnly] public NativeList<BloodDab> falls;
         [ReadOnly] public NativeArray<RaycastHit> hits;
-        [ReadOnly] public NativeArray<int> hero; // коллайдеры героини: кровь пролетает сквозь них
+        [ReadOnly] public NativeArray<EntityId> hero; // коллайдеры героини: кровь пролетает сквозь них
         public NativeArray<BloodDropState> drops;
         public NativeArray<BloodStrandState> strands;
         public NativeList<BloodDab> fresh;
@@ -348,7 +348,7 @@ namespace Musou
                     continue;
                 }
                 RaycastHit hit = hits[count++];
-                bool found = hit.colliderInstanceID != 0, player = found && IsHero(hit.colliderInstanceID);
+                bool found = hit.colliderEntityId != EntityId.None, player = found && IsHero(hit.colliderEntityId);
                 if (a.wall == 1)
                 {
                     // На месте плоскости оказалась щель: летит дальше.
@@ -374,12 +374,12 @@ namespace Musou
             {
                 BloodDab d = falls[i];
                 RaycastHit hit = hits[count++];
-                d.at.y = hit.colliderInstanceID != 0 && !IsHero(hit.colliderInstanceID) ? hit.point.y : d.floor;
+                d.at.y = hit.colliderEntityId != EntityId.None && !IsHero(hit.colliderEntityId) ? hit.point.y : d.floor;
                 fresh.Add(d);
             }
         }
 
-        private bool IsHero(int id)
+        private bool IsHero(EntityId id)
         {
             for (int i = 0; i < hero.Length; i++) if (hero[i] == id) return true;
             return false;

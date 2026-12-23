@@ -65,6 +65,7 @@ namespace Musou
         public Shader stampShader;
         public Shader groundShader;
         public Shader markShader;
+        [Tooltip("Blood_Ground и Blood_Mark. В игре не рисуются: материалы наклеек делаются на ходу, и без этих двух сборка выбросит их шейдер с инстансингом, лужи и следы пропадут")] public Material[] keep;
         [HideInInspector] public int version;
 
         public BloodMove Find(string move, int blow)

@@ -3,8 +3,7 @@ Shader "Musou/Gun"
     HLSLINCLUDE
     #pragma target 4.5
     #pragma only_renderers d3d11 playstation xboxone xboxseries vulkan metal switch
-    #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
-    #include "Packages/com.unity.render-pipelines.high-definition/Runtime/ShaderLibrary/ShaderVariables.hlsl"
+    #include "Assets/Rendering/Shaders/HdCore.hlsl"
     #include "GunCore.hlsl"
 
     struct GunBitData
@@ -25,7 +24,7 @@ Shader "Musou/Gun"
     float4 _GunNear; // x ближе этого к камере дым выеден целиком, y дальше этого целый
 
     // Как светло на улице: солнце и небо вместе, как на ровном белом полу. Оба числа даёт DayLight.
-    float3 GunDay(float lit) { return (_GunBeam.rgb * lit + _GunSky.rgb) * GetCurrentExposureMultiplier(); }
+    float3 GunDay(float lit) { return (_GunBeam.rgb * lit + _GunSky.rgb) * HdExposure(); }
 
     struct Varyings
     {
@@ -42,7 +41,7 @@ Shader "Musou/Gun"
         GunBitData d = _Bits[id];
         uint corner = vid % 6u;
         float2 uv = float2((corner == 1u || corner == 2u || corner == 4u) ? 1.0 : -1.0, (corner == 2u || corner == 4u || corner == 5u) ? 1.0 : -1.0);
-        float3 at = GetCameraRelativePositionWS(d.place.xyz);
+        float3 at = HdFrom(d.place.xyz);
         float3 eye = -at / max(length(at), 0.001), along = d.way.xyz, side;
         if ((d.look.z > 0.5 && d.look.z < 2.5) || d.look.z > 4.5) // звезда, клуб и ореол смотрят в камеру
         {
@@ -63,12 +62,12 @@ Shader "Musou/Gun"
         }
         Varyings o;
         float3 place = at + along * (uv.x * d.way.w) + side * (uv.y * d.place.w);
-        o.position = mul(UNITY_MATRIX_VP, float4(place, 1.0));
+        o.position = HdClip(place);
         if (d.look.z > 5.5)
         {
             // Предвестник удара обязан быть виден: чужие плечи и головы ближе двух метров перед ним его не закрывают.
             float far = length(at);
-            float4 nearer = mul(UNITY_MATRIX_VP, float4(place * (1.0 - min(2.0, far * 0.6) / max(far, 0.01)), 1.0));
+            float4 nearer = HdClip(place * (1.0 - min(2.0, far * 0.6) / max(far, 0.01)));
             o.position.z = nearer.z / nearer.w * o.position.w;
         }
         o.uv = uv;
@@ -91,7 +90,7 @@ Shader "Musou/Gun"
         if (i.look.z > 4.5)
         {
             // Прибавляется к картинке и ничего не закрывает. У пола и тел гаснет плавно, чтобы не резаться о них по прямой.
-            float behind = LinearEyeDepth(LoadCameraDepth(i.position.xy), _ZBufferParams) - i.position.w;
+            float behind = LinearEyeDepth(LoadSceneDepth(uint2(i.position.xy)), _ZBufferParams) - i.position.w;
             return float4(_GunFire.rgb * (GunGlow(i.uv, i.look.x) * i.heat.x * _GunShape.y * saturate(behind / 0.6 + 0.15)), 0.0);
         }
         float3 shape = GunShape(i.look.z, i.uv, i.look.x, i.look.y, i.heat.x, i.heat.y, i.more.xy, i.more.z);
@@ -115,17 +114,15 @@ Shader "Musou/Gun"
 
     SubShader
     {
-        Tags { "RenderPipeline" = "HDRenderPipeline" "RenderType" = "HDUnlitShader" "Queue" = "Transparent+1" }
+        Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "Transparent" "Queue" = "Transparent+1" }
         Pass
         {
-            Name "ForwardOnly"
-            Tags { "LightMode" = "ForwardOnly" }
+            Name "Forward"
+            Tags { "LightMode" = "UniversalForward" }
             Cull Off
             ZWrite Off
             ZTest LEqual
-            Blend 0 One OneMinusSrcAlpha, One OneMinusSrcAlpha
-            ColorMask 0 1
-            ColorMask 0 2
+            Blend One OneMinusSrcAlpha, Zero One
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag

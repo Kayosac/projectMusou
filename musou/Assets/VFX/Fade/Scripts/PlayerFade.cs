@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.HighDefinition;
+using Musou.Rendering;
 
 namespace Musou
 {
@@ -9,7 +9,7 @@ namespace Musou
     /// Когда материальности остаётся меньше половины, это видно и по самой героине. От стоп, кистей и оружия к груди ползёт чернота,
     /// остаётся плоский силуэт с тонким белым контуром, а с границы черноты слетают лепестки: Цубаки по-японски камелия.
     /// Чем меньше материальности, тем выше чернота и гуще лепестки. На смерти она вся осыпается, от правой кисти и стоп к лицу.
-    /// Черноту и распад рисует материал Musou/Fade Lit: на старте всё, что под героиней на HDRP/Lit, переезжает на него со всеми настройками.
+    /// Черноту и распад рисует материал Musou/Fade Lit: на старте всё, что под героиней на Musou/HD Lit, переезжает на него со всеми настройками.
     /// Контур — HeroLinesPass, лепестки — HeroPetals.
     /// </summary>
     [DefaultExecutionOrder(45)] // после всех, кто двигает кости и катану
@@ -68,7 +68,6 @@ namespace Musou
         private PlayerReel reel;
         private Transform chest, neck, head, hand;
         private Camera view;
-        private CustomPassVolume volume;
         private HeroLinesPass pass;
         private HeroPetals flock;
         private Vector3 before;
@@ -141,16 +140,8 @@ namespace Musou
             Shader petal = Find("HeroPetals"), lines = Find("HeroLines");
             if (petal != null) flock = new HeroPetals(petal, chance);
             if (lines == null) return;
-            // Именно том, а не глобальный проход: про глобальный HDRP в релизной сборке забывает и рисует сразу на экран.
-            volume = new GameObject("Контур героини").AddComponent<CustomPassVolume>();
-            volume.isGlobal = true;
-            volume.priority = 10f; // раньше ветра скорости: он дует поверх неё
-            volume.injectionPoint = CustomPassInjectionPoint.AfterPostProcess;
-            pass = volume.AddPassOfType<HeroLinesPass>();
-            pass.name = "Hero Lines";
-            pass.targetColorBuffer = CustomPass.TargetBuffer.Camera;
-            pass.targetDepthBuffer = CustomPass.TargetBuffer.None;
-            pass.enabled = false;
+            pass = new HeroLinesPass { name = "Hero Lines" };
+            pass.Add(10f); // раньше ветра скорости: он дует поверх неё
             pass.Shader = lines;
             pass.Parts = parts;
             pass.Stays = Stays;
@@ -181,7 +172,7 @@ namespace Musou
             bool changed = false;
             for (int i = 0; i < own.Length; i++)
             {
-                if (own[i] == null || own[i].shader == null || own[i].shader.name != "HDRP/Lit") continue;
+                if (own[i] == null || own[i].shader == null || own[i].shader.name != "Musou/HD Lit") continue;
                 int queue = own[i].renderQueue;
                 var copy = new Material(own[i]) { name = own[i].name + " (Fade)" };
                 copy.shader = shader;
@@ -191,7 +182,7 @@ namespace Musou
                 changed = true;
             }
             if (changed) part.sharedMaterials = own;
-            else if (part is SkinnedMeshRenderer) Debug.LogWarning($"[Fade] «{part.name}» не на HDRP/Lit: контур на нём будет, черноты и распада нет", part);
+            else if (part is SkinnedMeshRenderer) Debug.LogWarning($"[Fade] «{part.name}» не на HD Lit: контур на нём будет, черноты и распада нет", part);
         }
 
         private void OnEnable() => vitals.Began += Restore;
@@ -207,7 +198,7 @@ namespace Musou
         private void OnDestroy()
         {
             foreach (Material material in made) Destroy(material);
-            if (volume != null) Destroy(volume.gameObject);
+            pass?.Remove();
             flock?.Dispose();
         }
 
@@ -236,7 +227,7 @@ namespace Musou
             if (pass != null)
             {
                 pass.enabled = view != null && lost > 0f && line > 0f;
-                if (pass.enabled && volume.targetCamera != view) volume.targetCamera = view;
+                pass.camera = view;
                 pass.Middle = chest.position;
                 pass.Thick = line;
                 pass.White = new Color(0.96f, 0.95f, 0.94f);

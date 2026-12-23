@@ -53,7 +53,7 @@ namespace Musou
         private NativeArray<BloodSide> sides;
         private NativeArray<BloodOrder> orders;
         private NativeArray<int> counts; // 0 капель, 1 нитей, 2 лучей
-        private NativeArray<int> heroColliders;
+        private NativeArray<EntityId> heroColliders;
         private NativeArray<RaycastCommand> rays;
         private NativeArray<RaycastHit> hits;
         private NativeList<BloodAsk> asks;
@@ -118,12 +118,12 @@ namespace Musou
 
         private static NativeArray<T> Fixed<T>(int length) where T : struct => new NativeArray<T>(length, Allocator.Persistent);
 
-        private static NativeArray<int> Heroes()
+        private static NativeArray<EntityId> Heroes()
         {
-            var ids = new List<int>();
+            var ids = new List<EntityId>();
             foreach (GameObject one in GameObject.FindGameObjectsWithTag("Player"))
-                foreach (Collider c in one.GetComponentsInChildren<Collider>(true)) ids.Add(c.GetInstanceID());
-            var made = Fixed<int>(Mathf.Max(1, ids.Count));
+                foreach (Collider c in one.GetComponentsInChildren<Collider>(true)) ids.Add(c.GetEntityId());
+            var made = Fixed<EntityId>(Mathf.Max(1, ids.Count));
             for (int i = 0; i < ids.Count; i++) made[i] = ids[i];
             return made;
         }

@@ -96,6 +96,7 @@ namespace Musou.EditorTools
                 book.stampShader = Load("BloodStamp");
                 book.groundShader = Load("BloodGround");
                 book.markShader = Load("BloodMark");
+                book.keep = new[] { "Ground", "Mark" }.Select(n => AssetDatabase.LoadAssetAtPath<Material>("Assets/VFX/Blood/Shaders/Blood_" + n + ".mat")).ToArray();
                 EditorUtility.SetDirty(book);
                 AssetDatabase.SaveAssets();
                 report.AppendLine("book: " + (fresh ? "created" : overwrite ? "reset" : "kept") + ", moves " + book.moves.Length);

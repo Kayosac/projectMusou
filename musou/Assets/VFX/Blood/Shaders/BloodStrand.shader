@@ -3,8 +3,7 @@ Shader "Musou/Blood/Strand"
     HLSLINCLUDE
     #pragma target 4.5
     #pragma only_renderers d3d11 playstation xboxone xboxseries vulkan metal switch
-    #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
-    #include "Packages/com.unity.render-pipelines.high-definition/Runtime/ShaderLibrary/ShaderVariables.hlsl"
+    #include "Assets/Rendering/Shaders/HdCore.hlsl"
     #include "BloodCore.hlsl"
 
     StructuredBuffer<BloodStrandData> _Strands;
@@ -27,24 +26,24 @@ Shader "Musou/Blood/Strand"
         Varyings o;
         o.uv = float3(x, y, world.y - b.how.z);
         o.id = id;
-        o.position = mul(UNITY_MATRIX_VP, float4(GetCameraRelativePositionWS(world), 1.0));
+        o.position = HdClip(HdFrom(world));
         return o;
     }
 
     float4 Frag(Varyings i) : SV_Target0
     {
         clip(min(BloodStrandShape(_Strands[i.id], i.uv.xy), i.uv.z));
-        return float4(_Air.rgb * lerp(1.0, GetCurrentExposureMultiplier(), _Air.w), 1.0);
+        return float4(_Air.rgb * lerp(1.0, HdExposure(), _Air.w), 1.0);
     }
     ENDHLSL
 
     SubShader
     {
-        Tags { "RenderPipeline" = "HDRenderPipeline" "RenderType" = "HDUnlitShader" "Queue" = "Transparent" }
+        Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "Transparent" "Queue" = "Transparent" }
         Pass
         {
-            Name "ForwardOnly"
-            Tags { "LightMode" = "ForwardOnly" }
+            Name "Forward"
+            Tags { "LightMode" = "UniversalForward" }
             Cull Off
             ZWrite On
             ZTest LEqual

@@ -1,7 +1,7 @@
 using Unity.Cinemachine;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.HighDefinition;
+using Musou.Rendering;
 
 namespace Musou
 {
@@ -28,7 +28,7 @@ namespace Musou
         private float held, loosed = 99f, soft;
         private bool floated;
         private Volume volume;
-        private DepthOfField focus;
+        private HdNearBlur focus;
 
         public void React(PlayerCamera look, float dt, ref CameraFrame frame)
         {
@@ -50,7 +50,7 @@ namespace Musou
             frame += place;
         }
 
-        /// <summary>Глубина резкости HDRP, только ближняя зона: размыто то, что у самой камеры, враги остаются резкими.</summary>
+        /// <summary>Глубина резкости, только ближняя зона: размыто то, что у самой камеры, враги остаются резкими.</summary>
         private void Focus(float amount)
         {
             if (!Application.isPlaying) return;
@@ -61,18 +61,12 @@ namespace Musou
                 volume.transform.SetParent(transform, false);
                 volume.isGlobal = true;
                 volume.priority = 60f;
-                focus = volume.profile.Add<DepthOfField>(true);
-                focus.quality.value = ScalableSettingLevelParameter.LevelCount; // свои числа, а не из уровня качества
-                focus.focusMode.value = DepthOfFieldMode.Manual;
-                focus.farFocusStart.value = 9000f;
-                focus.farFocusEnd.value = 10000f;
-                focus.farMaxBlur = 0f;
-                focus.nearSampleCount = 7;
-                focus.nearFocusStart.value = 0.4f;
+                focus = volume.profile.Add<HdNearBlur>(true);
+                focus.from.value = 0.4f;
             }
             volume.enabled = amount > 0f && blur > 0f;
-            focus.nearFocusEnd.value = sharpFrom;
-            focus.nearMaxBlur = blur * Mathf.SmoothStep(0f, 1f, amount);
+            focus.to.value = sharpFrom;
+            focus.blur.value = blur * Mathf.SmoothStep(0f, 1f, amount);
         }
 
         private void OnDisable()

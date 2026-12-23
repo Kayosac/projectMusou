@@ -5,7 +5,7 @@ using System.Text;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.HighDefinition;
+using UnityEngine.Rendering.Universal;
 
 namespace Musou.EditorTools
 {
@@ -109,9 +109,8 @@ namespace Musou.EditorTools
             camera.farClipPlane = 600f;
             target = new RenderTexture(1280, 720, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             target.Create();
-            var extra = host.AddComponent<HDAdditionalCameraData>();
-            if (Camera.main != null && Camera.main.TryGetComponent(out HDAdditionalCameraData main)) main.CopyTo(extra);
-            extra.antialiasing = HDAdditionalCameraData.AntialiasingMode.None;
+            UniversalAdditionalCameraData extra = Musou.Rendering.HdCamera.Copy(Camera.main, camera);
+            extra.antialiasing = AntialiasingMode.None;
 
             system = new BloodSystem(book, at, true);
             if (her != null) system.Marks.SetHero(her);

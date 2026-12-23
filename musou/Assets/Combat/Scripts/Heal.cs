@@ -34,7 +34,7 @@ namespace Musou
             body.name = "Хилка";
             if (look == null)
             {
-                look = new Material(Shader.Find("HDRP/Unlit"));
+                look = new Material(Shader.Find("Musou/HD Unlit"));
                 look.SetColor("_UnlitColor", new Color(1.6f, 1.6f, 1.6f));
             }
             body.GetComponent<Renderer>().sharedMaterial = look;

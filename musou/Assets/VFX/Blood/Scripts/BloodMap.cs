@@ -5,7 +5,7 @@ using Unity.Jobs;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.HighDefinition;
+using UnityEngine.Rendering.Universal;
 
 namespace Musou
 {
@@ -75,7 +75,7 @@ namespace Musou
             coarse = new NativeArray<float>(Coarse * Coarse, Allocator.Persistent);
             buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, MaxStamps, Marshal.SizeOf<Stamp>());
 
-            host = new GameObject("Кровь на земле") { hideFlags = hidden ? HideFlags.HideAndDontSave : HideFlags.DontSave };
+            host = new GameObject("Кровь на земле") { hideFlags = Flags(hidden) };
             host.transform.rotation = Quaternion.Euler(90f, 0f, 0f); // проектор светит вдоль своей оси Z
             projector = host.AddComponent<DecalProjector>();
             projector.material = groundMaterial;
@@ -83,11 +83,16 @@ namespace Musou
             projector.size = new Vector3(side, side, 40f);
             projector.drawDistance = 1000f;
             projector.fadeScale = 1f;
-            projector.affectsTransparency = false;
             projector.enabled = false; // пока на земле сухо, наклейка не стоит ничего
             Clear();
             Follow(at, true);
         }
+
+        /// <summary>
+        /// В игре проекторы держим без DontSave. URP заводит учёт наклеек заново при каждой пересборке рендерера и ищет готовые обычным
+        /// поиском по сцене, а объекты с DontSave он не находит: наклейка, включённая до первого кадра, молча пропадает.
+        /// </summary>
+        internal static HideFlags Flags(bool hidden) => hidden ? HideFlags.HideAndDontSave : Application.isPlaying ? HideFlags.None : HideFlags.DontSave;
 
         public void Dispose()
         {

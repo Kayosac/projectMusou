@@ -206,7 +206,7 @@ namespace Musou
                 }
                 archShape = new Mesh { name = "Волна", vertices = points, triangles = faces.ToArray() };
                 archShape.RecalculateBounds();
-                archLook = new Material(Shader.Find("HDRP/Unlit"));
+                archLook = new Material(Shader.Find("Musou/HD Unlit"));
                 archLook.SetColor("_UnlitColor", new Color(1f, 0.42f, 0.46f));
             }
             var arch = new GameObject("Волна «Гильотины»", typeof(MeshFilter), typeof(MeshRenderer));

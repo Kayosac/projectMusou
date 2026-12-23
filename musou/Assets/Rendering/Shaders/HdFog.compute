@@ -1,0 +1,130 @@
+// Объёмный туман: камера смотрит через сетку клеток. Scatter считает, сколько света рассеивает каждая, Gather складывает их вдоль луча.
+#pragma kernel Scatter
+#pragma kernel Gather
+#pragma only_renderers d3d11 playstation xboxone xboxseries vulkan metal switch
+#pragma multi_compile _ _CLUSTER_LIGHT_LOOP
+#pragma multi_compile _ _ADDITIONAL_LIGHT_SHADOWS
+#define _ADDITIONAL_LIGHTS 1
+
+#include "HdCore.hlsl"
+#include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/RealtimeLights.hlsl"
+#include "HdShadow.hlsl"
+#include "HdFog.hlsl"
+
+RWTexture3D<float4> _FogOut;
+TEXTURE3D(_FogIn);
+TEXTURE3D(_FogPast);
+float4x4 _FogPastViewProj;
+float4 _FogPastEye;  // xyz где была камера, w доля прошлого кадра
+float4 _FogPastAhead;
+float4 _FogShift;    // сдвиг проб внутри клетки в этом кадре
+float4 _FogSun;      // сила солнца в тумане, x; y — света ламп
+float4 _HdLampInfo[MAX_VISIBLE_LIGHTS];
+
+#define HD_MISTS 16
+float _FogMistCount;
+float4x4 _FogMistBox[HD_MISTS];  // из мира в куб −0,5…0,5
+float4 _FogMistLook[HD_MISTS];   // rgb рассеивание, w густота, 1/м
+float4 _FogMistEdge[HD_MISTS];   // xyz мягкость краёв, долей; w 1 — шар
+
+float3 Place(float2 uv, float slice)
+{
+    float3 to = HdWorldPos(uv, 0.5 * (UNITY_NEAR_CLIP_VALUE + UNITY_RAW_FAR_CLIP_VALUE)) - _HdEyeAt;
+    to /= dot(to, _HdAhead.xyz);
+    return _HdEyeAt + to * HdSliceToEye(slice);
+}
+
+float LampOpen(int light, float3 world, float3 toLight)
+{
+#if defined(_ADDITIONAL_LIGHT_SHADOWS)
+    float4 info = _AdditionalShadowParams[light];
+    int slice = (int)info.w;
+    if (slice < 0) return 1.0;
+    if (info.z > 0.5) slice += CubeMapFaceID(-toLight);
+    float4 at = mul(_AdditionalLightsWorldToShadow[slice], float4(world, 1.0));
+    return SAMPLE_TEXTURE2D_SHADOW(_AdditionalLightsShadowmapTexture, sampler_LinearClampCompare, at.xyz / at.w).r;
+#else
+    return 1.0;
+#endif
+}
+
+float SunOpen(float3 world)
+{
+    if (_HdSunCount.w < 0.5) return 1.0;
+    int cascade = _HdSunTile.z > 1.5 ? (int)ComputeCascadeIndex(world) : 0;
+    if (cascade >= (int)_HdSunTile.z) return 1.0;
+    float3 at = mul(_MainLightWorldToShadow[cascade], float4(world, 1.0)).xyz;
+    return at.z <= 0.0 || at.z >= 1.0 ? 1.0 : SAMPLE_TEXTURE2D_SHADOW(_MainLightShadowmapTexture, sampler_LinearClampCompare, at).r;
+}
+
+[numthreads(8, 8, 1)]
+void Scatter(uint3 id : SV_DispatchThreadID)
+{
+    float2 uv = (id.xy + 0.5 + _FogShift.xy) * _HdFogGrid.zw;
+    float slice = (id.z + 0.5 + _FogShift.z) / _HdFogBox.w;
+    float3 world = Place(uv, slice), way = normalize(world - _HdEyeAt);
+
+    float thick = _HdFogHeight.x * ComputeHeightFogMultiplier(world.y, _HdFogHeight.y, _HdFogHeight.zw);
+    float3 scatter = _HdFogAlbedo.rgb * thick;
+    for (int m = 0; m < (int)_FogMistCount; m++)
+    {
+        float3 at = mul(_FogMistBox[m], float4(world, 1.0)).xyz;
+        float3 room = 0.5 - abs(at);
+        float share = _FogMistEdge[m].w > 0.5 ? saturate((0.5 - length(at)) / max(_FogMistEdge[m].x, 0.001))
+            : saturate(room.x / max(_FogMistEdge[m].x, 0.001)) * saturate(room.y / max(_FogMistEdge[m].y, 0.001)) * saturate(room.z / max(_FogMistEdge[m].z, 0.001));
+        thick += _FogMistLook[m].w * share;
+        scatter += _FogMistLook[m].rgb * (_FogMistLook[m].w * share);
+    }
+
+    float g = _HdFogAlbedo.w;
+    float3 light = float3(_HdAmbient[0].w + _HdAmbient[3].z / 3.0, _HdAmbient[1].w + _HdAmbient[4].z / 3.0, _HdAmbient[2].w + _HdAmbient[5].z / 3.0); // небо, среднее со всех сторон
+    if (_FogSun.x > 0.0)
+        light += _MainLightColor.rgb * (_FogSun.x * SunOpen(world) * HenyeyGreensteinPhaseFunction(g, dot(way, _MainLightPosition.xyz)));
+#if USE_CLUSTER_LIGHT_LOOP
+    if (_FogSun.y > 0.0)
+    {
+        InputData inputData = (InputData)0;
+        inputData.positionWS = world;
+        inputData.normalizedScreenSpaceUV = saturate(uv);
+        LIGHT_LOOP_BEGIN(0)
+            Light lamp = GetAdditionalPerObjectLight(lightIndex, world);
+            float3 to = _AdditionalLightsPosition[lightIndex].xyz - world;
+            float close = max(dot(to, to), 0.04); // лампа в клетке не должна вспыхнуть точкой
+            float power = _FogSun.y * _HdLampInfo[lightIndex].w * min(lamp.distanceAttenuation, 1.0 / close);
+            if (power > 0.0) light += lamp.color * (power * LampOpen(lightIndex, world, lamp.direction) * HenyeyGreensteinPhaseFunction(g, dot(way, lamp.direction)));
+        LIGHT_LOOP_END
+    }
+#endif
+    float4 now = float4(min(light * scatter * HdExposure(), 1000.0), thick);
+
+    if (_FogPastEye.w > 0.0)
+    {
+        float3 steady = Place((id.xy + 0.5) * _HdFogGrid.zw, (id.z + 0.5) / _HdFogBox.w);
+        float4 before = mul(_FogPastViewProj, float4(steady, 1.0));
+        float eye = dot(steady - _FogPastEye.xyz, _FogPastAhead.xyz);
+        float3 at = float3(before.xy / before.w * 0.5 + 0.5, HdEyeToSlice(max(eye, 0.0)));
+        if (before.w > 0.0 && all(at >= 0.0) && all(at <= 1.0)) now = lerp(now, SAMPLE_TEXTURE3D_LOD(_FogPast, sampler_LinearClamp, at, 0), _FogPastEye.w);
+    }
+    _FogOut[id] = now;
+}
+
+[numthreads(8, 8, 1)]
+void Gather(uint2 id : SV_DispatchThreadID)
+{
+    float3 way = Place((id + 0.5) * _HdFogGrid.zw, 1.0) - _HdEyeAt;
+    float slant = length(way) / _HdFogBox.y, before = 0.0, open = 1.0;
+    float3 sum = 0.0;
+    int count = (int)_HdFogBox.w;
+    for (int z = 0; z < count; z++)
+    {
+        float4 here = LOAD_TEXTURE3D(_FogIn, uint3(id, z));
+        float after = HdSliceToEye((z + 1.0) / count), path = (after - before) * slant;
+        float pass1 = exp(-here.a * path);
+        float3 add = here.a > 1e-6 ? here.rgb * (1.0 - pass1) / here.a : here.rgb * path;
+        // Клетка хранит значение на своей середине, поэтому в неё кладём половину своего света.
+        _FogOut[uint3(id, z)] = float4(sum + open * add * 0.5, open * sqrt(pass1));
+        sum += open * add;
+        open *= pass1;
+        before = after;
+    }
+}

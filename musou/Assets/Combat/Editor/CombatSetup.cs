@@ -100,7 +100,7 @@ namespace Musou.EditorTools
         {
             var material = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (material != null) return material;
-            material = new Material(Shader.Find("HDRP/Unlit")) { name = Path.GetFileNameWithoutExtension(path) };
+            material = new Material(Shader.Find("Musou/HD Unlit")) { name = Path.GetFileNameWithoutExtension(path) };
             material.SetColor("_UnlitColor", color);
             AssetDatabase.CreateAsset(material, path);
             return material;
