@@ -32,6 +32,7 @@ namespace Musou
         private const int MostFliers = 320;
 
         private readonly ShoreSwarm swarm = new ShoreSwarm();
+        private readonly List<CrowdAgent> flung = new List<CrowdAgent>();
         private ShoreSpace space;
         private EnemyCrowd crowd;
         private CrowdBatch batch;
@@ -55,11 +56,7 @@ namespace Musou
             source.Beyond = this;
             foreach (ShoreBody body in world.Bodies)
                 if (body.Ground != null) source.Populate(body.Ground, Crew(body));
-            if (batch == null)
-            {
-                EnemyCrowdBake bake = source.Bake;
-                batch = new CrowdBatch(Array.ConvertAll(bake.details, d => new CrowdBatch.Detail { Mesh = d.mesh, Materials = Array.ConvertAll(d.materials, m => bake.materials[m]) }), bake.Frames, source.gameObject.layer);
-            }
+            batch ??= source.Bake.Batch(source.gameObject.layer);
             enabled = true;
         }
 
@@ -121,7 +118,7 @@ namespace Musou
         private ShoreCrease Joint(ShoreBody body)
         {
             foreach (ShoreCrease crease in space.Creases)
-                if (crease.A == body && crease.B == space.Current || crease.B == body && crease.A == space.Current) return crease;
+                if (!crease.Broken && (crease.A == body && crease.B == space.Current || crease.B == body && crease.A == space.Current)) return crease;
             return null;
         }
 
@@ -166,7 +163,7 @@ namespace Musou
                 {
                     float far = Vector3.Distance(body.Home.TransformPoint(target), space.Hero) / Far;
                     // Лишние, оставшиеся от прежней толпы, уходят быстрее.
-                    rate = Settings.rain * body.Share * Mathf.Lerp(1f, 0.3f, far) * Mathf.Max(1f, herd.Count / Mathf.Max(herd.Size, 1f));
+                    rate = Settings.rain * crowd.Press * crowd.Flow * body.Share * Mathf.Lerp(1f, 0.3f, far) * Mathf.Max(1f, herd.Count / Mathf.Max(herd.Size, 1f));
                 }
                 body.Due = Mathf.Min(body.Due + rate * dt, 6f);
                 for (; body.Due >= 1f; body.Due -= 1f)
@@ -208,6 +205,26 @@ namespace Musou
             swarm.Throw(who, pose.Point((Vector3)who.Pos - body.Offset), turn, speed);
         }
 
+        /// <summary>
+        /// Волна от пройденного испытания: кто из дальней толпы стоял между from и to метрами от середины, взлетает и падает
+        /// не ближе clear метров от героини. Живых врагов не трогает, их подбрасывает сама волна. Середина в сцене.
+        /// </summary>
+        /// <returns>Скольких подняла.</returns>
+        public int Fling(Vector3 middle, float from, float to, float clear, int most)
+        {
+            if (!Ready || space.IsTurning || most <= 0) return 0;
+            crowd.Lift(middle, from, to, most, flung);
+            Quaternion back = Quaternion.Inverse(space.World.Turn);
+            foreach (CrowdAgent who in flung)
+            {
+                Vector3 off = (Vector3)who.Pos - middle;
+                off.y = 0f;
+                Vector3 way = off.sqrMagnitude > 0.01f ? off.normalized : Vector3.forward, speed = way * Random.Range(9f, 17f) + Vector3.up * Random.Range(12f, 22f);
+                swarm.Throw(who, space.World.Unpoint(who.Pos), back * Quaternion.Euler(0f, who.Yaw * Mathf.Rad2Deg, 0f), back * speed, clear);
+            }
+            return flung.Count;
+        }
+
         // ───────── Через сгиб ─────────
 
         /// <summary>Добежавшие до сгиба переходят на кусок героини.</summary>
@@ -217,7 +234,7 @@ namespace Musou
             if (space.IsTurning || crowd.Here == null || crowd.Here != to.Ground) return;
             foreach (ShoreCrease crease in space.Creases)
             {
-                if (crease.A != to && crease.B != to) continue;
+                if (crease.Broken || crease.A != to && crease.B != to) continue;
                 ShoreBody from = crease.A == to ? crease.B : crease.A;
                 EnemyCrowdHerd herd = Away(from);
                 if (herd == null) continue;
@@ -396,7 +413,7 @@ namespace Musou
                     float3 local = a.ShownPos - Offset;
                     quaternion tilt = Turn;
                     if (Bends) tilt = math.slerp(Upright, Turn, math.smoothstep(1.3f, 6f, math.dot(Edge - local, Out)));
-                    Into[First + i] = new CrowdInstance { Pos = At + math.mul(Turn, local), Tilt = tilt, Yaw = a.ShownYaw, Scale = a.Scale, Frame = Frame(a), Far = 0.9f + a.Seed * 0.2f };
+                    Into[First + i] = new CrowdInstance { Pos = At + math.mul(Turn, local), Tilt = tilt, Yaw = a.ShownYaw, Scale = a.Scale, Frame = Frame(a), Seed = a.Seed };
                 }
             }
 

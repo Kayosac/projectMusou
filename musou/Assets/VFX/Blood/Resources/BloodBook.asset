@@ -274,7 +274,7 @@ MonoBehaviour:
     kill: {fileID: 11400000, guid: 581225e83cbab01409bd048a4c426e99, type: 2}
     cut: 0
     cutTurn: 8
-  - name: "\u0412\u043E\u0437\u0434\u0443\u0445 1"
+  - name: Air_1
     blow: -1
     swing: {fileID: 0}
     swingHeight: 1.1
@@ -284,7 +284,27 @@ MonoBehaviour:
     kill: {fileID: 11400000, guid: b41b89c3a82460945ad905e975d4730d, type: 2}
     cut: 0.26
     cutTurn: 8
-  - name: "\u0412\u043E\u0437\u0434\u0443\u0445 2"
+  - name: Air_Launch
+    blow: -1
+    swing: {fileID: 0}
+    swingHeight: 1.1
+    wound: {fileID: 11400000, guid: b6f81ec11bf2d3e4b9425e4981789623, type: 2}
+    woundHeight: 0.9
+    side: 0
+    kill: {fileID: 11400000, guid: b41b89c3a82460945ad905e975d4730d, type: 2}
+    cut: 0.26
+    cutTurn: 8
+  - name: Air_Launch_Run
+    blow: -1
+    swing: {fileID: 0}
+    swingHeight: 1.1
+    wound: {fileID: 11400000, guid: b6f81ec11bf2d3e4b9425e4981789623, type: 2}
+    woundHeight: 0.9
+    side: 0
+    kill: {fileID: 11400000, guid: b41b89c3a82460945ad905e975d4730d, type: 2}
+    cut: 0.26
+    cutTurn: 8
+  - name: Air_2
     blow: -1
     swing: {fileID: 0}
     swingHeight: 1.1
@@ -294,7 +314,7 @@ MonoBehaviour:
     kill: {fileID: 11400000, guid: b41b89c3a82460945ad905e975d4730d, type: 2}
     cut: 0.26
     cutTurn: 8
-  - name: "\u0412\u043E\u0437\u0434\u0443\u0445 3"
+  - name: Air_3
     blow: -1
     swing: {fileID: 0}
     swingHeight: 1.1
@@ -304,7 +324,17 @@ MonoBehaviour:
     kill: {fileID: 11400000, guid: 581225e83cbab01409bd048a4c426e99, type: 2}
     cut: 0.26
     cutTurn: 8
-  - name: "\u0414\u043E\u0436\u0434\u044C"
+  - name: Air_Slam
+    blow: -1
+    swing: {fileID: 0}
+    swingHeight: 1.1
+    wound: {fileID: 11400000, guid: eb606ccf638016d4d8886236333fd233, type: 2}
+    woundHeight: 1.45
+    side: 0
+    kill: {fileID: 11400000, guid: b41b89c3a82460945ad905e975d4730d, type: 2}
+    cut: 0
+    cutTurn: 8
+  - name: Air_Rain
     blow: -1
     swing: {fileID: 0}
     swingHeight: 1.1
@@ -314,7 +344,7 @@ MonoBehaviour:
     kill: {fileID: 11400000, guid: b41b89c3a82460945ad905e975d4730d, type: 2}
     cut: 0
     cutTurn: 8
-  - name: "\u0413\u0432\u043E\u0437\u0434\u044C"
+  - name: Air_Nail_Land
     blow: -1
     swing: {fileID: 11400000, guid: 4589527debe53584bad1a77c532011f8, type: 2}
     swingHeight: 1.1
@@ -322,6 +352,16 @@ MonoBehaviour:
     woundHeight: 1.15
     side: 0
     kill: {fileID: 11400000, guid: 581225e83cbab01409bd048a4c426e99, type: 2}
+    cut: 0
+    cutTurn: 8
+  - name: After_Fight
+    blow: -1
+    swing: {fileID: 11400000, guid: bef9d26a5ccea8a41af76fa005513892, type: 2}
+    swingHeight: 1.1
+    wound: {fileID: 0}
+    woundHeight: 1.15
+    side: 0
+    kill: {fileID: 0}
     cut: 0
     cutTurn: 8
   - name: "\u041C\u0443\u0441\u043E\u0443"

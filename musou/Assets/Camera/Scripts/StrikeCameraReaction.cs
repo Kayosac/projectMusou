@@ -191,6 +191,12 @@ namespace Musou
                 name = "Aim_Shot",
                 kicks = new[] { new Kick { peak = new CameraFrame { distance = 0.3f, shift = new Vector3(0f, 0.05f, -0.15f), nod = -1.2f, fov = 9f }, shake = 0.8f } },
             },
+            // Лопнул нарыв: поверх отдачи пистолета кадр отбрасывает и раскрывает, дальше его трясёт.
+            new Shot
+            {
+                name = "Boil_Burst",
+                kicks = new[] { new Kick { peak = new CameraFrame { distance = 0.45f, shift = new Vector3(0f, 0.1f, 0f), nod = -0.8f, roll = 1.6f, fov = 6f }, shake = 1.5f } },
+            },
             // Сквозняк: она улетает вперёд, а камера отстаёт и поднимается над головами. Весь ряд, который сейчас упадёт,
             // остаётся между ними, и сам кадр почти не несётся. Догоняет камера уже после щелчка, не спеша. В тишине кадр чуть сжимается, щелчок захлопывает его.
             // Взгляд не поворачивается совсем: на такой скорости любой поворот укачивает сильнее всего.
@@ -227,6 +233,100 @@ namespace Musou
                 windup = new CameraFrame { distance = 0.6f, shift = new Vector3(0f, 0.15f, 0f) },
                 hold = new CameraFrame { distance = 0.6f, shift = new Vector3(0f, 0.15f, 0f) },
                 kicks = new[] { new Kick { peak = new CameraFrame { shift = new Vector3(0f, 0f, -0.15f), fov = 4f }, shake = 0.4f } },
+            },
+            // Взмыв: приседает вместе с ней и вылетает следом. Наверху отъезд, чтобы были видны и она, и те, кто взлетел.
+            new Shot
+            {
+                name = "Air_Launch",
+                windup = new CameraFrame { distance = -0.1f, shift = new Vector3(0f, -0.16f, 0f), fov = -1f },
+                hold = new CameraFrame { distance = 0.55f, shift = new Vector3(0f, 0.1f, 0f), fov = 3f },
+                kicks = new[] { new Kick { peak = new CameraFrame { shift = new Vector3(0f, 0.18f, 0f), fov = 3.5f }, shake = 0.35f } },
+            },
+            // Взмыв с бега: скорость уже есть, поэтому без приседа.
+            new Shot
+            {
+                name = "Air_Launch_Run",
+                windup = new CameraFrame { distance = 0.2f },
+                hold = new CameraFrame { distance = 0.65f, shift = new Vector3(0f, 0.1f, 0f), fov = 3f },
+                kicks = new[] { new Kick { peak = new CameraFrame { shift = new Vector3(0f, 0.15f, 0.08f), fov = 3.5f }, shake = 0.35f } },
+            },
+            // Прыжок за «Подбросом»: догоняет подброшенных, кадр раскрывается на них.
+            new Shot
+            {
+                name = "Gun_1_Jump",
+                hold = new CameraFrame { distance = 0.45f, shift = new Vector3(0f, 0.1f, 0f), fov = 2f },
+                kicks = Array.Empty<Kick>(),
+            },
+            // Воздух 1: подхватил и вверх.
+            new Shot
+            {
+                name = "Air_1",
+                windup = new CameraFrame { distance = 0.25f },
+                hold = new CameraFrame { distance = 0.5f, shift = new Vector3(0f, 0.1f, 0f), fov = 2f },
+                kicks = new[] { new Kick { peak = new CameraFrame { shift = new Vector3(0f, 0.16f, 0f), fov = 3f }, shake = 0.3f } },
+            },
+            // Воздух 2: летит сквозь них, камера чуть отстаёт. Порезы мелко вздрагивают, последний раскрывает.
+            new Shot
+            {
+                name = "Air_2", rate = 1.2f,
+                windup = new CameraFrame { distance = 0.6f, shift = new Vector3(0f, 0.1f, 0f), fov = 3f },
+                hold = new CameraFrame { distance = 0.5f, shift = new Vector3(0f, 0.1f, 0f), fov = 1f },
+                kicks = new[]
+                {
+                    new Kick { peak = new CameraFrame { shift = new Vector3(0f, 0f, 0.03f), fov = 0.5f }, shake = 0.14f },
+                    new Kick { peak = new CameraFrame { shift = new Vector3(0f, 0f, 0.14f), fov = 3.5f }, shake = 0.35f },
+                },
+            },
+            // Воздух 3: зацепила и дёрнула вниз, пятка вбивает кадр вслед за ними.
+            new Shot
+            {
+                name = "Air_3",
+                windup = new CameraFrame { distance = 0.6f, shift = new Vector3(0f, 0.1f, 0f), fov = 1f },
+                hold = new CameraFrame { distance = 0.9f, fov = 2f },
+                kicks = new[]
+                {
+                    new Kick { peak = new CameraFrame { shift = new Vector3(0f, -0.1f, 0f), fov = -1.5f }, shake = 0.15f },
+                    new Kick { peak = new CameraFrame { shift = new Vector3(0f, -0.24f, 0f), fov = 6f }, shake = 0.6f },
+                },
+            },
+            // Они упали, по земле пошла волна.
+            new Shot
+            {
+                name = "Air_Slam",
+                kicks = new[] { new Kick { peak = new CameraFrame { distance = 0.2f, shift = new Vector3(0f, -0.08f, 0f), fov = 3f }, shake = 0.55f } },
+            },
+            // Дождь: стреляет под себя. Камера дальше и ниже, она уходит в верх кадра, и под ней видно, в кого летят пули.
+            new Shot
+            {
+                name = "Air_Rain", rate = 1.8f,
+                windup = new CameraFrame { distance = 1.7f, shift = new Vector3(0f, -0.75f, 0f), fov = 4f },
+                hold = new CameraFrame { distance = 1.6f, shift = new Vector3(0f, -0.6f, 0f), fov = 3f },
+                kicks = new[]
+                {
+                    new Kick { peak = new CameraFrame { shift = new Vector3(0f, 0.015f, 0f), fov = 0.4f }, shake = 0.12f },
+                    new Kick { peak = new CameraFrame { shift = new Vector3(0f, 0.05f, 0f), fov = 1.5f }, shake = 0.2f },
+                },
+            },
+            // Гвоздь: наверху кадр сжимается, в падении распахивается, удар вбивает его в землю.
+            new Shot
+            {
+                name = "Air_Nail",
+                windup = new CameraFrame { distance = -0.1f, shift = new Vector3(0f, -0.25f, 0f), fov = -4f },
+                hold = new CameraFrame { distance = -0.1f, shift = new Vector3(0f, -0.25f, 0f), fov = -4f },
+                kicks = Array.Empty<Kick>(),
+            },
+            new Shot
+            {
+                name = "Air_Nail_Fall",
+                hold = new CameraFrame { distance = 0.8f, fov = 6f },
+                kicks = Array.Empty<Kick>(),
+            },
+            new Shot
+            {
+                name = "Air_Nail_Land",
+                windup = new CameraFrame { distance = 0.8f, fov = 6f },
+                hold = new CameraFrame { distance = 1f, shift = new Vector3(0f, 0.12f, 0f), fov = 2f },
+                kicks = new[] { new Kick { peak = new CameraFrame { distance = 0.5f, shift = new Vector3(0f, -0.24f, 0f), fov = 8f }, shake = 1.1f } },
             },
         };
 

@@ -64,7 +64,7 @@ namespace Musou
         private void Update()
         {
             bool locked = Cursor.lockState == CursorLockMode.Locked;
-            if (Input.GetMouseButtonDown(0)) Cursor.lockState = CursorLockMode.Locked;
+            if (Input.GetMouseButtonDown(0) && !input.Paused) Cursor.lockState = CursorLockMode.Locked; // в окне выбора мышь свободна
             if (Input.GetKeyDown(KeyCode.Escape)) Cursor.lockState = CursorLockMode.None;
             bool aims = Combat != null && Combat.IsAiming;
             float up = Mathf.Min(pitchLimits.x, Skyward);

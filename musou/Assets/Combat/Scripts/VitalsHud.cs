@@ -4,29 +4,32 @@ using UnityEngine.UI;
 namespace Musou
 {
     /// <summary>
-    /// Здоровье одной тонкой полоской внизу и заряды ПКМ точками рядом: гаснут по одной. Материальности здесь нет, она видна по самой героине.
-    /// F3 выключает урон и таяние, чтобы спокойно гонять тестовый уровень: полоска тогда бледная.
+    /// Три тонкие шкалы в левом верхнем углу, просто прямоугольники одной толщины: кремовая материальность на треть экрана, под ней короче красное здоровье,
+    /// под ним кремовые заряды ПКМ, каждый своим куском. Подложки нет: что потеряно, того не видно. Потраченный заряд растёт заново.
+    /// F3 выключает урон и таяние, чтобы спокойно гонять тестовый уровень: шкалы тогда бледные.
     /// Ставить в сцену ничего не нужно: появляется сам там, где есть PlayerVitals.
     /// </summary>
     [DefaultExecutionOrder(30)]
     public sealed class VitalsHud : MonoBehaviour
     {
-        // Размеры в точках экрана высотой 1080.
-        private const float Wide = 420f, Thick = 4f, Low = 46f;   // полоска: длина, толщина, высота над краем
-        private const float Dot = 9f, Gap = 16f, Aside = 24f;     // точка, шаг между ними, отступ от полоски
-        private const float LagWait = 0.35f, LagRate = 0.5f;      // потерянное здоровье висит красным и сходит, доля в секунду
-        private static readonly Color Lost = new Color(0.8f, 0.05f, 0.12f), Under = new Color(0f, 0f, 0f, 0.38f); // подложка: белое должно читаться и на белом уровне
+        // Длина материальности — доля ширины экрана, здоровья — доля материальности, зарядов — доля здоровья.
+        private const float Matter = 1f / 3f, Health = 0.7f, Charges = 0.8f;
+        // Остальное в точках экрана высотой 1080: отступ от угла, толщина каждой шкалы, просвет между ними и между зарядами.
+        private const float Corner = 36f, Thick = 6f, Gap = 6f, Split = 6f;
+        private const float Quick = 24f;     // как быстро шкала догоняет число, больше — резче
+        private const float Unready = 0.45f; // заряд, который ещё возвращается, бледнее готового
+        private static readonly Color MatterColor = UiPalette.Cream, HealthColor = UiPalette.Red, ChargeColor = UiPalette.Cream;
+        private static readonly Color HurtColor = UiPalette.Cream; // здоровье, пока края экрана горят красным: красная шкала на них не видна
 
         private PlayerVitals vitals;
         private PlayerCharges charges;
         private CanvasGroup group;
-        private RectTransform fill, lag, row;
-        private Image[] dots;
-        private Texture2D round;
-        private Sprite disc;
+        private RectTransform frame, matter, health;
+        private Image blood;
+        private Image[] rounds;
         private AudioSource voice;
         private AudioClip click;
-        private float lagging = 1f, before = 1f, wait, shake;
+        private float matterShown = 1f, healthShown = 1f, roundsShown, shake;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Prepare()
@@ -40,7 +43,7 @@ namespace Musou
         {
             var found = FindFirstObjectByType<PlayerVitals>();
             if (found == null || FindFirstObjectByType<VitalsHud>() != null) return;
-            var hud = new GameObject("Здоровье и заряды").AddComponent<VitalsHud>();
+            var hud = new GameObject("Материальность, здоровье, заряды").AddComponent<VitalsHud>();
             hud.vitals = found;
             hud.charges = found.GetComponent<PlayerCharges>();
             hud.Build();
@@ -57,24 +60,16 @@ namespace Musou
             scaler.matchWidthOrHeight = 1f;
             group = gameObject.AddComponent<CanvasGroup>();
             group.blocksRaycasts = group.interactable = false;
+            frame = (RectTransform)transform;
 
-            RectTransform under = Bar("Подложка", Under);
-            under.sizeDelta = new Vector2(Wide + 2f, Thick + 2f);
-            under.anchoredPosition += Vector2.left;
-            lag = Bar("Потеряно", Lost);
-            fill = Bar("Здоровье", Color.white);
+            matter = Bar("Материальность", MatterColor).rectTransform;
+            blood = Bar("Здоровье", HealthColor);
+            health = blood.rectTransform;
             if (charges == null) return;
 
-            round = Disc(32);
-            disc = Sprite.Create(round, new Rect(0f, 0f, round.width, round.height), Vector2.one * 0.5f);
-            row = Box("Заряды", transform);
-            dots = new Image[charges.Most];
-            for (int i = 0; i < dots.Length; i++)
-            {
-                var at = new Vector2(Wide * 0.5f + Aside + Gap * i, 0f);
-                Round(at, Dot + 2f, Under);
-                dots[i] = Round(at, Dot, Color.white);
-            }
+            rounds = new Image[charges.Most];
+            for (int i = 0; i < rounds.Length; i++) rounds[i] = Bar("Заряд", ChargeColor);
+            roundsShown = charges.Left;
             voice = gameObject.AddComponent<AudioSource>();
             voice.playOnAwake = false;
             voice.spatialBlend = 0f;
@@ -85,58 +80,25 @@ namespace Musou
         private void OnDestroy()
         {
             if (charges != null) charges.Dry -= OnDry;
-            Destroy(disc);
-            Destroy(round);
             Destroy(click);
         }
 
-        private static RectTransform Box(string name, Transform parent)
+        /// <summary>Прямоугольник, прижатый к левому верхнему углу: левый край стоит, убывает правый.</summary>
+        private Image Bar(string name, Color color)
         {
-            var box = (RectTransform)new GameObject(name, typeof(RectTransform)).transform;
-            box.SetParent(parent, false);
-            bool top = parent.GetComponent<Canvas>() != null;
-            box.anchorMin = box.anchorMax = new Vector2(0.5f, top ? 0f : 0.5f);
-            box.anchoredPosition = new Vector2(0f, top ? Low : 0f);
-            return box;
-        }
-
-        private RectTransform Bar(string name, Color color)
-        {
-            RectTransform bar = Box(name, transform);
-            bar.pivot = new Vector2(0f, 0.5f);
-            bar.anchoredPosition = new Vector2(-Wide * 0.5f, Low);
-            bar.sizeDelta = new Vector2(Wide, Thick);
-            var image = bar.gameObject.AddComponent<Image>();
-            image.color = color;
-            image.raycastTarget = false;
+            var bar = new GameObject(name, typeof(RectTransform)).AddComponent<Image>();
+            RectTransform box = bar.rectTransform;
+            box.SetParent(transform, false);
+            box.anchorMin = box.anchorMax = box.pivot = Vector2.up;
+            bar.color = color;
+            bar.raycastTarget = false;
             return bar;
         }
 
-        private Image Round(Vector2 at, float size, Color color)
+        private static void Place(RectTransform bar, float left, float top, float wide)
         {
-            RectTransform dot = Box("Заряд", row);
-            dot.anchoredPosition = at;
-            dot.sizeDelta = Vector2.one * size;
-            var image = dot.gameObject.AddComponent<Image>();
-            image.sprite = disc;
-            image.color = color;
-            image.raycastTarget = false;
-            return image;
-        }
-
-        private static Texture2D Disc(int size)
-        {
-            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
-            var pixels = new Color32[size * size];
-            for (int y = 0; y < size; y++)
-                for (int x = 0; x < size; x++)
-                {
-                    float far = new Vector2(x + 0.5f - size * 0.5f, y + 0.5f - size * 0.5f).magnitude;
-                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)(255f * Mathf.Clamp01(size * 0.5f - 0.5f - far)));
-                }
-            texture.SetPixels32(pixels);
-            texture.Apply(false, true);
-            return texture;
+            bar.anchoredPosition = new Vector2(left, -top);
+            bar.sizeDelta = new Vector2(wide, Thick);
         }
 
         /// <summary>Боёк по пустой гильзе. Других звуков в игре пока нет, поэтому и этот делаем кодом.</summary>
@@ -171,21 +133,32 @@ namespace Musou
         private void LateUpdate()
         {
             if (vitals == null) return;
-            float dt = Time.deltaTime, health = vitals.Health;
+            float dt = Time.deltaTime, near = 1f - Mathf.Exp(-Quick * dt);
             group.alpha = Mathf.MoveTowards(group.alpha, vitals.IsDead ? 0f : vitals.Mortal ? 1f : 0.3f, dt / 0.4f);
+            matterShown = Mathf.Lerp(matterShown, vitals.Materiality, near);
+            healthShown = Mathf.Lerp(healthShown, vitals.Health, near);
 
-            if (health < before) wait = LagWait;
-            before = health;
-            wait -= dt;
-            if (lagging < health) lagging = health;
-            else if (wait <= 0f) lagging = Mathf.MoveTowards(lagging, health, LagRate * dt);
-            fill.sizeDelta = new Vector2(Wide * health, Thick);
-            lag.sizeDelta = new Vector2(Wide * lagging, Thick);
+            float wide = frame.rect.width * Matter, top = Corner;
+            Place(matter, Corner, top, wide * matterShown);
+            top += Thick + Gap;
+            wide *= Health;
+            Place(health, Corner, top, wide * healthShown);
+            blood.color = Color.Lerp(HealthColor, HurtColor, Mathf.Sqrt(HurtEdges.Glow));
+            if (rounds == null) return;
 
-            if (dots == null) return;
-            for (int i = 0; i < dots.Length; i++) dots[i].color = new Color(1f, 1f, 1f, Mathf.Lerp(dots[i].color.a, i < charges.Left ? 1f : 0f, 1f - Mathf.Exp(-22f * dt)));
+            top += Thick + Gap;
+            wide *= Charges;
             shake = Mathf.MoveTowards(shake, 0f, dt / 0.22f);
-            row.anchoredPosition = new Vector2(5f * shake * Mathf.Sin(Time.time * 75f), Low);
+            float left = Corner + 5f * shake * Mathf.Sin(Time.time * 75f), one = (wide - Split * (rounds.Length - 1)) / rounds.Length;
+            roundsShown = Mathf.Lerp(roundsShown, charges.Left + charges.Filling, near);
+            for (int i = 0; i < rounds.Length; i++)
+            {
+                // Первым уходит дальний от угла, он же возвращается последним.
+                Place(rounds[i].rectTransform, left + (one + Split) * i, top, one * Mathf.Clamp01(roundsShown - i));
+                Color color = ChargeColor;
+                if (i >= charges.Left) color.a = Unready;
+                rounds[i].color = color;
+            }
         }
     }
 }

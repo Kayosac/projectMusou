@@ -29,6 +29,8 @@ namespace Musou
             public ShoreBody To;
             public Vector3 Spot;
             public float Yaw, Spin, Since, Span, Age;
+            /// <summary>Не ближе этого к героине ему падать, м. 0 — где придётся.</summary>
+            public float Clear;
             public bool Landed;
         }
 
@@ -53,10 +55,11 @@ namespace Musou
         public void Clear() => fliers.Clear();
 
         /// <summary>Срывает врага с места. Место и скорость в пространстве.</summary>
-        public void Throw(CrowdAgent who, Vector3 at, Quaternion turn, Vector3 speed)
+        /// <param name="clear">Не ближе стольких метров к героине ему падать: его отбросило, а не он прыгнул.</param>
+        public void Throw(CrowdAgent who, Vector3 at, Quaternion turn, Vector3 speed, float clear = 0f)
         {
             Prepare(ref who, bake);
-            var f = new Flier { Who = who, At = at, Turn = turn, Speed = speed, Axis = Random.onUnitSphere, Aim = Random.insideUnitSphere, Spin = Random.Range(40f, 230f), Age = Random.Range(0f, 3f) };
+            var f = new Flier { Who = who, At = at, Turn = turn, Speed = speed, Axis = Random.onUnitSphere, Aim = Random.insideUnitSphere, Spin = Random.Range(40f, 230f), Age = Random.Range(0f, 3f), Clear = clear };
             Dive(ref f, space.Current);
             fliers.Add(f);
         }
@@ -80,7 +83,12 @@ namespace Musou
         private void Dive(ref Flier f, ShoreBody to)
         {
             f.To = null;
-            if (to?.Ground == null || !FindSpot(to, out f.Spot, out f.Yaw)) return;
+            if (to?.Ground == null) return;
+            if (!FindSpot(to, f.At, f.Clear, out f.Spot, out f.Yaw))
+            {
+                f.Clear = f.Clear > 4f ? f.Clear * 0.7f : 0f; // так далеко стоять негде, в следующий раз поищем поближе
+                return;
+            }
             f.To = to;
             f.From = f.At;
             f.Push = f.Speed;
@@ -89,7 +97,8 @@ namespace Musou
         }
 
         /// <summary>Место рядом с героиней, чаще там, куда она смотрит.</summary>
-        private bool FindSpot(ShoreBody to, out Vector3 spot, out float yaw)
+        /// <param name="clear">Больше нуля — его отбросило: ищем в той стороне, где он сейчас, и не ближе стольких метров.</param>
+        private bool FindSpot(ShoreBody to, Vector3 from, float clear, out Vector3 spot, out float yaw)
         {
             Vector3 hero = to.Home.InverseTransformPoint(space.Hero), shift = to.Offset;
             hero.x = Mathf.Clamp(hero.x, 4f - to.Half.x, to.Half.x - 4f);
@@ -99,6 +108,12 @@ namespace Musou
             for (int attempt = 0; attempt < 5; attempt++)
             {
                 float side = Mathf.Atan2(ahead.x, ahead.z) + (Random.value < 0.65f ? Random.Range(-1.1f, 1.1f) : Random.Range(-Mathf.PI, Mathf.PI)), far = Random.value < 0.3f ? Random.Range(2.5f, 6f) : Random.Range(6f, 26f);
+                if (clear > 0f)
+                {
+                    Vector3 off = to.Now.Unpoint(from) - hero;
+                    side = Mathf.Atan2(off.x, off.z) + Random.Range(-0.5f, 0.5f);
+                    far = Random.Range(clear, clear + 16f);
+                }
                 Vector3 at = hero + new Vector3(Mathf.Sin(side) * far, 0f, Mathf.Cos(side) * far);
                 int node = field.NearestStand(at + shift, 2.5f, true);
                 if (node < 0) continue;
@@ -276,7 +291,7 @@ namespace Musou
                 Vector3 up = f.To != null ? f.To.Now.Turn * Vector3.up : Vector3.up;
                 into[count++] = new CrowdInstance
                 {
-                    Pos = world.Point(f.At + (up - f.Turn * Vector3.up) * belly), Tilt = world.Turn * f.Turn, Scale = f.Who.Scale, Frame = frame, Far = 0.9f + seed * 0.2f,
+                    Pos = world.Point(f.At + (up - f.Turn * Vector3.up) * belly), Tilt = world.Turn * f.Turn, Scale = f.Who.Scale, Frame = frame, Seed = seed,
                 };
             }
         }

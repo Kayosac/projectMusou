@@ -15,9 +15,29 @@ namespace Musou
     [DefaultExecutionOrder(1001)] // после толпы: она уже забрала павших, и цельные меши можно возвращать
     public sealed class EnemyPieces : MonoBehaviour
     {
+        /// <summary>Нарезанный облик и запас половин для него.</summary>
+        private sealed class Guise
+        {
+            public Animator Model;
+            public readonly List<EnemyCuts.Cut> Halves = new List<EnemyCuts.Cut>();
+            public readonly List<(EnemyHalf rest, EnemyHalf off)> Pairs = new List<(EnemyHalf, EnemyHalf)>();
+        }
+
+        /// <summary>Голова, рука или нога одного из обликов.</summary>
+        private struct Limb
+        {
+            public Guise Of;
+            public EnemyCuts.Cut Cut;
+            public Material[] Materials;
+            /// <summary>Личные числа тех, чьи это куски, по порядку отрисовки. Пусто, если шейдеру они не нужны.</summary>
+            public float[] Seeds;
+            public MaterialPropertyBlock Block;
+        }
+
         /// <summary>Живой враг: что на нём надето целиком и где его кости.</summary>
         private sealed class Rig
         {
+            public Guise Guise;
             public SkinnedMeshRenderer[] Skins;
             public Transform[] Bones;
             public Transform Hips, Neck;
@@ -34,6 +54,8 @@ namespace Musou
             public Quaternion Turn;
             public Matrix4x4 Before, Now;
             public float Size, Spin, Wait, Sink, Rest;
+            /// <summary>Личное число врага: наросты на куске те же, что были на нём.</summary>
+            public float Seed;
             /// <summary>Номер в limbs.</summary>
             public int Limb;
             /// <summary>Still: улёгся, считать для него больше нечего.</summary>
@@ -47,7 +69,8 @@ namespace Musou
         }
 
         private const float Gravity = 20f, SinkSeconds = 0.8f;
-        private const int SparePairs = 8, SpillsPerFrame = 4;
+        private const int SparePairs = 8, LeastPairs = 4, SpillsPerFrame = 4;
+        private const float PairLuck = 1.7f; // облики под удар попадают неровно, запас каждого берём больше его доли
 
         // Видны в Profiler под этими именами.
         private static readonly ProfilerMarker CutTime = new ProfilerMarker("Musou.Pieces.Cut"), StepTime = new ProfilerMarker("Musou.Pieces.Step"), DrawTime = new ProfilerMarker("Musou.Pieces.Draw");
@@ -57,18 +80,19 @@ namespace Musou
 
         private EnemyCuts book;
         private Material flesh;
-        private Material[] pieceMaterials;
+        private readonly List<Guise> guises = new List<Guise>();
         private readonly Dictionary<EnemyBody, Rig> rigs = new Dictionary<EnemyBody, Rig>();
         private readonly List<EnemyBody> maimed = new List<EnemyBody>();
-        private readonly List<(EnemyHalf rest, EnemyHalf off)> pairs = new List<(EnemyHalf, EnemyHalf)>(), lying = new List<(EnemyHalf, EnemyHalf)>();
+        private readonly List<(EnemyHalf rest, EnemyHalf off)> lying = new List<(EnemyHalf, EnemyHalf)>();
+        private readonly List<EnemyHalf> strangers = new List<EnemyHalf>(); // на кого ещё не научились ложиться следы крови
         private Piece[] pieces; // от старых к новым
         private int pieceCount;
-        private int[] limbOf, seen, firstOf;
+        private int[] limbOf, seen, firstOf, counted;
         private Bounds[] boxes;
-        private readonly List<EnemyCuts.Cut> limbs = new List<EnemyCuts.Cut>(), halves = new List<EnemyCuts.Cut>();
+        private readonly List<Limb> limbs = new List<Limb>();
         private NativeArray<Instance> instances;
         private readonly Plane[] frustum = new Plane[6];
-        private int met, greeted, spills, bleeds, bleedsFrame;
+        private int met, spills, bleeds, bleedsFrame;
 
         /// <summary>Сколько мелких кусков и сколько разрубленных пополам сейчас есть.</summary>
         public static int PieceCount => instance != null ? instance.pieceCount : 0;
@@ -99,7 +123,7 @@ namespace Musou
             if (instance != null) return true;
             if (missing || !Application.isPlaying) return false;
             var found = Resources.Load<EnemyCuts>("EnemyCuts");
-            if (found == null || found.cuts.Length == 0 || found.model == null)
+            if (found == null || !System.Array.Exists(found.guises, g => g != null && g.model != null && g.cuts.Length > 0))
             {
                 missing = true;
                 Debug.LogWarning("[Cuts] Враг не нарезан. Меню Musou → Enemy → Нарезать врага");
@@ -116,29 +140,52 @@ namespace Musou
             flesh = new Material(book.flesh);
             BloodBook blood = BloodFx.Book;
             if (blood != null) flesh.SetColor("_BaseColor", blood.color);
-            pieceMaterials = (Material[])book.pieceMaterials.Clone();
-            for (int i = 0; i < pieceMaterials.Length; i++) if (pieceMaterials[i] == book.flesh) pieceMaterials[i] = flesh;
-            foreach (EnemyCuts.Cut cut in book.cuts)
+            float sum = 0f;
+            foreach (EnemyGuiseCuts source in book.guises) sum += Share(source);
+            int most = book.maxPieces + 128;
+            foreach (EnemyGuiseCuts source in book.guises)
             {
-                (cut.kind == EnemyCuts.Kind.Half ? halves : limbs).Add(cut);
-                // Меши уходят в видеопамять сейчас, а не на первом ударе.
-                foreach (Mesh mesh in cut.rest) mesh.UploadMeshData(false);
-                foreach (Mesh mesh in cut.off) mesh.UploadMeshData(false);
-                if (cut.piece != null) cut.piece.UploadMeshData(false);
+                if (source == null || source.model == null || source.cuts.Length == 0) continue;
+                var guise = new Guise { Model = source.model };
+                var materials = (Material[])source.materials.Clone();
+                materials[materials.Length - 1] = flesh;
+                bool seeded = System.Array.Exists(materials, m => m.HasProperty(EnemyFlesh.SeedId));
+                foreach (EnemyCuts.Cut cut in source.cuts)
+                {
+                    if (cut.kind == EnemyCuts.Kind.Half) guise.Halves.Add(cut);
+                    else limbs.Add(new Limb { Of = guise, Cut = cut, Materials = materials, Seeds = seeded ? new float[most] : null, Block = seeded ? new MaterialPropertyBlock() : null });
+                    // Меши уходят в видеопамять сейчас, а не на первом ударе.
+                    foreach (Mesh mesh in cut.rest) mesh.UploadMeshData(false);
+                    foreach (Mesh mesh in cut.off) mesh.UploadMeshData(false);
+                    if (cut.piece != null) cut.piece.UploadMeshData(false);
+                }
+                int all = book.maxHalves + SparePairs;
+                int amount = Mathf.Clamp(Mathf.CeilToInt(all * PairLuck * Share(source) / Mathf.Max(sum, 0.0001f)), LeastPairs, all);
+                for (int i = 0; i < amount; i++)
+                {
+                    var pair = (rest: new EnemyHalf(source.model, transform), off: new EnemyHalf(source.model, transform));
+                    guise.Pairs.Add(pair);
+                    strangers.Add(pair.rest);
+                }
+                guises.Add(guise);
             }
-            for (int i = 0; i < book.maxHalves + SparePairs; i++) pairs.Add((new EnemyHalf(book.model, transform), new EnemyHalf(book.model, transform)));
-            instances = new NativeArray<Instance>(book.maxPieces + 128, Allocator.Persistent);
+            instances = new NativeArray<Instance>(most, Allocator.Persistent);
             pieces = new Piece[instances.Length + 1];
             limbOf = new int[pieces.Length];
             seen = new int[limbs.Count];
             firstOf = new int[limbs.Count];
+            counted = new int[limbs.Count];
             boxes = new Bounds[limbs.Count];
         }
+
+        private float Share(EnemyGuiseCuts source) => source != null && book.list != null ? book.list.Share(source.prefab) : 0f;
 
         private void OnDestroy()
         {
             if (instances.IsCreated) instances.Dispose();
             if (flesh != null) Destroy(flesh);
+            foreach (Guise guise in guises)
+                foreach ((EnemyHalf rest, EnemyHalf off) in guise.Pairs) rest.Undress();
             if (instance == this) instance = null;
         }
 
@@ -175,18 +222,20 @@ namespace Musou
             return halved != null ? halved : instance.Maim(enemy, rig, blood, way, freeze);
         }
 
-        /// <summary>Знакомится с врагом. Пусто, если модель не та, которую нарезали.</summary>
+        /// <summary>Знакомится с врагом. Пусто, если такую модель не нарезали.</summary>
         private Rig Of(EnemyBody enemy)
         {
             if (rigs.TryGetValue(enemy, out Rig rig)) return rig;
             var animator = enemy.GetComponentInChildren<Animator>();
+            Guise guise = guises.Find(g => g.Model.avatar == animator.avatar);
+            if (guise == null) return rigs[enemy] = null;
             rig = new Rig
             {
-                Animator = animator, Skins = animator.GetComponentsInChildren<SkinnedMeshRenderer>(true), Bones = animator.GetComponentsInChildren<Transform>(true),
+                Guise = guise, Animator = animator, Skins = animator.GetComponentsInChildren<SkinnedMeshRenderer>(true), Bones = animator.GetComponentsInChildren<Transform>(true),
                 Hips = animator.GetBoneTransform(HumanBodyBones.Hips), Neck = animator.GetBoneTransform(HumanBodyBones.Neck),
             };
             int count = rig.Skins.Length;
-            if (count != book.cuts[0].rest.Length || rig.Bones.Length != pairs[0].rest.BoneCount) rig = null;
+            if (count != guise.Halves[0].rest.Length || rig.Bones.Length != guise.Pairs[0].rest.BoneCount) rig = null;
             else
             {
                 rig.Whole = new Mesh[count];
@@ -228,12 +277,13 @@ namespace Musou
 
         private Transform Halve(EnemyBody enemy, Rig rig, in EnemyCuts.Strike strike, BloodMove blood, Vector3 way, float push, float lift, float freeze)
         {
+            List<(EnemyHalf rest, EnemyHalf off)> pairs = rig.Guise.Pairs;
             int free = -1;
             for (int i = 0; i < pairs.Count && free < 0; i++) if (pairs[i].rest.IsFree && pairs[i].off.IsFree) free = i;
             if (free < 0) return null; // все заняты: этому снесёт голову или руку
             (EnemyHalf rest, EnemyHalf off) = pairs[free];
 
-            EnemyCuts.Cut cut = Closest(blood != null ? blood.cutTurn : 0f);
+            EnemyCuts.Cut cut = Closest(rig.Guise.Halves, blood != null ? blood.cutTurn : 0f);
             Transform bone = rig.Animator.GetBoneTransform(cut.bone);
             float size = enemy.transform.localScale.y;
             Vector3 stump = bone.position + bone.rotation * cut.stump * size, away = bone.rotation * cut.away;
@@ -242,6 +292,7 @@ namespace Musou
 
             var materials = new Material[rig.Skins.Length][];
             for (int i = 0; i < materials.Length; i++) materials[i] = Dress(rig, i);
+            materials = rest.Wear(materials);
 
             if (split)
             {
@@ -286,7 +337,7 @@ namespace Musou
         }
 
         /// <summary>Разрез, который ближе всего к наклону удара.</summary>
-        private EnemyCuts.Cut Closest(float turn)
+        private static EnemyCuts.Cut Closest(List<EnemyCuts.Cut> halves, float turn)
         {
             EnemyCuts.Cut best = halves[0];
             float least = float.MaxValue;
@@ -304,8 +355,9 @@ namespace Musou
 
         private Transform Maim(EnemyBody enemy, Rig rig, BloodMove blood, Vector3 way, float freeze)
         {
-            EnemyCuts.Cut cut = Limb(Choose(blood));
-            if (cut == null) return null;
+            int limb = Find(rig.Guise, Choose(blood));
+            if (limb < 0) return null;
+            EnemyCuts.Cut cut = limbs[limb].Cut;
             for (int i = 0; i < rig.Skins.Length; i++)
             {
                 rig.Whole[i] = rig.Skins[i].sharedMesh;
@@ -322,13 +374,54 @@ namespace Musou
             bool head = cut.kind == EnemyCuts.Kind.Head;
             Throw(new Piece
             {
-                Cut = cut, Limb = limbs.IndexOf(cut), At = at, Turn = turn, Size = size, Wait = freeze,
+                Cut = cut, Limb = limb, At = at, Turn = turn, Size = size, Wait = freeze, Seed = SeedOf(rig),
                 Velocity = way * (Random.Range(book.fling.x, book.fling.y) * (head ? 0.7f : 1f)) + Vector3.up * (Random.Range(book.toss.x, book.toss.y) * (head ? 1.15f : 1f)) + away * 1.2f,
                 SpinAxis = Random.onUnitSphere, Spin = Random.Range(book.spin.x, book.spin.y),
                 Now = Matrix4x4.TRS(at, turn, Vector3.one * size), Before = Matrix4x4.TRS(at, turn, Vector3.one * size),
             });
             Bleed(blood, bone.position + turn * cut.stump * size, way, enemy.transform, freeze);
             return enemy.transform;
+        }
+
+        /// <summary>
+        /// Разрывает врага изнутри: голова, руки и ноги летят от точки взрыва, от туловища остаётся только кровь.
+        /// Наросты на кусках те же, а нарыва на них уже нет.
+        /// </summary>
+        /// <param name="from">Середина взрыва.</param>
+        /// <param name="speed">С какой скоростью разлетается, м/с.</param>
+        /// <returns>false — такого врага не нарезали или он уже без руки или головы. Тогда он остаётся как был.</returns>
+        public static bool Burst(EnemyBody enemy, Vector3 from, float speed)
+        {
+            if (!Get() || !instance.book.on) return false;
+            using ProfilerMarker.AutoScope time = CutTime.Auto();
+            Rig rig = instance.Of(enemy);
+            if (rig == null || rig.Cut) return false;
+            float size = enemy.transform.localScale.y, seed = -Mathf.Max(SeedOf(rig), 0.000001f); // минус: нарыв лопнул
+            for (int limb = 0; limb < instance.limbs.Count; limb++)
+            {
+                if (instance.limbs[limb].Of != rig.Guise) continue;
+                EnemyCuts.Cut cut = instance.limbs[limb].Cut;
+                Transform bone = rig.Animator.GetBoneTransform(cut.bone);
+                Quaternion turn = bone.rotation;
+                Vector3 at = bone.position + turn * cut.middle * size, away = (at - from).normalized + turn * cut.away * 0.5f + Random.insideUnitSphere * 0.35f;
+                away.y = Mathf.Max(away.y, -0.1f) + 0.45f;
+                instance.Throw(new Piece
+                {
+                    Cut = cut, Limb = limb, At = at, Turn = turn, Size = size, Seed = seed, Velocity = away.normalized * (speed * Random.Range(0.75f, 1.35f)),
+                    SpinAxis = Random.onUnitSphere, Spin = Random.Range(instance.book.spin.x, instance.book.spin.y),
+                    Now = Matrix4x4.TRS(at, turn, Vector3.one * size), Before = Matrix4x4.TRS(at, turn, Vector3.one * size),
+                });
+            }
+            enemy.Shatter();
+            return true;
+        }
+
+        private static float SeedOf(Rig rig)
+        {
+            foreach (Material[] skin in rig.Dress)
+                foreach (Material material in skin)
+                    if (material.HasProperty(EnemyFlesh.SeedId)) return material.GetFloat(EnemyFlesh.SeedId);
+            return 0f;
         }
 
         private static EnemyCuts.Kind Choose(BloodMove blood)
@@ -346,11 +439,7 @@ namespace Musou
             return left ? EnemyCuts.Kind.RightLeg : EnemyCuts.Kind.LeftLeg;
         }
 
-        private EnemyCuts.Cut Limb(EnemyCuts.Kind kind)
-        {
-            foreach (EnemyCuts.Cut cut in limbs) if (cut.kind == kind) return cut;
-            return limbs.Count > 0 ? limbs[0] : null;
-        }
+        private int Find(Guise guise, EnemyCuts.Kind kind) => limbs.FindIndex(l => l.Of == guise && l.Cut.kind == kind);
 
         private void Throw(in Piece piece)
         {
@@ -428,9 +517,10 @@ namespace Musou
         /// <summary>Разбираем скелеты по одному за кадр, чтобы удар по толпе не делал этого двадцать раз сразу.</summary>
         private void Meet()
         {
-            if (greeted < pairs.Count && BloodFx.Live != null)
+            if (strangers.Count > 0 && BloodFx.Live != null)
             {
-                BloodFx.Live.Marks.Meet(pairs[greeted++].rest.Root); // на него ложатся следы крови
+                BloodFx.Live.Marks.Meet(strangers[strangers.Count - 1].Root); // на него ложатся следы крови
+                strangers.RemoveAt(strangers.Count - 1);
                 return;
             }
             int count = EnemyBody.All.Count;
@@ -532,18 +622,28 @@ namespace Musou
                 else boxes[p.Limb].Encapsulate(box);
             }
             for (int limb = 0, first = 0; limb < seen.Length; first += seen[limb++]) firstOf[limb] = first;
+            System.Array.Clear(counted, 0, counted.Length);
             for (int i = 0; i < pieceCount; i++)
-                if (limbOf[i] >= 0) instances[firstOf[limbOf[i]]++] = new Instance { objectToWorld = pieces[i].Now, prevObjectToWorld = pieces[i].Before };
+            {
+                int limb = limbOf[i];
+                if (limb < 0) continue;
+                float[] seeds = limbs[limb].Seeds;
+                if (seeds != null) seeds[counted[limb]] = pieces[i].Seed;
+                counted[limb]++;
+                instances[firstOf[limb]++] = new Instance { objectToWorld = pieces[i].Now, prevObjectToWorld = pieces[i].Before };
+            }
 
             for (int limb = 0; limb < seen.Length; limb++)
             {
                 if (seen[limb] == 0) continue;
-                EnemyCuts.Cut cut = limbs[limb];
+                EnemyCuts.Cut cut = limbs[limb].Cut;
+                if (limbs[limb].Seeds != null) limbs[limb].Block.SetFloatArray(EnemyFlesh.PieceSeedId, limbs[limb].Seeds);
                 for (int part = 0; part < cut.pieceParts.Length; part++)
                 {
-                    var draw = new RenderParams(pieceMaterials[cut.pieceParts[part]])
+                    var draw = new RenderParams(limbs[limb].Materials[cut.pieceParts[part]])
                     {
                         worldBounds = boxes[limb], receiveShadows = true, shadowCastingMode = ShadowCastingMode.On, motionVectorMode = MotionVectorGenerationMode.Object,
+                        matProps = limbs[limb].Block,
                     };
                     Graphics.RenderMeshInstanced(draw, cut.piece, part, instances, seen[limb], firstOf[limb] - seen[limb]);
                 }

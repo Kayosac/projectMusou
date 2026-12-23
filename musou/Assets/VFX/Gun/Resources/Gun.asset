@@ -94,6 +94,15 @@ MonoBehaviour:
     trace: 0.05
     exit: 0
     light: 1.3
+  - strike: Robot_Gun
+    size: 0.42
+    reach: 1.3
+    petals: 2
+    spread: 34
+    sparks: 2
+    trace: 0.03
+    exit: 0
+    light: 0.16
   - strike: Air_Rain
     size: 1
     reach: 1.25
@@ -112,7 +121,7 @@ MonoBehaviour:
   barrel: 0.55
   burn: 1.3
   burning: 10
-  omen: 0.7
+  omen: 0.35
   white: {r: 1, g: 1, b: 1, a: 1}
   fire: {r: 1, g: 0.36, b: 0.07, a: 1}
   smokeLight: {r: 1, g: 1, b: 1, a: 1}

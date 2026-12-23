@@ -134,6 +134,8 @@ namespace Musou
         public int TopGear => boosts.Length;
         /// <summary>«Пуля»: последняя передача.</summary>
         public bool IsBullet => Gear > 0 && Gear == TopGear;
+        /// <summary>Насколько сильнее прижимать к земле, м/с. Нужно, пока пол под ней заваливается (ShoreSpace), иначе с разбега она с него слетает.</summary>
+        public float FloorHold { get; set; }
         /// <summary>Прибавка к обзору камеры на этой передаче, градусы.</summary>
         public float GearView => Gear > 0 ? boosts[Gear - 1].view : 0f;
         /// <summary>По героине попали: куда толкнуло.</summary>
@@ -175,7 +177,7 @@ namespace Musou
             {
                 sinceGrounded = 0f;
                 IsJumping = false;
-                vertical = -2f; // прижимаем к земле, чтобы isGrounded не мигал
+                vertical = -2f - FloorHold; // прижимаем к земле, чтобы isGrounded не мигал
             }
             else
             {
@@ -188,7 +190,7 @@ namespace Musou
             Jump(dt);
 
             float before = vertical;
-            if (Floats && !onGround)
+            if (Floats && (!onGround || combat.Rise > 0.01f)) // «Взмыв» отрывается прямо с земли
             {
                 before = vertical = combat.Rise; // висит: гравитации нет, высоту ведёт клип
                 IsJumping = true;                // и падать дальше будет «пулей», даже если просто сошла с края
@@ -218,7 +220,7 @@ namespace Musou
         }
 
         private bool Striking => combat != null && combat.IsAttacking;
-        /// <summary>Зависла в воздухе и целится.</summary>
+        /// <summary>По воздуху её ведёт приём или прицел: гравитации нет.</summary>
         public bool Floats => combat != null && combat.Floats;
         /// <summary>Кувыркается, ноги ещё не на земле.</summary>
         public bool Dashing => dash != null && dash.IsDashing;
@@ -311,6 +313,8 @@ namespace Musou
             Face(direction, steering, dt);
         }
 
+        /// <summary>Обычный бег, без передач, м/с.</summary>
+        public float BaseSpeed => runSpeed;
         /// <summary>Скорость бега на нынешней передаче, м/с.</summary>
         public float Pace => PaceOf(Gear);
         private float PaceOf(int gear) => gear > 0 ? boosts[gear - 1].speed : runSpeed;
@@ -501,6 +505,14 @@ namespace Musou
             windupLeft = -1f;
             IsJumping = true;
             vertical = TakeoffSpeed;
+        }
+
+        /// <summary>Присед отменён: с земли её уносит сам удар.</summary>
+        public void Uncrouch()
+        {
+            sinceJumpAsked = 99f;
+            windupLeft = -1f;
+            animator.ResetTrigger(JumpId);
         }
 
         /// <summary>Взлёт без приседа, сразу с этой скоростью по земле: выход из «Сквозняка».</summary>

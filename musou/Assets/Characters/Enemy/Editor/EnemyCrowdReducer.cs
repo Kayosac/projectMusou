@@ -32,8 +32,9 @@ namespace Musou.EditorTools
         }
 
         /// <param name="poses">Одни и те же вершины в разных позах.</param>
+        /// <param name="uvs">Развёртка. Тогда шов сползает только вдоль самого шва, иначе рисунок потянется с чужого куска. Пусто, если текстур нет.</param>
         /// <param name="targets">Сколько треугольников оставить, по убыванию. На каждое число свой результат.</param>
-        public static Result[] Reduce(Vector3[][] poses, Vector3[] normals, int[] corners, int[] groups, int[] targets)
+        public static Result[] Reduce(Vector3[][] poses, Vector3[] normals, Vector2[] uvs, int[] corners, int[] groups, int[] targets)
         {
             // Вершины на швах повторяются. Схлопывать их надо вместе, поэтому сначала склеиваем по месту.
             int[] point = Weld(poses, out int points);
@@ -73,12 +74,20 @@ namespace Musou.EditorTools
             var heap = new Heap(points * 2);
             var ring = new HashSet<int>();
             var other = new HashSet<int>();
+            var moves = new Dictionary<int, int>();
+            bool loose = uvs == null; // швы развёртки уже можно рвать
             for (int i = 0; i < points; i++) Offer(i);
 
             var results = new Result[targets.Length];
             int done = 0;
             while (done < targets.Length)
             {
+                if (heap.Count == 0 && alive > targets[done] && !loose)
+                {
+                    loose = true;
+                    for (int i = 0; i < points; i++) Offer(i);
+                    continue;
+                }
                 if (alive <= targets[done] || heap.Count == 0)
                 {
                     results[done++] = Snapshot(corners, groups, dead, alive);
@@ -141,6 +150,9 @@ namespace Musou.EditorTools
                 foreach (int f in around[from])
                     if (Has(f, to)) shared++;
                 if (common != shared) return false;
+                if (!loose)
+                    foreach (int f in around[from])
+                        if (!Has(f, to) && Follow(Corner(f, from), from, to) < 0) return false;
 
                 foreach (int f in around[from])
                 {
@@ -160,10 +172,42 @@ namespace Musou.EditorTools
 
             bool Has(int f, int q) => point[corners[f * 3]] == q || point[corners[f * 3 + 1]] == q || point[corners[f * 3 + 2]] == q;
 
+            int Corner(int f, int q) => point[corners[f * 3]] == q ? corners[f * 3] : point[corners[f * 3 + 1]] == q ? corners[f * 3 + 1] : corners[f * 3 + 2];
+
+            // Куда уезжает угол old, если точку from стянуть в to: на том же куске развёртки. -1, если этот кусок до to не доходит.
+            int Follow(int old, int from, int to)
+            {
+                foreach (int f in around[from])
+                {
+                    if (!Has(f, to) || (uvs[Corner(f, from)] - uvs[old]).sqrMagnitude > 1e-10f) continue;
+                    Vector2 goal = uvs[Corner(f, to)];
+                    int best = -1;
+                    float closest = float.MinValue;
+                    foreach (int v in twins[to])
+                    {
+                        if ((uvs[v] - goal).sqrMagnitude > 1e-10f) continue;
+                        float same = Vector3.Dot(normals[v], normals[old]);
+                        if (same <= closest) continue;
+                        closest = same;
+                        best = v;
+                    }
+                    return best;
+                }
+                return -1;
+            }
+
             void Collapse(int from, int to)
             {
                 Ring(from, ring);
                 var touched = new List<int>(ring);
+                moves.Clear();
+                foreach (int f in around[from])
+                {
+                    int old = Corner(f, from);
+                    if (Has(f, to) || moves.ContainsKey(old)) continue;
+                    int next = uvs != null ? Follow(old, from, to) : -1;
+                    moves[old] = next >= 0 ? next : Twin(old, to);
+                }
                 foreach (int f in around[from])
                 {
                     if (dead[f]) continue;
@@ -179,7 +223,7 @@ namespace Musou.EditorTools
                         continue;
                     }
                     for (int k = 0; k < 3; k++)
-                        if (point[corners[f * 3 + k]] == from) corners[f * 3 + k] = Twin(corners[f * 3 + k], to);
+                        if (point[corners[f * 3 + k]] == from) corners[f * 3 + k] = moves[corners[f * 3 + k]];
                     around[to].Add(f);
                 }
                 around[from].Clear();
@@ -189,7 +233,7 @@ namespace Musou.EditorTools
                 foreach (int q in touched) Offer(q);
             }
 
-            // Из двойников на шве берём того, кто смотрит в ту же сторону: так не ломается сглаживание.
+            // Из двойников на шве берём того, кто смотрит в ту же сторону: так не ломается сглаживание. С развёрткой — ещё и ближнего на ней.
             int Twin(int old, int to)
             {
                 int best = twins[to][0];
@@ -197,6 +241,7 @@ namespace Musou.EditorTools
                 foreach (int v in twins[to])
                 {
                     float same = Vector3.Dot(normals[v], normals[old]);
+                    if (uvs != null) same -= (uvs[v] - uvs[old]).magnitude * 100f;
                     if (same <= closest) continue;
                     closest = same;
                     best = v;

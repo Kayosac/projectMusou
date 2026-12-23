@@ -49,6 +49,8 @@ namespace Musou
         /// <summary>Где кусок стоит в сцене. Обновляет ShoreHerds перед тем, как перебирать врагов на нём.</summary>
         public ShorePose Pose;
 
+        /// <summary>Есть только у висящего столба: к какому куску ведёт его дуга.</summary>
+        public ShoreDrift.Node Arc;
         /// <summary>Какую долю обычного населения держит кусок: на маленьком всем не поместиться.</summary>
         public float Share = 1f;
 
@@ -64,6 +66,27 @@ namespace Musou
         /// <summary>Середина общего края и направление наружу, в координатах каждого куска.</summary>
         public Vector3 AtA, OutA, AtB, OutB;
         public float HalfWidth;
+        /// <summary>На сколько градусов ломается земля. Плюс — вверх.</summary>
+        public float Bend;
+        /// <summary>Чей это стык, пока мир не начал смыкаться. Пусто, если стык уже навсегда.</summary>
+        public ShoreDrift.Node Node;
+        /// <summary>Края разошлись, ногами больше не перейти.</summary>
+        public bool Broken;
+
+        /// <summary>Сшивает два куска краями.</summary>
+        public static ShoreCrease Join(ShoreBody a, ShoreBody b, ShorePort exit, ShorePort entry, float bend)
+        {
+            Vector2 outA = ShoreLayout.Out(exit.Side), outB = ShoreLayout.Out(entry.Side);
+            // Рваный край ровен только возле самого выхода.
+            float Room(ShoreBody body, ShorePort port) => body.Piece.Straight[port.Side] ? (port.Side & 1) == 0 ? body.Half.y - Mathf.Abs(port.At.y) : body.Half.x - Mathf.Abs(port.At.x) : 20f;
+            return new ShoreCrease
+            {
+                A = a, B = b, Bend = bend, HalfWidth = Mathf.Min(Room(a, exit), Room(b, entry)),
+                AtA = new Vector3(exit.At.x, 0f, exit.At.y), OutA = new Vector3(outA.x, 0f, outA.y),
+                AtB = new Vector3(entry.At.x, 0f, entry.At.y), OutB = new Vector3(outB.x, 0f, outB.y),
+            };
+        }
+
         public Vector3 At(ShoreBody body) => body == A ? AtA : AtB;
         public Vector3 Out(ShoreBody body) => body == A ? OutA : OutB;
     }
@@ -120,6 +143,8 @@ namespace Musou
         /// <summary>Во сколько раз быстрее ходят бродячие куски и сколько секунд они уже в пути.</summary>
         public float Cruise { get; set; } = 1f;
         public float Voyage { get; private set; }
+        /// <summary>Рвёт и стягивает мир. Двигается раньше, чем куски встанут по местам.</summary>
+        public ShoreTide Tide { get; set; }
         /// <summary>Гравитация сменилась: с какого тела и на какое.</summary>
         public event Action<ShoreBody, ShoreBody> Caught;
 
@@ -143,7 +168,9 @@ namespace Musou
             Bodies.Clear();
             Creases.Clear();
             Scenery.Clear();
+            Tide = null;
             Current = null;
+            player.FloorHold = 0f;
             if (herds != null) herds.Close();
         }
 
@@ -151,6 +178,7 @@ namespace Musou
         {
             float dt = Time.deltaTime;
             if (Current == null || dt <= 0f) return;
+            Tide?.Step(dt);
             time += dt * feel.drift;
             spun += dt * feel.orbit;
             Voyage += dt * Cruise;
@@ -186,10 +214,10 @@ namespace Musou
             Vector3 at = player.transform.position;
             foreach (ShoreCrease each in Creases)
             {
-                if (each.A != Current && each.B != Current) continue;
+                if (each.Broken || each.A != Current && each.B != Current) continue;
                 Vector3 local = Current.Home.InverseTransformPoint(at), out_ = each.Out(Current), to = each.At(Current) - local;
                 float inside = Vector3.Dot(to, out_), aside = Mathf.Abs(Vector3.Dot(to, Vector3.Cross(Vector3.up, out_)));
-                if (inside > feel.crease.x || inside < -3f || local.y > 4f || local.y < -3f || aside > each.HalfWidth) continue;
+                if (inside > Lead(each) || inside < -3f || local.y > 4f || local.y < -3f || aside > each.HalfWidth) continue;
                 if (inside > 0f && Vector3.Dot(player.PlanarVelocity, Current.Home.TransformDirection(out_)) < 2f) continue;
                 Begin(each.A == Current ? each.B : each.A, each);
                 return;
@@ -213,6 +241,9 @@ namespace Musou
             }
             if (chosen != null) Begin(chosen, null);
         }
+
+        /// <summary>За сколько метров до сгиба пол начинает заваливаться. У крутого раньше: иначе она упрётся в стену, а не взбежит на неё.</summary>
+        private float Lead(ShoreCrease each) => Mathf.Lerp(feel.crease.x, feel.crease.y, Mathf.InverseLerp(50f, 90f, each.Bend));
 
         private static float Outside(ShoreBody body, Vector3 local)
         {
@@ -248,7 +279,7 @@ namespace Musou
         {
             float next;
             // Сорвалась у самого сгиба и летит вниз мимо обоих кусков: сгиб ей больше не указ, просто доворачиваем.
-            if (crease != null && Below(left) && Below(Current)) crease = null;
+            if (crease != null && (crease.Broken || Below(left) && Below(Current))) crease = null;
             if (crease == null)
             {
                 next = Mathf.Min(done + dt / length, 1f);
@@ -256,10 +287,10 @@ namespace Musou
             else
             {
                 float along = Along();
-                float share = Mathf.InverseLerp(feel.crease.x, -feel.crease.y, along);
+                float lead = Lead(crease), share = Mathf.InverseLerp(lead, -feel.crease.y, along);
                 // Не быстрее, чем за четверть секунды, даже на «Пуле».
                 next = Mathf.MoveTowards(done, share, dt * 4f);
-                if (along > feel.crease.x + 0.4f && next < 0.02f)
+                if (along > lead + 0.4f && next < 0.02f)
                 {
                     Back();
                     return;
@@ -267,6 +298,8 @@ namespace Musou
             }
             Swing(Ease(done), Ease(next));
             done = next;
+            // Пол под ней сейчас покатый. Прижимаем сильнее, иначе с разбега она слетит с него в воздух.
+            player.FloorHold = crease == null ? 0f : player.PlanarVelocity.magnitude * Mathf.Tan(Mathf.Min(Vector3.Angle((Along() > 0f ? left : Current).Home.up, Vector3.up), 60f) * Mathf.Deg2Rad);
             if (done >= 1f) Finish();
         }
 
@@ -291,9 +324,9 @@ namespace Musou
 
             Vector3 there = at + speed * land;
             var need = new Vector3(Mathf.Clamp(there.x, margin - Current.Half.x, Current.Half.x - margin) - there.x, 0f, Mathf.Clamp(there.z, margin - Current.Half.y, Current.Half.y - margin) - there.z);
-            if (need.magnitude > 10f || lift > 8f) { lured = false; return; }
+            if (need.magnitude > 10f || lift > 12f) { lured = false; return; }
             Vector3 step = Vector3.ClampMagnitude(need / Mathf.Max(land, 0.12f), 12f);
-            step.y = Mathf.Min(lift / Mathf.Clamp(Mathf.Min(edge, land), 0.08f, 0.5f), 15f);
+            step.y = Mathf.Min(lift / Mathf.Clamp(Mathf.Min(edge, land), 0.08f, 0.5f), 18f);
             frame.At -= frame.Turn * step * dt;
         }
 
@@ -333,6 +366,7 @@ namespace Musou
 
         private void Finish()
         {
+            player.FloorHold = 0f;
             Level();
             turning = false;
             crease = null;
@@ -343,6 +377,7 @@ namespace Musou
         /// <summary>Передумала у самого сгиба: старый кусок снова пол.</summary>
         private void Back()
         {
+            player.FloorHold = 0f;
             Swing(Ease(done), 0f);
             Place();
             Current = left;
@@ -371,6 +406,7 @@ namespace Musou
                 Leave(false);
                 Current = to;
             }
+            player.FloorHold = 0f;
             turning = lured = false;
             crease = null;
             rest = 0.3f;

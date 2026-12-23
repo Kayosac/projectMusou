@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 754cbe72d9ff146c29a0f4c053d2fb7d, type: 3}
+  m_Name: EnemyGuises
+  m_EditorClassIdentifier: 
+  guises:
+  - prefab: {fileID: 7671206844285678946, guid: 47db90630fae406498891b6a4f096f7f, type: 3}
+    share: 0
+  - prefab: {fileID: 886462471994072630, guid: 0422856f4e5264761a273f14dc06d85a, type: 3}
+    share: 1
+  - prefab: {fileID: 5730085053188604657, guid: e3c0ce7e3af4f451f9712f920ea02107, type: 3}
+    share: 1
+  - prefab: {fileID: 783903714840314646, guid: de5a85a6a0b1545acac1a992425f2c08, type: 3}
+    share: 1
+  - prefab: {fileID: 7958008239385979733, guid: 8551ff70a6f0e4f0897a0bd94dd0059e, type: 3}
+    share: 1
+  - prefab: {fileID: 1810092708067448519, guid: 3687d83b0387b48a3a60505864df9921, type: 3}
+    share: 1

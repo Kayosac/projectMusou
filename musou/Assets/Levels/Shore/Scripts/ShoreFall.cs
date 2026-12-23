@@ -95,10 +95,10 @@ namespace Musou
                 GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
                 GUI.color = old;
             }
-            if (!help) return;
+            if (!help || Time.timeScale <= 0f) return; // поверх окон подпись мешает
             style ??= new GUIStyle(GUI.skin.label) { fontSize = 20, font = map.Font };
-            string text = $"Карта {map.Seed}: {map.Describe()}\nR: новая карта   T: {(map.Living ? "ровный мир" : "живое пространство")}   F1: скрыть   Падений: {Falls}\n{map.Moored()}";
-            var place = new Rect(17f, Screen.height - 97f, Screen.width - 30f, 92f);
+            string text = $"Карта {map.Seed}: {map.Describe()}\nR: новая карта   T: {(map.Living ? "ровный мир" : "живое пространство")}   F1: скрыть   Падений: {Falls}\n{map.Fate()}\n{map.Moored()}";
+            var place = new Rect(17f, Screen.height - 125f, Screen.width - 30f, 120f);
             style.normal.textColor = Color.black;
             GUI.Label(place, text, style);
             style.normal.textColor = Color.white;

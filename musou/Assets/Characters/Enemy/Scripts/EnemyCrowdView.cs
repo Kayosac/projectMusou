@@ -30,11 +30,15 @@ namespace Musou
         private sealed class Puppet
         {
             public GameObject Root;
+            /// <summary>Облик, номером в запечённой толпе.</summary>
+            public int Guise;
             public Animator Animator;
             /// <summary>Настоящая модель из префаба. Видна, только когда враг разрублен, или если толпа запечена без цельного врага.</summary>
             public SkinnedMeshRenderer[] Skins;
             /// <summary>Весь враг одним мешем и его тень, простым мешем. На тех же костях.</summary>
             public SkinnedMeshRenderer Single, Shade;
+            /// <summary>Свои копии материалов: в них лежит личное число врага, от него наросты у всех разные. Пусто, если шейдеру оно не нужно.</summary>
+            public Material[] Own;
             public EnemyVariety Variety;
             /// <summary>Целая модель. Если на Skins другая, врагу отрубили руку или голову.</summary>
             public Mesh Whole;
@@ -66,7 +70,6 @@ namespace Musou
         private static readonly ProfilerMarker PickTime = new ProfilerMarker("Musou.Crowd.Pick"), PlaceTime = new ProfilerMarker("Musou.Crowd.Place"), DrawTime = new ProfilerMarker("Musou.Crowd.Draw");
 
         private readonly EnemyCrowdBake bake;
-        private readonly GameObject prefab;
         private readonly Transform parent;
         private readonly float runClipSpeed;
         private readonly CrowdBatch batch;
@@ -74,18 +77,18 @@ namespace Musou
 
         private NativeArray<EnemyCrowdBake.Birth> births;
         private NativeArray<int> puppetOf, near, drawn;
+        private NativeArray<float> edges;
 
-        public EnemyCrowdView(EnemyCrowdBake bake, GameObject prefab, Transform parent, float runClipSpeed)
+        public EnemyCrowdView(EnemyCrowdBake bake, Transform parent, float runClipSpeed)
         {
             this.bake = bake;
-            this.prefab = prefab;
             this.parent = parent;
             this.runClipSpeed = runClipSpeed;
             births = new NativeArray<EnemyCrowdBake.Birth>(bake.births, Allocator.Persistent);
             near = new NativeArray<int>(SwapsPerFrame + 1, Allocator.Persistent);
             drawn = new NativeArray<int>(1, Allocator.Persistent);
-            CrowdBatch.Detail[] details = Array.ConvertAll(bake.details, d => new CrowdBatch.Detail { Mesh = d.mesh, Materials = Array.ConvertAll(d.materials, m => bake.materials[m]) });
-            batch = new CrowdBatch(details, bake.Frames, parent.gameObject.layer);
+            edges = new NativeArray<float>(bake.Edges(), Allocator.Persistent);
+            batch = bake.Batch(parent.gameObject.layer);
         }
 
         public int LivePuppets { get; private set; }
@@ -95,22 +98,43 @@ namespace Musou
         {
             foreach (Puppet puppet in puppets)
             {
+                foreach (Material material in puppet.Own) Drop(material);
                 if (puppet.Root == null) continue;
-                if (Application.isPlaying) UnityEngine.Object.Destroy(puppet.Root);
-                else UnityEngine.Object.DestroyImmediate(puppet.Root);
+                Drop(puppet.Root);
             }
             puppets.Clear();
             batch.Dispose();
             births.Dispose();
+            edges.Dispose();
             near.Dispose();
             drawn.Dispose();
             if (puppetOf.IsCreated) puppetOf.Dispose();
         }
 
-        /// <summary>Создаёт всех живых врагов заранее: если делать это на первых ударах, игра дёргается.</summary>
+        private static void Drop(UnityEngine.Object thing)
+        {
+            if (Application.isPlaying) UnityEngine.Object.Destroy(thing);
+            else UnityEngine.Object.DestroyImmediate(thing);
+        }
+
+        /// <summary>Создаёт всех живых врагов заранее, каждого облика по его доле: если делать это на первых ударах, игра дёргается.</summary>
         public void Warm(in CrowdLook look)
         {
-            while (puppets.Count < look.puppets + SparePuppets) Release(Create());
+            for (int guise = 0; guise < edges.Length; guise++)
+            {
+                float share = edges[guise] - (guise > 0 ? edges[guise - 1] : 0f);
+                int amount = Mathf.CeilToInt((look.puppets + SparePuppets) * share);
+                foreach (Puppet puppet in puppets) if (puppet.Guise == guise) amount--;
+                while (amount-- > 0) Release(Create(guise));
+            }
+        }
+
+        /// <summary>Свободное тело нужного облика. Облики выпадают неровно, поэтому сверх запаса разрешено создать ещё четверть. Пусто, если и её не хватило.</summary>
+        private Puppet Free(int guise, in CrowdLook look)
+        {
+            foreach (Puppet puppet in puppets)
+                if (puppet.Agent < 0 && puppet.Guise == guise) return puppet;
+            return puppets.Count < (look.puppets + SparePuppets) * 5 / 4 ? Create(guise) : null;
         }
 
         /// <summary>Готовит место под столько врагов. Кто был живым, им и остаётся.</summary>
@@ -122,6 +146,9 @@ namespace Musou
             puppetOf = grown;
             batch.Reserve(capacity);
         }
+
+        /// <summary>Есть ли у врага index живое тело: тогда он в EnemyBody.All.</summary>
+        public bool IsLive(int index) => puppetOf[index] >= 0;
 
         /// <summary>Врага index больше нет, на его место придёт новый: живое тело возвращается в запас.</summary>
         public void Forget(int index)
@@ -169,7 +196,6 @@ namespace Musou
             pick.Run();
 
             LivePuppets = 0;
-            int taken = 0, wanted = near[0];
             foreach (Puppet puppet in puppets)
             {
                 // -2: слишком далеко, пора обратно в пачку.
@@ -180,10 +206,12 @@ namespace Musou
                     Release(puppet);
                 }
                 if (puppet.Agent >= 0) LivePuppets++;
-                else if (taken < wanted) Take(puppet, agents, near[++taken]);
             }
-            while (taken < wanted && puppets.Count < look.puppets + SparePuppets)
-                Take(Create(), agents, near[++taken]);
+            for (int i = 1; i <= near[0]; i++)
+            {
+                Puppet free = Free(CrowdBatch.GuiseOf(edges, agents[near[i]].Seed), look);
+                if (free != null) Take(free, agents, near[i]);
+            }
         }
 
         /// <summary>Делает живыми всех, кто стоит ближе radius к отрезку from–to, и сразу ставит их на место.</summary>
@@ -191,7 +219,6 @@ namespace Musou
         {
             float3 way = to - from;
             float square = math.max(math.lengthsq(way.xz), 0.0001f);
-            int free = 0;
             for (int i = 0; i < count; i++)
             {
                 if (puppetOf[i] >= 0) continue;
@@ -201,14 +228,10 @@ namespace Musou
                 float along = math.saturate(math.dot(offset.xz, way.xz) / square);
                 if (math.distancesq(offset.xz, way.xz * along) > radius * radius) continue;
 
-                while (free < puppets.Count && puppets[free].Agent >= 0) free++;
-                if (free == puppets.Count)
-                {
-                    if (puppets.Count >= look.puppets + SparePuppets) return;
-                    Create();
-                }
-                Take(puppets[free], agents, i);
-                puppets[free].Root.transform.SetPositionAndRotation(a.ShownPos, Quaternion.Euler(0f, a.ShownYaw * Mathf.Rad2Deg, 0f));
+                Puppet free = Free(CrowdBatch.GuiseOf(edges, a.Seed), look);
+                if (free == null) continue;
+                Take(free, agents, i);
+                free.Root.transform.SetPositionAndRotation(a.ShownPos, Quaternion.Euler(0f, a.ShownYaw * Mathf.Rad2Deg, 0f));
             }
         }
 
@@ -218,16 +241,12 @@ namespace Musou
         /// </summary>
         public bool Dive(NativeArray<CrowdAgent> agents, int index, Vector3 speed, float down, in CrowdLook look)
         {
-            Puppet free = null;
             int diving = 0;
             foreach (Puppet puppet in puppets)
-            {
-                if (puppet.Agent < 0) free ??= puppet;
-                else if (puppet.Body != null && puppet.Body.Diving) diving++;
-            }
-            if (diving >= MostDiving || (free == null && puppets.Count >= look.puppets + SparePuppets)) return false;
-            free ??= Create();
-            if (free.Body == null) return false;
+                if (puppet.Agent >= 0 && puppet.Body != null && puppet.Body.Diving) diving++;
+            if (diving >= MostDiving) return false;
+            Puppet free = Free(CrowdBatch.GuiseOf(edges, agents[index].Seed), look);
+            if (free == null || free.Body == null) return false;
             Take(free, agents, index);
             free.Root.transform.SetPositionAndRotation(agents[index].ShownPos, Quaternion.Euler(0f, agents[index].ShownYaw * Mathf.Rad2Deg, 0f));
             Blur(free, 0); // только что появился, прошлого места у него нет
@@ -236,26 +255,28 @@ namespace Musou
             return true;
         }
 
-        private Puppet Create()
+        private Puppet Create(int index)
         {
-            GameObject root = UnityEngine.Object.Instantiate(prefab, parent);
-            root.name = prefab.name;
+            EnemyGuiseBake guise = bake.guises[index];
+            GameObject root = UnityEngine.Object.Instantiate(guise.prefab, parent);
+            root.name = guise.prefab.name;
             root.hideFlags = HideFlags.DontSave;
-            var puppet = new Puppet { Root = root, Animator = root.GetComponentInChildren<Animator>(), Skins = root.GetComponentsInChildren<SkinnedMeshRenderer>() };
+            var puppet = new Puppet { Root = root, Guise = index, Animator = root.GetComponentInChildren<Animator>(), Skins = root.GetComponentsInChildren<SkinnedMeshRenderer>() };
             if (Application.isPlaying) puppet.Body = root.GetComponent<EnemyBody>();
             // Живых мало и все рядом. С отсечением враг, вышедший из пачки, на кадр оказался бы в чужой позе.
             puppet.Animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
-            for (int i = 0; i < puppet.Skins.Length && i < bake.puppetMeshes.Length; i++)
-                if (bake.puppetMeshes[i] != null) puppet.Skins[i].sharedMesh = bake.puppetMeshes[i];
+            for (int i = 0; i < puppet.Skins.Length && i < guise.puppetMeshes.Length; i++)
+                if (guise.puppetMeshes[i] != null) puppet.Skins[i].sharedMesh = guise.puppetMeshes[i];
+            puppet.Own = Undress(puppet.Skins);
             puppet.Variety = root.GetComponent<EnemyVariety>();
             puppet.Whole = puppet.Skins[0].sharedMesh;
-            if (bake.puppetWhole != null)
+            if (guise.puppetWhole != null)
             {
-                puppet.Single = Merged(puppet, "Тело", bake.puppetWhole);
-                puppet.Single.sharedMaterials = Array.ConvertAll(bake.wholeMaterials, m => puppet.Skins[m.x].sharedMaterials[m.y]);
+                puppet.Single = Merged(puppet, "Тело", guise.puppetWhole);
+                puppet.Single.sharedMaterials = Array.ConvertAll(guise.wholeMaterials, m => puppet.Skins[m.x].sharedMaterials[m.y]);
                 puppet.Single.shadowCastingMode = ShadowCastingMode.Off;
-                puppet.Shade = Merged(puppet, "Тень", bake.puppetShade);
-                puppet.Shade.sharedMaterial = bake.materials[bake.details[bake.details.Length - 1].materials[0]];
+                puppet.Shade = Merged(puppet, "Тень", guise.puppetShade);
+                puppet.Shade.sharedMaterial = guise.materials[guise.details[guise.details.Length - 1].materials[0]];
                 puppet.Shade.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
                 puppet.Shade.skinnedMotionVectors = false;
                 puppet.Shade.motionVectorGenerationMode = MotionVectorGenerationMode.Camera;
@@ -263,6 +284,26 @@ namespace Musou
             Show(puppet, Face.None);
             puppets.Add(puppet);
             return puppet;
+        }
+
+        /// <summary>Переодевает скины в свои копии материалов с личным числом. Одинаковые материалы остаются одной копией.</summary>
+        private static Material[] Undress(SkinnedMeshRenderer[] skins)
+        {
+            var own = new Dictionary<Material, Material>();
+            foreach (SkinnedMeshRenderer skin in skins)
+            {
+                Material[] worn = skin.sharedMaterials;
+                for (int i = 0; i < worn.Length; i++)
+                {
+                    if (worn[i] == null || !worn[i].HasProperty(EnemyFlesh.SeedId)) continue;
+                    if (!own.TryGetValue(worn[i], out Material copy)) own[worn[i]] = copy = new Material(worn[i]) { hideFlags = HideFlags.DontSave };
+                    worn[i] = copy;
+                }
+                skin.sharedMaterials = worn;
+            }
+            var all = new Material[own.Count];
+            own.Values.CopyTo(all, 0);
+            return all;
         }
 
         /// <summary>Лежит рядом с моделью, а не внутри: разрезы и половины перебирают скины модели и лишнего не ждут.</summary>
@@ -277,7 +318,7 @@ namespace Musou
             holder.transform.SetParent(puppet.Root.transform, false);
             var merged = holder.AddComponent<SkinnedMeshRenderer>();
             merged.sharedMesh = mesh;
-            merged.bones = Array.ConvertAll(bake.mergedBones, b => bones[b.x][b.y]);
+            merged.bones = Array.ConvertAll(bake.guises[puppet.Guise].mergedBones, b => bones[b.x][b.y]);
             merged.rootBone = like.rootBone;
             merged.localBounds = bounds;
             merged.renderingLayerMask = like.renderingLayerMask;
@@ -305,6 +346,7 @@ namespace Musou
         {
             CrowdAgent a = agents[index];
             puppet.Agent = index;
+            foreach (Material material in puppet.Own) material.SetFloat(EnemyFlesh.SeedId, a.Seed);
             puppet.Height = a.ShownPos.y;
             puppet.Shown = float.NaN;
             puppet.Slip = Vector3.zero;
@@ -573,7 +615,7 @@ namespace Musou
                 {
                     if (PuppetOf[i] >= 0) continue;
                     CrowdAgent a = Agents[i];
-                    Instances[next++] = new CrowdInstance { Pos = a.ShownPos, Yaw = a.ShownYaw, Scale = a.Scale, Frame = Frame(a), Far = 0.9f + a.Seed * 0.2f };
+                    Instances[next++] = new CrowdInstance { Pos = a.ShownPos, Yaw = a.ShownYaw, Scale = a.Scale, Frame = Frame(a), Seed = a.Seed };
                 }
                 Drawn[0] = next;
             }

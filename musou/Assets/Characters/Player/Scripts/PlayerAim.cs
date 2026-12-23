@@ -31,6 +31,9 @@ namespace Musou
 
         /// <summary>Куда попадёт пуля, если выстрелить сейчас.</summary>
         public Vector3 Point { get; private set; }
+        /// <summary>Откуда начинается взгляд (сразу за героиней) и докуда видно, пока не упрётся в стену. Врагов не считает.</summary>
+        public Vector3 From { get; private set; }
+        public float Far { get; private set; }
         /// <summary>Куда смотрит камера.</summary>
         public Vector3 Way { get; private set; } = Vector3.forward;
         /// <summary>В прицеле враг.</summary>
@@ -62,6 +65,8 @@ namespace Musou
             from += Way * (Mathf.Max(Vector3.Dot(chest - from, Way), 0f) + 0.35f);
             float far = reach;
             if (Physics.Raycast(from, Way, out RaycastHit wall, reach, 1, QueryTriggerInteraction.Ignore) && !wall.collider.CompareTag("Player")) far = wall.distance;
+            From = from;
+            Far = far;
             OnEnemy = false;
             foreach (EnemyBody enemy in EnemyBody.All)
             {
@@ -113,8 +118,10 @@ namespace Musou
         private void LateUpdate()
         {
             float dt = Time.deltaTime;
+            if (dt <= 0f) return; // пауза: аниматор героини выключен (UpgradeMenu), и наклон накапливался бы с каждым кадром
             bool aims = combat.IsAiming;
-            if (dt > 0f) Raised = Mathf.MoveTowards(Raised, aims ? 1f : 0f, dt / Mathf.Max(aims ? raise : lower, 0.01f));
+            Raised = Mathf.MoveTowards(Raised, aims ? 1f : 0f, dt / Mathf.Max(aims ? raise : lower, 0.01f));
+            EnemyFlesh.Aimed = Raised; // в прицеле нарывы разгораются
             if (Raised <= 0f || bones.Count == 0)
             {
                 sight = Vector3.zero;

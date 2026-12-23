@@ -16,6 +16,7 @@ namespace Musou
         [SerializeField, Range(0f, 1f), Tooltip("Какую часть клинка закрывает: 1 — до самой гарды")] private float width = 0.72f;
         [SerializeField, Tooltip("Скорость кончика, м/с: с какой след появляется и на какой он во всю ширину")] private Vector2 speeds = new Vector2(9f, 22f);
         [SerializeField, Tooltip("Где на катане гарда и кончик, м от середины рукояти")] private Vector2 blade = new Vector2(0.16f, 0.98f);
+        [SerializeField, Tooltip("«Размах»: след длиннее катаны и показывает, докуда она теперь достаёт. На столько метров, если размах вырос вдвое")] private float grow = 2.6f;
 
         private const float DegreesPerStep = 5f;
 
@@ -32,6 +33,7 @@ namespace Musou
         private readonly List<int> triangles = new List<int>();
         private Transform sword;
         private PlayerCombat combat;
+        private PlayerUpgrades upgrades;
         private Animator animator;
         private Mesh mesh;
         private MeshRenderer view;
@@ -42,6 +44,7 @@ namespace Musou
         private void Awake()
         {
             combat = GetComponent<PlayerCombat>();
+            upgrades = GetComponent<PlayerUpgrades>();
             animator = GetComponentInChildren<Animator>();
             mesh = new Mesh { name = "SwordTrail" };
             mesh.MarkDynamic();
@@ -100,6 +103,8 @@ namespace Musou
         {
             vertices.Clear();
             triangles.Clear();
+            // Длиннее становится взмах, а не сама лента: во всю новую длину она закрывала бы толпу сплошной плитой.
+            float extra = upgrades != null ? upgrades.Reach - 1f : 0f, end = blade.y + grow * extra, full = (blade.y - blade.x) * (1f + 0.5f * extra);
             for (int i = samples.Count - 1; i > 0; i--)
             {
                 Sample near = samples[i], far = samples[i - 1];
@@ -112,8 +117,8 @@ namespace Musou
                     Quaternion rotation = Quaternion.Slerp(near.rotation, far.rotation, t);
                     float age = Mathf.Clamp01((clock - Mathf.Lerp(near.time, far.time, t)) / life);
                     float share = Mathf.Lerp(near.strength, far.strength, t) * width * Mathf.Pow(1f - age, 0.8f);
-                    vertices.Add(Point(position, rotation, blade.y));
-                    vertices.Add(Point(position, rotation, Mathf.Lerp(blade.y, blade.x, share)));
+                    vertices.Add(Point(position, rotation, end));
+                    vertices.Add(Point(position, rotation, end - full * share));
                     if (k == 0) continue;
                     int a = vertices.Count - 4;
                     Face(a, a + 1, a + 2);

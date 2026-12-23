@@ -60,7 +60,7 @@ namespace Musou
 
         [Header("Картинка")]
         [SerializeField] private CrowdLook look = CrowdLook.Default;
-        [SerializeField] private GameObject enemyPrefab;
+        [SerializeField, Tooltip("Общий префаб: от него берутся здоровье и аниматор. Облики перечислены в EnemyGuises")] private GameObject enemyPrefab;
         [SerializeField] private EnemyCrowdBake bake;
         [SerializeField, Tooltip("Под какую скорость сделан клип Run, м/с")] private float runClipSpeed = 2.05f;
 
@@ -92,6 +92,7 @@ namespace Musou
         private int2 sortSize;
         private bool stepping;
         private int frame, nextId;
+        private int crest; // до скольких толпа доросла под напором
         private float time, sincePath, birthDue;
         private byte health = 1;
 
@@ -126,12 +127,25 @@ namespace Musou
         public int Target
         {
             get => count;
-            set => count = math.clamp(value, 0, 8000);
+            set
+            {
+                count = math.clamp(value, 0, 8000);
+                crest = 0;
+            }
         }
+
+        /// <summary>Напор: во сколько раз толпа гуще обычного и быстрее лезет. Спал — лишние не исчезают, просто новые не вылезут, пока не убавится. Ставит уровень.</summary>
+        public float Press { get; set; } = 1f;
+        /// <summary>Во сколько раз чаще вылезают новые. 0 — передышка, никто не лезет.</summary>
+        public float Flow { get; set; } = 1f;
 
         /// <summary>То же, но с поправкой на тесноту: на маленьком куске всем не поместиться.</summary>
         public int Room => RoomOn(here);
-        public int RoomOn(Ground place) => place != null && place.Most > 0 ? math.min(count, place.Most) : count;
+        public int RoomOn(Ground place)
+        {
+            int all = (int)(count * Press);
+            return place != null && place.Most > 0 ? math.min(all, place.Most) : all;
+        }
 
         /// <summary>Враг по номеру. Номера держатся до ближайшего RemoveAt.</summary>
         public CrowdAgent this[int index]
@@ -153,7 +167,8 @@ namespace Musou
                 return;
             }
             EnemyFrames.Rate = look.poseRate;
-            while (Count > Room) Drop(Count - 1);
+            crest = math.max(Room, math.min(crest, Count));
+            while (Count > crest) Drop(Count - 1);
             BeginStep(math.min(Time.deltaTime, 0.05f) * WorldTime.Pace);
         }
 
@@ -176,7 +191,7 @@ namespace Musou
         {
             if (view != null) return;
             player = FindFirstObjectByType<PlayerController>();
-            if (player == null || bake == null || bake.births == null || bake.births.Length == 0 || enemyPrefab == null)
+            if (player == null || bake == null || !bake.IsReady || enemyPrefab == null)
             {
                 Debug.LogWarning(player == null ? "[Crowd] В сцене нет игрока, толпе некого преследовать"
                     : "[Crowd] Толпа не запечена: меню Musou → Enemy → Запечь толпу", this);
@@ -203,7 +218,7 @@ namespace Musou
 
             var fighter = enemyPrefab.GetComponent<EnemyBody>();
             if (fighter != null) health = (byte)math.clamp(fighter.MaxHealth, 1, 255);
-            view = new EnemyCrowdView(bake, enemyPrefab, transform, runClipSpeed);
+            view = new EnemyCrowdView(bake, transform, runClipSpeed);
             runToIdle = new NativeArray<float>(bake.runToIdle, Allocator.Persistent);
             idleToRun = new NativeArray<float>(bake.idleToRun, Allocator.Persistent);
             births = new NativeArray<EnemyCrowdBake.Birth>(bake.births, Allocator.Persistent);
@@ -317,6 +332,26 @@ namespace Musou
             if (!view.Dive(agents, Count, speed, down, look)) return false;
             Count++;
             return true;
+        }
+
+        /// <summary>
+        /// Забирает из толпы тех, кто стоит между from и to метрами от этого места и живого тела не имеет: дальше их ведёт уровень.
+        /// Живых не трогает, они есть в EnemyBody.All.
+        /// </summary>
+        public void Lift(Vector3 middle, float from, float to, int most, List<CrowdAgent> into)
+        {
+            into.Clear();
+            if (field == null || Count == 0) return;
+            FinishStep();
+            for (int i = Count - 1; i >= 0 && into.Count < most; i--)
+            {
+                CrowdAgent a = agents[i];
+                if (a.Held != 0 || view.IsLive(i) || (a.Birth != 0 && a.Phase < 0.1f) || math.abs(a.Pos.y - middle.y) > 5f) continue;
+                float far = math.distance(a.Pos.xz, new float2(middle.x, middle.z));
+                if (far < from || far >= to) continue;
+                into.Add(a);
+                Drop(i);
+            }
         }
 
         /// <summary>Любой узел под этим местом: летящему он нужен, только чтобы числиться в какой-то клетке.</summary>
@@ -525,7 +560,7 @@ namespace Musou
                 birthDue = 0f;
                 return;
             }
-            birthDue = math.min(birthDue + birth.perSecond * dt, 40f);
+            birthDue = math.min(birthDue + birth.perSecond * Press * Flow * dt, 40f);
             var random = Random.CreateFromIndex((uint)(frame * 31 + nextId));
             Camera eye = Camera.main;
             Vector3 ahead = eye != null ? eye.transform.forward : player.transform.forward;

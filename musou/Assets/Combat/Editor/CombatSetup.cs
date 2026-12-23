@@ -7,7 +7,7 @@ using UnityEngine;
 namespace Musou.EditorTools
 {
     /// <summary>
-    /// Вешает на готовые префабы то, чего в них ещё нет: PlayerCombat, полёт катаны, след клинка, линии порезов и пуль, наклон в поворотах, перекат, кегли, стопы по земле, взгляд, прицел, материальность со здоровьем, заряды ПКМ, падение со смертью и прозрачность на игрока, EnemyBody на врага. Уже стоящие компоненты и их цифры не трогает.
+    /// Вешает на готовые префабы то, чего в них ещё нет: PlayerCombat, полёт катаны, след клинка, линии порезов и пуль, наклон в поворотах, перекат, кегли, стопы по земле, взгляд, прицел, материальность со здоровьем, заряды ПКМ, уровни с усилениями, роботов, падение со смертью и прозрачность на игрока, EnemyBody на врага. Уже стоящие компоненты и их цифры не трогает.
     /// Один раз запускается сам (пока рядом лежит setup.pending.txt), дальше только из меню Musou/Combat.
     /// </summary>
     public static class CombatSetup
@@ -57,10 +57,13 @@ namespace Musou.EditorTools
                 report.AppendLine("aim: " + Add<PlayerAim>(PlayerPath, null));
                 report.AppendLine("vitals: " + Add<PlayerVitals>(PlayerPath, null));
                 report.AppendLine("charges: " + Add<PlayerCharges>(PlayerPath, null));
+                report.AppendLine("upgrades: " + Add<PlayerUpgrades>(PlayerPath, null));
+                report.AppendLine("robots: " + Add<PlayerRobots>(PlayerPath, null));
                 report.AppendLine("reel: " + Add<PlayerReel>(PlayerPath, null));
                 var fade = AssetDatabase.LoadAssetAtPath<Shader>(FadePath);
                 report.AppendLine("fade: " + Add<PlayerFade>(PlayerPath, view => view.FindProperty("shader").objectReferenceValue = fade) + (fade == null ? ", нет шейдера" : ""));
                 report.AppendLine("enemy: " + Add<EnemyBody>(EnemyPath, null));
+                report.AppendLine("cuts: " + AddStrikes());
                 AssetDatabase.SaveAssets();
                 report.AppendLine("OK");
                 Debug.Log("[Combat] Готово");
@@ -75,6 +78,22 @@ namespace Musou.EditorTools
                 Directory.CreateDirectory("Logs");
                 File.WriteAllText(LogPath, report.ToString());
             }
+        }
+
+        /// <summary>Дописывает в готовый EnemyCuts.asset удары, которые есть в коде, а в нём ещё нет. Остальное не трогает.</summary>
+        private static string AddStrikes()
+        {
+            var cuts = Resources.Load<EnemyCuts>("EnemyCuts");
+            if (cuts == null) return "нет файла";
+            var fresh = ScriptableObject.CreateInstance<EnemyCuts>();
+            EnemyCuts.Strike[] missing = Array.FindAll(fresh.strikes, s => !Array.Exists(cuts.strikes, had => had.name == s.name));
+            UnityEngine.Object.DestroyImmediate(fresh);
+            if (missing.Length == 0) return "всё на месте";
+            int count = cuts.strikes.Length;
+            Array.Resize(ref cuts.strikes, count + missing.Length);
+            missing.CopyTo(cuts.strikes, count);
+            EditorUtility.SetDirty(cuts);
+            return "добавлено " + string.Join(", ", Array.ConvertAll(missing, s => s.name));
         }
 
         private static Material Unlit(string path, Color color)

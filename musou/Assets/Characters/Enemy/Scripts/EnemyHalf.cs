@@ -34,6 +34,7 @@ namespace Musou
         private readonly Vector3 modelRest;
         private readonly Transform[] bones;
         private readonly Quaternion[] pose;
+        private Material[][] own;
         private Vector3 hipsPose;
 
         private Phase phase;
@@ -69,6 +70,32 @@ namespace Musou
         private void Show(bool on)
         {
             foreach (SkinnedMeshRenderer skin in Skins) skin.enabled = on;
+        }
+
+        /// <summary>
+        /// Одежда половин с личным числом разрубленного. Копии свои: его живое тело скоро достанется другому врагу, и материалы вместе с ним.
+        /// </summary>
+        public Material[][] Wear(Material[][] worn)
+        {
+            if (own == null)
+            {
+                own = new Material[worn.Length][];
+                for (int i = 0; i < own.Length; i++) own[i] = System.Array.ConvertAll(worn[i], m => m.HasProperty(EnemyFlesh.SeedId) ? new Material(m) { hideFlags = HideFlags.DontSave } : m);
+            }
+            for (int i = 0; i < own.Length; i++)
+                for (int k = 0; k < own[i].Length; k++)
+                    if (own[i][k] != worn[i][k]) own[i][k].SetFloat(EnemyFlesh.SeedId, worn[i][k].GetFloat(EnemyFlesh.SeedId));
+            return own;
+        }
+
+        /// <summary>Чужих материалов не трогает, убирает только свои копии.</summary>
+        public void Undress()
+        {
+            if (own == null) return;
+            foreach (Material[] skin in own)
+                foreach (Material material in skin)
+                    if ((material.hideFlags & HideFlags.DontSave) != 0) Object.Destroy(material);
+            own = null;
         }
 
         /// <param name="from">Кости живого врага, в том же порядке.</param>

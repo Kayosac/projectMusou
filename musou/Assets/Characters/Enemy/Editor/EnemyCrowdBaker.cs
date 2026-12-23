@@ -13,20 +13,24 @@ namespace Musou.EditorTools
 {
     /// <summary>
     /// Готовит врага для толпы: упрощает модель и запекает кадры Idle, Run и всех клипов появления в готовые меши.
-    /// Берёт всё из Enemy.prefab. Когда меняется модель, клипы или префаб, перепекает сам.
+    /// Облики берёт из EnemyGuises.asset, у каждого свой файл рядом с общим. Когда меняются модели, клипы, префабы или список, перепекает сам.
     /// </summary>
     public static class EnemyCrowdBaker
     {
         public const string PrefabPath = Root + "/Enemy.prefab";
         public const string BakePath = Folder + "/EnemyCrowdBake.asset";
+        public const string ListPath = Root + "/EnemyGuises.asset", GuisesDir = Root + "/Guises";
 
         private const string Root = "Assets/Characters/Enemy";
         private const string Folder = Root + "/Crowd";
         private const string LogPath = "Logs/EnemyCrowdBake.log";
         private const int IdleFrames = 72, RunFrames = 24;
         private const float BirthFramesPerSecond = 12f;
+        private const int Version = 3; // 3: в вершинах лежит место на теле, по нему шейдер наклеивает наросты
         // Треугольники: ближние живые враги, средние и дальние из толпы.
         private const int PuppetTriangles = 10000, NearTriangles = 3500, SimpleTriangles = 900;
+        // С текстурой мелочь видна и без лишних треугольников, а вершин на швах развёртки и так больше.
+        private const int PaintedNearTriangles = 2600, PaintedSimpleTriangles = 1000;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct Plain
@@ -35,7 +39,17 @@ namespace Musou.EditorTools
             public uint Normal;
         }
 
-        /// <summary>То же с развёрткой: нужна, только если на материалах есть текстуры.</summary>
+        /// <summary>То же с развёрткой и с местом на теле в позе покоя: по нему шейдер Musou/Enemy Flesh рисует наросты.</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Marked
+        {
+            public half4 Position;
+            public uint Normal;
+            public Color32 Mark;
+            public half2 Uv;
+        }
+
+        /// <summary>И с касательными: для карт нормалей.</summary>
         [StructLayout(LayoutKind.Sequential)]
         private struct Textured
         {
@@ -48,6 +62,7 @@ namespace Musou.EditorTools
             PositionLayout = new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float16, 4),
             NormalLayout = new VertexAttributeDescriptor(VertexAttribute.Normal, VertexAttributeFormat.SNorm8, 4),
             TangentLayout = new VertexAttributeDescriptor(VertexAttribute.Tangent, VertexAttributeFormat.SNorm8, 4),
+            MarkLayout = new VertexAttributeDescriptor(VertexAttribute.Color, VertexAttributeFormat.UNorm8, 4),
             UvLayout = new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float16, 2);
 
         /// <summary>Все меши врага одной кучей, в пространстве корня префаба.</summary>
@@ -67,19 +82,32 @@ namespace Musou.EditorTools
         {
             Report.Clear();
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            GameObject body = null;
             try
             {
-                EditorUtility.DisplayProgressBar("Толпа", "Запекаю врага", 0.1f);
-                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
-                if (prefab == null) throw new FileNotFoundException("Нет префаба врага", PrefabPath);
-                body = UnityEngine.Object.Instantiate(prefab, Vector3.zero, Quaternion.identity);
-                body.hideFlags = HideFlags.HideAndDontSave;
-                EnemyCrowdBake result = Bake(body);
+                EnemyGuises list = OpenList();
+                EnemyGuises.Guise[] wanted = Wanted(list);
+                if (!wanted.Any(g => g.share > 0f)) throw new InvalidOperationException("В " + ListPath + " нет ни одного облика с долей больше нуля");
+                EnemyCrowdBake bake = Open<EnemyCrowdBake>(BakePath);
+                bool shared = false;
+                var guises = new List<EnemyGuiseBake>();
+                foreach (EnemyGuises.Guise guise in wanted)
+                {
+                    progress = (float)guises.Count / wanted.Length;
+                    step = 1f / wanted.Length;
+                    Show(guise.prefab.name, 0f);
+                    Log("== " + guise.prefab.name + ", share " + guise.share);
+                    guises.Add(Bake(guise.prefab, guise.share > 0f, bake, ref shared));
+                }
+                bake.list = list;
+                bake.guises = guises.ToArray();
+                bake.version = Version;
+                EditorUtility.SetDirty(bake);
+                AssetDatabase.SaveAssetIfDirty(bake);
+                Tidy(Folder, "Crowd_", guises.Select(AssetDatabase.GetAssetPath));
                 Log("OK, " + watch.ElapsedMilliseconds + " ms");
                 Debug.Log("[Crowd] Толпа запечена: " + BakePath);
                 EnemyCutsBaker.Bake(); // куски режутся из той же облегчённой модели
-                return result;
+                return bake;
             }
             catch (Exception e)
             {
@@ -89,7 +117,6 @@ namespace Musou.EditorTools
             }
             finally
             {
-                if (body != null) UnityEngine.Object.DestroyImmediate(body);
                 EditorUtility.ClearProgressBar();
                 Directory.CreateDirectory("Logs");
                 File.WriteAllText(LogPath, Report.ToString());
@@ -98,7 +125,57 @@ namespace Musou.EditorTools
 
         private static void Log(string line) => Report.AppendLine(line);
 
-        private static EnemyCrowdBake Bake(GameObject body)
+        /// <summary>Запечено этой версией. Старое перепечётся само, и разрезы следом.</summary>
+        internal static bool IsFresh(EnemyCrowdBake bake) => bake.version == Version;
+
+        private static float progress, step;
+
+        private static void Show(string what, float part) => EditorUtility.DisplayProgressBar("Толпа", what, progress + step * part);
+
+        /// <summary>Облики из списка, каждый по разу.</summary>
+        internal static EnemyGuises.Guise[] Wanted(EnemyGuises list) => list.guises.Where(g => g.prefab != null).GroupBy(g => g.prefab).Select(g => g.First()).ToArray();
+
+        /// <summary>Список обликов. Пока его нет, облик один: Enemy.prefab.</summary>
+        internal static EnemyGuises OpenList()
+        {
+            var list = AssetDatabase.LoadAssetAtPath<EnemyGuises>(ListPath);
+            if (list != null) return list;
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
+            if (prefab == null) throw new FileNotFoundException("Нет префаба врага", PrefabPath);
+            list = ScriptableObject.CreateInstance<EnemyGuises>();
+            list.guises = new[] { new EnemyGuises.Guise { prefab = prefab, share = 1f } };
+            AssetDatabase.CreateAsset(list, ListPath);
+            return list;
+        }
+
+        /// <summary>Убирает запечённое для обликов, которых в списке больше нет.</summary>
+        internal static void Tidy(string folder, string start, IEnumerable<string> keep)
+        {
+            var alive = new HashSet<string>(keep);
+            foreach (string file in Directory.GetFiles(folder, start + "*.asset"))
+            {
+                string path = file.Replace('\\', '/');
+                if (!alive.Contains(path)) AssetDatabase.DeleteAsset(path);
+            }
+        }
+
+        private static EnemyGuiseBake Bake(GameObject prefab, bool crowd, EnemyCrowdBake shared, ref bool ready)
+        {
+            GameObject body = UnityEngine.Object.Instantiate(prefab, Vector3.zero, Quaternion.identity);
+            body.hideFlags = HideFlags.HideAndDontSave;
+            try
+            {
+                return Bake(body, prefab, crowd, shared, ref ready);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(body);
+            }
+        }
+
+        /// <param name="crowd">Бывает ли этот облик в толпе. Если нет, кадры ему не нужны, только облегчённая модель для разрезов.</param>
+        /// <param name="shared">Общее для всех обликов: заполняет первый, у кого есть кадры.</param>
+        private static EnemyGuiseBake Bake(GameObject body, GameObject prefab, bool crowd, EnemyCrowdBake shared, ref bool ready)
         {
             var animator = body.GetComponentInChildren<Animator>();
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
@@ -114,6 +191,7 @@ namespace Musou.EditorTools
             var skinOfGroup = new List<(int skin, int part)>();
             var starts = new int[skins.Length + 1];
             var scratch = new Mesh { hideFlags = HideFlags.HideAndDontSave };
+            List<Color> marks = Marks(Capture(skins, scratch).Positions); // аниматор ещё ни разу не работал, это поза покоя
             for (int s = 0; s < skins.Length; s++)
             {
                 skins[s].BakeMesh(scratch, true);
@@ -152,20 +230,39 @@ namespace Musou.EditorTools
             Log("run pose moves up to " + moved.ToString("F2") + " m");
             if (moved < 0.05f) throw new InvalidOperationException("Клип Run не двигает модель: позы одинаковые");
 
-            EditorUtility.DisplayProgressBar("Толпа", "Упрощаю модель", 0.3f);
+            Show(prefab.name + ": упрощаю модель", 0.1f);
+            Material[] unique = materials.Distinct().ToArray();
+            bool textured = unique.Any(m => m.GetTexturePropertyNames().Any(t => m.GetTexture(t) != null));
+            bool bumped = unique.Any(m => m.HasProperty("_NormalMap") && m.GetTexture("_NormalMap") != null);
             EnemyCrowdReducer.Result[] reduced = EnemyCrowdReducer.Reduce(
-                samples.Select(p => p.Positions.ToArray()).ToArray(), samples[0].Normals.ToArray(),
-                corners.ToArray(), groups.ToArray(), new[] { PuppetTriangles, NearTriangles, SimpleTriangles });
+                samples.Select(p => p.Positions.ToArray()).ToArray(), samples[0].Normals.ToArray(), textured ? uvs.ToArray() : null,
+                corners.ToArray(), groups.ToArray(),
+                new[] { PuppetTriangles, textured ? PaintedNearTriangles : NearTriangles, textured ? PaintedSimpleTriangles : SimpleTriangles });
             Log("reduced " + string.Join(" / ", reduced.Select(r => r.Groups.Length)));
 
-            EditorUtility.DisplayProgressBar("Толпа", "Запекаю кадры", 0.6f);
-            Material[] unique = materials.Distinct().ToArray();
             int[] slot = materials.Select(m => Array.IndexOf(unique, m)).ToArray();
             // Дальним хватит одного материала, того, которым покрыто больше всего.
             int main = groups.GroupBy(g => slot[g]).OrderByDescending(g => g.Count()).First().Key;
             var near = new Cut(reduced[1], g => slot[g]);
             var simple = new Cut(reduced[2], g => main);
 
+            EnemyGuiseBake bake = Open<EnemyGuiseBake>(Folder + "/Crowd_" + prefab.name + ".asset");
+            bake.prefab = prefab;
+            bake.materials = unique.Select(m => Instanced(bake, m, "_Crowd")).ToArray();
+            bake.details = Array.Empty<EnemyGuiseBake.Detail>();
+            if (!textured) marks = null; // серой заготовке наросты не нужны
+            bake.puppetMeshes = Puppets(bake, skins, starts, skinOfGroup, reduced[0], marks);
+            var whole = new Cut(reduced[0], g => slot[g]);
+            bake.puppetWhole = Merge(bake, "Whole", skins, starts, whole, textured, bumped, marks);
+            bake.wholeMaterials = whole.Materials.Select(m => skinOfGroup[Array.IndexOf(slot, m)]).Select(p => new Vector2Int(p.skin, p.part)).ToArray();
+            bake.puppetShade = Merge(bake, "Shade", skins, starts, new Cut(reduced[1], g => 0), false, false, null);
+            if (!crowd)
+            {
+                UnityEngine.Object.DestroyImmediate(scratch);
+                return Save(bake);
+            }
+
+            Show(prefab.name + ": запекаю кадры", 0.4f);
             var frames = new List<Shape>();
             for (int i = 0; i < IdleFrames; i++) frames.Add(Pose("Idle", (float)i / IdleFrames));
             for (int i = 0; i < RunFrames; i++) frames.Add(Pose("Run", (float)i / RunFrames));
@@ -190,28 +287,30 @@ namespace Musou.EditorTools
             }
             if (fromGround == 0 || births.Count == fromGround) throw new InvalidOperationException("В Enemy.controller нет клипов появления Spawn_Ground и Spawn_Wall");
 
-            EnemyCrowdBake bake = OpenAsset();
-            bake.idleFrames = IdleFrames;
-            bake.runFrames = RunFrames;
-            bake.births = births.ToArray();
-            bake.groundBirths = fromGround;
-            bake.idleLength = idle.length;
-            bake.runLength = run.length;
-            bake.materials = unique.Select(m => Keep(bake, new Material(m) { name = m.name + "_Crowd", enableInstancing = true })).ToArray();
-            bool textured = unique.Any(m => m.GetTexturePropertyNames().Any(t => m.GetTexture(t) != null));
-            bake.details = new[] { Detail(bake, "Near", near, frames, uvs, textured), Detail(bake, "Simple", simple, frames, uvs, textured) };
-            bake.puppetMeshes = Puppets(bake, skins, starts, skinOfGroup, reduced[0]);
-            var whole = new Cut(reduced[0], g => slot[g]);
-            bake.puppetWhole = Merge(bake, "Whole", skins, starts, whole, textured);
-            bake.wholeMaterials = whole.Materials.Select(m => skinOfGroup[Array.IndexOf(slot, m)]).Select(p => new Vector2Int(p.skin, p.part)).ToArray();
-            bake.puppetShade = Merge(bake, "Shade", skins, starts, new Cut(reduced[1], g => 0), false);
-            Match(bake, simple, frames);
+            if (!ready)
+            {
+                shared.idleFrames = IdleFrames;
+                shared.runFrames = RunFrames;
+                shared.births = births.ToArray();
+                shared.groundBirths = fromGround;
+                shared.idleLength = idle.length;
+                shared.runLength = run.length;
+                Match(shared, simple, frames);
+                ready = true;
+            }
+            else if (shared.Frames != frames.Count) throw new InvalidOperationException(prefab.name + ": клипы не те, что у первого облика. Animator Controller у всех должен быть один");
+            Show(prefab.name + ": складываю меши", 0.8f);
+            bake.details = new[] { Detail(bake, "Near", near, frames, uvs, marks, bumped), Detail(bake, "Simple", simple, frames, uvs, marks, bumped) };
             UnityEngine.Object.DestroyImmediate(scratch);
-
-            EditorUtility.SetDirty(bake);
-            AssetDatabase.SaveAssetIfDirty(bake);
             Log("materials " + string.Join(", ", unique.Select(m => m.name)) + "; near " + near.Vertices.Length + " vertices, simple " + simple.Vertices.Length
                 + ", frames " + frames.Count + ", textured " + textured);
+            return Save(bake);
+        }
+
+        private static EnemyGuiseBake Save(EnemyGuiseBake bake)
+        {
+            EditorUtility.SetDirty(bake);
+            AssetDatabase.SaveAssetIfDirty(bake);
             return bake;
         }
 
@@ -250,6 +349,17 @@ namespace Musou.EditorTools
             return shape;
         }
 
+        /// <summary>
+        /// Место каждой вершины на теле, упакованное в цвет: рост врага принят за 1, ступни на нуле. Распаковывает FleshPlace в EnemyFlesh.hlsl,
+        /// числа менять только вместе. Альфа — насколько тут могут выпирать наросты, у срезов её обнуляет EnemyCutsBaker.
+        /// </summary>
+        private static List<Color> Marks(List<Vector3> rest)
+        {
+            Bounds size = Fit(rest);
+            float tall = math.max(size.size.y, 0.01f);
+            return rest.ConvertAll(p => new Color(p.x / tall * 0.85f + 0.5f, (p.y - size.min.y) / tall * 0.9f + 0.05f, p.z / tall * 2f + 0.5f, 1f));
+        }
+
         private static Bounds Fit(List<Vector3> points)
         {
             var bounds = new Bounds(points[0], Vector3.zero);
@@ -284,13 +394,15 @@ namespace Musou.EditorTools
             }
         }
 
-        private static EnemyCrowdBake.Detail Detail(EnemyCrowdBake bake, string name, Cut cut, List<Shape> frames, List<Vector2> uvs, bool textured)
+        private static EnemyGuiseBake.Detail Detail(EnemyGuiseBake bake, string name, Cut cut, List<Shape> frames, List<Vector2> uvs, List<Color> marks, bool bumped)
         {
+            bool textured = marks != null;
             int size = cut.Vertices.Length, parts = cut.Triangles.Length;
             var mesh = new Mesh { name = name };
             var bounds = new Bounds[frames.Count];
             var plain = new Plain[textured ? 0 : size * frames.Count];
-            var full = new Textured[textured ? size * frames.Count : 0];
+            var painted = new Marked[textured && !bumped ? size * frames.Count : 0];
+            var full = new Textured[textured && bumped ? size * frames.Count : 0];
             for (int f = 0; f < frames.Count; f++)
             {
                 bounds[f] = new Bounds(frames[f].Positions[cut.Vertices[0]], Vector3.zero);
@@ -301,11 +413,21 @@ namespace Musou.EditorTools
                     bounds[f].Encapsulate(p);
                     var position = new half4(new float4(p.x, p.y, p.z, 1f));
                     uint normal = Pack(new Vector4(n.x, n.y, n.z, 0f));
-                    if (textured) full[f * size + i] = new Textured { Position = position, Normal = normal, Tangent = Pack(frames[f].Tangents[v]), Uv = new half2(new float2(uvs[v].x, uvs[v].y)) };
+                    if (textured)
+                    {
+                        var uv = new half2(new float2(uvs[v].x, uvs[v].y));
+                        if (bumped) full[f * size + i] = new Textured { Position = position, Normal = normal, Tangent = Pack(frames[f].Tangents[v]), Uv = uv };
+                        else painted[f * size + i] = new Marked { Position = position, Normal = normal, Mark = marks[v], Uv = uv };
+                    }
                     else plain[f * size + i] = new Plain { Position = position, Normal = normal };
                 }
             }
-            if (textured)
+            if (textured && !bumped)
+            {
+                mesh.SetVertexBufferParams(painted.Length, PositionLayout, NormalLayout, MarkLayout, UvLayout);
+                mesh.SetVertexBufferData(painted, 0, 0, painted.Length);
+            }
+            else if (textured)
             {
                 mesh.SetVertexBufferParams(full.Length, PositionLayout, NormalLayout, TangentLayout, UvLayout);
                 mesh.SetVertexBufferData(full, 0, 0, full.Length);
@@ -332,7 +454,7 @@ namespace Musou.EditorTools
                     }, MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices);
             }
             mesh.bounds = all;
-            return new EnemyCrowdBake.Detail { triangles = indices.Length / 3, materials = cut.Materials, mesh = Keep(bake, mesh) };
+            return new EnemyGuiseBake.Detail { triangles = indices.Length / 3, materials = cut.Materials, mesh = Keep(bake, mesh) };
         }
 
         private static uint Pack(Vector4 v)
@@ -342,7 +464,7 @@ namespace Musou.EditorTools
         }
 
         /// <summary>Для ближних врагов: те же кости и веса, только треугольников меньше.</summary>
-        private static Mesh[] Puppets(EnemyCrowdBake bake, SkinnedMeshRenderer[] skins, int[] starts, List<(int skin, int part)> skinOfGroup, EnemyCrowdReducer.Result reduced)
+        private static Mesh[] Puppets(EnemyGuiseBake bake, SkinnedMeshRenderer[] skins, int[] starts, List<(int skin, int part)> skinOfGroup, EnemyCrowdReducer.Result reduced, List<Color> marks)
         {
             var result = new Mesh[skins.Length];
             for (int s = 0; s < skins.Length; s++)
@@ -376,6 +498,8 @@ namespace Musou.EditorTools
                 if (normals.Length > 0) mesh.normals = from.Select(v => normals[v]).ToArray();
                 if (tangents.Length > 0) mesh.tangents = from.Select(v => tangents[v]).ToArray();
                 if (uv.Length > 0) mesh.uv = from.Select(v => uv[v]).ToArray();
+                int start = starts[s];
+                if (marks != null) mesh.colors = from.Select(v => marks[v + start]).ToArray();
                 mesh.boneWeights = from.Select(v => weights[v]).ToArray();
                 mesh.bindposes = source.bindposes;
                 mesh.subMeshCount = parts.Length;
@@ -389,7 +513,7 @@ namespace Musou.EditorTools
         }
 
         /// <summary>Все скины врага одним мешем на общих костях.</summary>
-        private static Mesh Merge(EnemyCrowdBake bake, string name, SkinnedMeshRenderer[] skins, int[] starts, Cut cut, bool textured)
+        private static Mesh Merge(EnemyGuiseBake bake, string name, SkinnedMeshRenderer[] skins, int[] starts, Cut cut, bool textured, bool bumped, List<Color> marks)
         {
             var vertices = new List<Vector3>();
             var normals = new List<Vector3>();
@@ -433,17 +557,15 @@ namespace Musou.EditorTools
             }
             var mesh = new Mesh { name = name, vertices = cut.Vertices.Select(v => vertices[v]).ToArray() };
             mesh.normals = cut.Vertices.Select(v => normals[v]).ToArray();
-            if (textured)
-            {
-                mesh.tangents = cut.Vertices.Select(v => tangents[v]).ToArray();
-                mesh.uv = cut.Vertices.Select(v => uvs[v]).ToArray();
-            }
+            if (bumped) mesh.tangents = cut.Vertices.Select(v => tangents[v]).ToArray();
+            if (textured) mesh.uv = cut.Vertices.Select(v => uvs[v]).ToArray();
+            if (marks != null) mesh.colors = cut.Vertices.Select(v => marks[v]).ToArray();
             mesh.boneWeights = cut.Vertices.Select(v => weights[v]).ToArray();
             mesh.bindposes = rests.ToArray();
             mesh.subMeshCount = cut.Triangles.Length;
             for (int part = 0; part < cut.Triangles.Length; part++) mesh.SetTriangles(cut.Triangles[part], part, true);
             bake.mergedBones = bones.ToArray();
-            Log(name + " " + cut.Triangles.Sum(t => t.Length) / 3 + " triangles in " + cut.Triangles.Length + " parts, " + cut.Vertices.Length + " vertices, " + bones.Count + " bones of " + skins.Sum(s => s.bones.Length));
+            Log(name + " " + cut.Triangles.Sum(t => t.Length) / 3 + " triangles in " + cut.Triangles.Length + " parts, " + cut.Vertices.Length + " vertices, " + bones.Count + " bones of " + skins.Sum(s => s.bones.Length) + (marks != null ? ", marks " + mesh.GetVertexAttributeFormat(VertexAttribute.Color) : ""));
             return Keep(bake, mesh);
         }
 
@@ -490,23 +612,28 @@ namespace Musou.EditorTools
             return (float)best / count;
         }
 
-        /// <summary>Файл переиспользуем, а не пересоздаём: ссылки на него в сценах и префабах сохраняются.</summary>
-        private static EnemyCrowdBake OpenAsset()
+        /// <summary>Файл переиспользуем, а не пересоздаём: ссылки на него в сценах и префабах сохраняются. Старое содержимое убираем.</summary>
+        internal static T Open<T>(string path) where T : ScriptableObject
         {
-            var bake = AssetDatabase.LoadAssetAtPath<EnemyCrowdBake>(BakePath);
-            if (bake == null)
+            var asset = AssetDatabase.LoadAssetAtPath<T>(path);
+            if (asset == null)
             {
-                if (!AssetDatabase.IsValidFolder(Folder)) AssetDatabase.CreateFolder(Root, "Crowd");
-                bake = ScriptableObject.CreateInstance<EnemyCrowdBake>();
-                AssetDatabase.CreateAsset(bake, BakePath);
-                return bake;
+                string folder = path.Substring(0, path.LastIndexOf('/'));
+                if (!AssetDatabase.IsValidFolder(folder)) AssetDatabase.CreateFolder(folder.Substring(0, folder.LastIndexOf('/')), folder.Substring(folder.LastIndexOf('/') + 1));
+                asset = ScriptableObject.CreateInstance<T>();
+                AssetDatabase.CreateAsset(asset, path);
+                return asset;
             }
-            foreach (UnityEngine.Object part in AssetDatabase.LoadAllAssetsAtPath(BakePath))
-                if (part != null && part != bake) UnityEngine.Object.DestroyImmediate(part, true);
-            return bake;
+            foreach (UnityEngine.Object part in AssetDatabase.LoadAllAssetsAtPath(path))
+                if (part != null && part != asset) UnityEngine.Object.DestroyImmediate(part, true);
+            return asset;
         }
 
-        private static T Keep<T>(EnemyCrowdBake bake, T part) where T : UnityEngine.Object
+        /// <summary>Материал с Enable GPU Instancing берём как есть, тогда его правки видны сразу. Остальным нужна копия.</summary>
+        internal static Material Instanced(ScriptableObject bake, Material m, string suffix) =>
+            m.enableInstancing ? m : Keep(bake, new Material(m) { name = m.name + suffix, enableInstancing = true });
+
+        internal static T Keep<T>(ScriptableObject bake, T part) where T : UnityEngine.Object
         {
             part.hideFlags = HideFlags.HideInHierarchy; // иначе в папке будет двести мешей россыпью
             AssetDatabase.AddObjectToAsset(part, bake);
@@ -522,7 +649,8 @@ namespace Musou.EditorTools
             private static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved, string[] movedFrom)
             {
                 if (!File.Exists(BakePath)) return;
-                if (!imported.Any(p => p == PrefabPath || p.StartsWith(Root + "/Model/") || p.StartsWith(Root + "/Animations/"))) return;
+                if (!imported.Any(p => p == PrefabPath || p.StartsWith(Root + "/Model/") || p.StartsWith(Root + "/Animations/") || p.StartsWith(GuisesDir + "/") && (p.EndsWith(".fbx") || p.EndsWith(".prefab"))
+                    || p == ListPath && IsStale())) return;
                 SessionState.SetBool(Key, true); // переживёт перекомпиляцию
                 Wait();
             }
@@ -535,8 +663,17 @@ namespace Musou.EditorTools
                 EditorApplication.delayCall += () =>
                 {
                     var bake = AssetDatabase.LoadAssetAtPath<EnemyCrowdBake>(BakePath);
-                    if (bake != null && (bake.births == null || bake.births.Length == 0 || bake.puppetWhole == null)) Wait();
+                    if (bake != null && (!IsFresh(bake) || !bake.IsReady || bake.guises.Any(g => g == null || g.puppetWhole == null) || IsStale())) Wait();
                 };
+            }
+
+            /// <summary>В списке появился облик, которого в запечённой толпе нет. Одни только доли перепекать не нужно.</summary>
+            private static bool IsStale()
+            {
+                var bake = AssetDatabase.LoadAssetAtPath<EnemyCrowdBake>(BakePath);
+                var list = AssetDatabase.LoadAssetAtPath<EnemyGuises>(ListPath);
+                if (bake == null || list == null || bake.guises == null) return bake != null;
+                return Wanted(list).Any(g => !bake.guises.Any(b => b != null && b.prefab == g.prefab && (b.details.Length > 0 || g.share <= 0f)));
             }
 
             private static void Wait()
@@ -549,6 +686,7 @@ namespace Musou.EditorTools
             private static void Rebake()
             {
                 if (EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode) return;
+                if (File.Exists(EnemyGuiseSetup.PendingPath)) return; // сначала соберутся облики, иначе запекать придётся дважды
                 EditorApplication.update -= Rebake;
                 waiting = false;
                 SessionState.EraseBool(Key);

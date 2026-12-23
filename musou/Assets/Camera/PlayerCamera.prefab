@@ -1027,6 +1027,342 @@ MonoBehaviour:
         fov: 9
       shake: 0.8
     rate: 0
+  - name: Boil_Burst
+    windup:
+      distance: 0
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: 0, z: 0}
+      nod: 0
+      roll: 0
+      fov: 0
+    hold:
+      distance: 0
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: 0, z: 0}
+      nod: 0
+      roll: 0
+      fov: 0
+    kicks:
+    - peak:
+        distance: 0.45
+        tilt: 0
+        swing: 0
+        shift: {x: 0, y: 0.1, z: 0}
+        nod: -0.8
+        roll: 1.6
+        fov: 6
+      shake: 1.5
+    rate: 0
+  - name: Air_Launch
+    windup:
+      distance: -0.1
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: -0.16, z: 0}
+      nod: 0
+      roll: 0
+      fov: -1
+    hold:
+      distance: 0.55
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: 0.1, z: 0}
+      nod: 0
+      roll: 0
+      fov: 3
+    kicks:
+    - peak:
+        distance: 0
+        tilt: 0
+        swing: 0
+        shift: {x: 0, y: 0.18, z: 0}
+        nod: 0
+        roll: 0
+        fov: 3.5
+      shake: 0.35
+    rate: 0
+  - name: Air_Launch_Run
+    windup:
+      distance: 0.2
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: 0, z: 0}
+      nod: 0
+      roll: 0
+      fov: 0
+    hold:
+      distance: 0.65
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: 0.1, z: 0}
+      nod: 0
+      roll: 0
+      fov: 3
+    kicks:
+    - peak:
+        distance: 0
+        tilt: 0
+        swing: 0
+        shift: {x: 0, y: 0.15, z: 0.08}
+        nod: 0
+        roll: 0
+        fov: 3.5
+      shake: 0.35
+    rate: 0
+  - name: Gun_1_Jump
+    windup:
+      distance: 0
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: 0, z: 0}
+      nod: 0
+      roll: 0
+      fov: 0
+    hold:
+      distance: 0.45
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: 0.1, z: 0}
+      nod: 0
+      roll: 0
+      fov: 2
+    kicks: []
+    rate: 0
+  - name: Air_1
+    windup:
+      distance: 0.25
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: 0, z: 0}
+      nod: 0
+      roll: 0
+      fov: 0
+    hold:
+      distance: 0.5
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: 0.1, z: 0}
+      nod: 0
+      roll: 0
+      fov: 2
+    kicks:
+    - peak:
+        distance: 0
+        tilt: 0
+        swing: 0
+        shift: {x: 0, y: 0.16, z: 0}
+        nod: 0
+        roll: 0
+        fov: 3
+      shake: 0.3
+    rate: 0
+  - name: Air_2
+    windup:
+      distance: 0.6
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: 0.1, z: 0}
+      nod: 0
+      roll: 0
+      fov: 3
+    hold:
+      distance: 0.5
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: 0.1, z: 0}
+      nod: 0
+      roll: 0
+      fov: 1
+    kicks:
+    - peak:
+        distance: 0
+        tilt: 0
+        swing: 0
+        shift: {x: 0, y: 0, z: 0.03}
+        nod: 0
+        roll: 0
+        fov: 0.5
+      shake: 0.14
+    - peak:
+        distance: 0
+        tilt: 0
+        swing: 0
+        shift: {x: 0, y: 0, z: 0.14}
+        nod: 0
+        roll: 0
+        fov: 3.5
+      shake: 0.35
+    rate: 1.2
+  - name: Air_3
+    windup:
+      distance: 0.6
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: 0.1, z: 0}
+      nod: 0
+      roll: 0
+      fov: 1
+    hold:
+      distance: 0.9
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: 0, z: 0}
+      nod: 0
+      roll: 0
+      fov: 2
+    kicks:
+    - peak:
+        distance: 0
+        tilt: 0
+        swing: 0
+        shift: {x: 0, y: -0.1, z: 0}
+        nod: 0
+        roll: 0
+        fov: -1.5
+      shake: 0.15
+    - peak:
+        distance: 0
+        tilt: 0
+        swing: 0
+        shift: {x: 0, y: -0.24, z: 0}
+        nod: 0
+        roll: 0
+        fov: 6
+      shake: 0.6
+    rate: 0
+  - name: Air_Slam
+    windup:
+      distance: 0
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: 0, z: 0}
+      nod: 0
+      roll: 0
+      fov: 0
+    hold:
+      distance: 0
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: 0, z: 0}
+      nod: 0
+      roll: 0
+      fov: 0
+    kicks:
+    - peak:
+        distance: 0.2
+        tilt: 0
+        swing: 0
+        shift: {x: 0, y: -0.08, z: 0}
+        nod: 0
+        roll: 0
+        fov: 3
+      shake: 0.55
+    rate: 0
+  - name: Air_Rain
+    windup:
+      distance: 1.7
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: -0.75, z: 0}
+      nod: 0
+      roll: 0
+      fov: 4
+    hold:
+      distance: 1.6
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: -0.6, z: 0}
+      nod: 0
+      roll: 0
+      fov: 3
+    kicks:
+    - peak:
+        distance: 0
+        tilt: 0
+        swing: 0
+        shift: {x: 0, y: 0.015, z: 0}
+        nod: 0
+        roll: 0
+        fov: 0.4
+      shake: 0.12
+    - peak:
+        distance: 0
+        tilt: 0
+        swing: 0
+        shift: {x: 0, y: 0.05, z: 0}
+        nod: 0
+        roll: 0
+        fov: 1.5
+      shake: 0.2
+    rate: 1.8
+  - name: Air_Nail
+    windup:
+      distance: -0.1
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: -0.25, z: 0}
+      nod: 0
+      roll: 0
+      fov: -4
+    hold:
+      distance: -0.1
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: -0.25, z: 0}
+      nod: 0
+      roll: 0
+      fov: -4
+    kicks: []
+    rate: 0
+  - name: Air_Nail_Fall
+    windup:
+      distance: 0
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: 0, z: 0}
+      nod: 0
+      roll: 0
+      fov: 0
+    hold:
+      distance: 0.8
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: 0, z: 0}
+      nod: 0
+      roll: 0
+      fov: 6
+    kicks: []
+    rate: 0
+  - name: Air_Nail_Land
+    windup:
+      distance: 0.8
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: 0, z: 0}
+      nod: 0
+      roll: 0
+      fov: 6
+    hold:
+      distance: 1
+      tilt: 0
+      swing: 0
+      shift: {x: 0, y: 0.12, z: 0}
+      nod: 0
+      roll: 0
+      fov: 2
+    kicks:
+    - peak:
+        distance: 0.5
+        tilt: 0
+        swing: 0
+        shift: {x: 0, y: -0.24, z: 0}
+        nod: 0
+        roll: 0
+        fov: 8
+      shake: 1.1
+    rate: 0
   moveRate: 2.2
   returnRate: 0.7
   kickRate: 3.6

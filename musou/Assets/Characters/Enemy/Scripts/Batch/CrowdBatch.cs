@@ -17,9 +17,11 @@ namespace Musou
         public quaternion Tilt;
         public float Yaw, Scale;
         public int Frame;
-        /// <summary>Личный множитель расстояния. Размывает границу подробности, иначе по толпе бежит ровная линия смены мешей.</summary>
-        public float Far;
+        /// <summary>Личное число врага, 0–1. От него зависит облик.</summary>
+        public float Seed;
 
+        /// <summary>Личный множитель расстояния. Размывает границу подробности, иначе по толпе бежит ровная линия смены мешей.</summary>
+        internal float Far => 0.9f + Seed * 0.2f;
         internal bool Upright => math.all(Tilt.value == 0f);
     }
 
@@ -32,7 +34,7 @@ namespace Musou
     public sealed unsafe class CrowdBatch : IDisposable
     {
         private const float BodyMiddle = 0.85f, BodyRadius = 1.5f; // с запасом на вытянутые руки и на клипы появления
-        private const int HeadBytes = 64, MatrixBytes = 48; // первые 64 байта нулевые: оттуда шейдер берёт всё, чего ему не дали
+        private const int HeadBytes = 64, MatrixBytes = 48, SeedBytes = 4; // первые 64 байта нулевые: оттуда шейдер берёт всё, чего ему не дали
         private const uint PerInstance = 0x80000000;
 
         /// <summary>Подмеш это кадр и материал: кадр * число материалов + материал.</summary>
@@ -60,10 +62,13 @@ namespace Musou
         private readonly byte layer;
         private readonly uint renderingLayers;
         private readonly BatchRendererGroup group;
+        private readonly int depth; // сколько подробностей у каждого облика
         private NativeArray<Part> parts;
-        private NativeArray<int2> partsOf; // у подробности: первый материал и сколько их
+        private NativeArray<int2> partsOf; // облик * depth + подробность: первый материал и сколько их
+        private NativeArray<float> edges;
         private NativeArray<CrowdInstance> instances;
         private NativeArray<float4> data;
+        private NativeArray<float> seeds;
         private NativeArray<float3> bounds;
         private GraphicsBuffer buffer;
         private BatchID batch;
@@ -71,24 +76,47 @@ namespace Musou
         private int count;
         private float simpleFrom, shadowRange;
 
-        /// <param name="details">От подробной к простой.</param>
-        public CrowdBatch(Detail[] details, int frames, int layer)
+        /// <summary>Какой облик у врага с таким личным числом. Один и тот же у живого, у дальнего и у летящего.</summary>
+        /// <param name="edges">До какой доли идёт каждый облик, по нарастающей, последняя 1.</param>
+        public static int GuiseOf(NativeArray<float> edges, float seed)
+        {
+            float luck = math.frac(seed * 977.13f); // своя случайность: рост, темп и характер берут то же число
+            int guise = 0;
+            while (guise < edges.Length - 1 && luck >= edges[guise]) guise++;
+            return guise;
+        }
+
+        /// <param name="guises">Облики. У каждого подробности от подробной к простой, у всех поровну. Пустой — этого облика в толпе не бывает.</param>
+        /// <param name="edges">До какой доли идёт каждый облик, смотри GuiseOf.</param>
+        public CrowdBatch(Detail[][] guises, float[] edges, int frames, int layer)
         {
             this.frames = frames;
+            this.edges = new NativeArray<float>(edges, Allocator.Persistent);
             this.layer = (byte)layer;
             group = new BatchRendererGroup(Cull, IntPtr.Zero);
             group.SetEnabledViewTypes(new[] { BatchCullingViewType.Camera, BatchCullingViewType.Light });
             int total = 0;
-            foreach (Detail detail in details) total += detail.Materials.Length;
-            parts = new NativeArray<Part>(total, Allocator.Persistent);
-            partsOf = new NativeArray<int2>(details.Length, Allocator.Persistent);
-            for (int d = 0, next = 0; d < details.Length; d++)
+            Material any = null;
+            foreach (Detail[] details in guises)
             {
-                partsOf[d] = new int2(next, details[d].Materials.Length);
-                BatchMeshID mesh = group.RegisterMesh(details[d].Mesh);
-                foreach (Material material in details[d].Materials) parts[next++] = new Part { Mesh = mesh, Material = group.RegisterMaterial(material) };
+                depth = Mathf.Max(depth, details.Length);
+                foreach (Detail detail in details)
+                {
+                    total += detail.Materials.Length;
+                    any = detail.Materials[0];
+                }
             }
-            renderingLayers = new RenderParams(details[0].Materials[0]).renderingLayerMask;
+            parts = new NativeArray<Part>(total, Allocator.Persistent);
+            partsOf = new NativeArray<int2>(guises.Length * depth, Allocator.Persistent);
+            for (int g = 0, next = 0; g < guises.Length; g++)
+                for (int d = 0; d < guises[g].Length; d++)
+                {
+                    Detail detail = guises[g][d];
+                    partsOf[g * depth + d] = new int2(next, detail.Materials.Length);
+                    BatchMeshID mesh = group.RegisterMesh(detail.Mesh);
+                    foreach (Material material in detail.Materials) parts[next++] = new Part { Mesh = mesh, Material = group.RegisterMaterial(material) };
+                }
+            renderingLayers = new RenderParams(any).renderingLayerMask;
             bounds = new NativeArray<float3>(2, Allocator.Persistent);
         }
 
@@ -99,10 +127,12 @@ namespace Musou
             buffer?.Dispose();
             parts.Dispose();
             partsOf.Dispose();
+            edges.Dispose();
             bounds.Dispose();
             if (!instances.IsCreated) return;
             instances.Dispose();
             data.Dispose();
+            seeds.Dispose();
         }
 
         public void Reserve(int capacity)
@@ -116,16 +146,19 @@ namespace Musou
                 buffer.Dispose();
                 instances.Dispose();
                 data.Dispose();
+                seeds.Dispose();
             }
             instances = new NativeArray<CrowdInstance>(capacity, Allocator.Persistent);
             int bytes = HeadBytes + MatrixBytes * capacity * 2;
             data = new NativeArray<float4>(bytes / 16, Allocator.Persistent);
-            buffer = new GraphicsBuffer(GraphicsBuffer.Target.Raw, bytes / 4, 4);
+            seeds = new NativeArray<float>(capacity, Allocator.Persistent);
+            buffer = new GraphicsBuffer(GraphicsBuffer.Target.Raw, (bytes + SeedBytes * capacity) / 4, 4);
             buffer.SetData(data);
-            using var properties = new NativeArray<MetadataValue>(2, Allocator.Temp)
+            using var properties = new NativeArray<MetadataValue>(3, Allocator.Temp)
             {
                 [0] = new MetadataValue { NameID = Shader.PropertyToID("unity_ObjectToWorld"), Value = PerInstance | HeadBytes },
                 [1] = new MetadataValue { NameID = Shader.PropertyToID("unity_WorldToObject"), Value = PerInstance | (uint)(HeadBytes + MatrixBytes * capacity) },
+                [2] = new MetadataValue { NameID = Shader.PropertyToID("_Seed"), Value = PerInstance | (uint)bytes }, // по нему шейдер делает врагов непохожими
             };
             batch = group.AddBatch(properties, buffer.bufferHandle);
         }
@@ -146,10 +179,11 @@ namespace Musou
             simpleFrom = simple;
             shadowRange = shadows;
             if (amount == 0) return;
-            new PackJob { Count = amount, Capacity = instances.Length, Instances = instances, Data = data, Bounds = bounds }.Run();
+            new PackJob { Count = amount, Capacity = instances.Length, Instances = instances, Data = data, Seeds = seeds, Bounds = bounds }.Run();
             int head = HeadBytes / 16, second = head + instances.Length * 3;
             buffer.SetData(data, head, head, amount * 3);
             buffer.SetData(data, second, second, amount * 3);
+            buffer.SetData(seeds, 0, data.Length * 4, amount);
             var box = new Bounds();
             box.SetMinMax(bounds[0], bounds[1]);
             group.SetGlobalBounds(box);
@@ -177,10 +211,10 @@ namespace Musou
             }
             JobHandle job = new CullJob
             {
-                Count = count, Frames = frames, Details = partsOf.Length, Layer = layer, RenderingLayers = renderingLayers, Batch = batch,
+                Count = count, Frames = frames, Depth = depth, Layer = layer, RenderingLayers = renderingLayers, Batch = batch,
                 Light = light, Cascades = cascades, ToLight = toLight, FirstReceiver = context.receiverPlaneOffset, ReceiverCount = context.receiverPlaneCount,
                 Eye = context.lodParameters.cameraPosition, SimpleFrom = simpleFrom, ShadowRange = shadowRange,
-                Instances = instances, Planes = planes, Splits = splits, Parts = parts, PartsOf = partsOf, Output = output.drawCommands,
+                Instances = instances, Planes = planes, Splits = splits, Parts = parts, PartsOf = partsOf, Edges = edges, Output = output.drawCommands,
             }.Schedule();
             planes.Dispose(job);
             splits.Dispose(job);
@@ -195,6 +229,7 @@ namespace Musou
             public int Count, Capacity;
             [ReadOnly] public NativeArray<CrowdInstance> Instances;
             [WriteOnly] public NativeArray<float4> Data;
+            [WriteOnly] public NativeArray<float> Seeds;
             [WriteOnly] public NativeArray<float3> Bounds;
 
             public void Execute()
@@ -204,6 +239,7 @@ namespace Musou
                 for (int i = 0; i < Count; i++, place += 3, back += 3)
                 {
                     CrowdInstance a = Instances[i];
+                    Seeds[i] = a.Seed;
                     float3x3 turn = float3x3.RotateY(a.Yaw);
                     if (!a.Upright) turn = math.mul(new float3x3(a.Tilt), turn);
                     Write(place, turn.c0 * a.Scale, turn.c1 * a.Scale, turn.c2 * a.Scale, a.Pos);
@@ -224,11 +260,11 @@ namespace Musou
             }
         }
 
-        /// <summary>Отбирает видимых и складывает в пачки: одна пачка это один кадр клипа и один набор каскадов.</summary>
+        /// <summary>Отбирает видимых и складывает в пачки: одна пачка это один облик, один кадр клипа и один набор каскадов.</summary>
         [BurstCompile]
         private struct CullJob : IJob
         {
-            public int Count, Frames, Details, FirstReceiver, ReceiverCount;
+            public int Count, Frames, Depth, FirstReceiver, ReceiverCount;
             public byte Layer;
             public uint RenderingLayers;
             public BatchID Batch;
@@ -241,13 +277,14 @@ namespace Musou
             [ReadOnly] public NativeArray<Split> Splits;
             [ReadOnly] public NativeArray<Part> Parts;
             [ReadOnly] public NativeArray<int2> PartsOf;
+            [ReadOnly] public NativeArray<float> Edges;
             public NativeArray<BatchCullingOutputDrawCommands> Output;
 
             public void Execute()
             {
                 // Каскадов не больше четырёх. Если частей вдруг больше, рисуем во все.
                 int bits = Splits.Length <= 4 ? Splits.Length : 0, masks = 1 << bits, whole = (1 << Splits.Length) - 1;
-                var counts = new NativeArray<int>(Details * Frames * masks, Allocator.Temp);
+                var counts = new NativeArray<int>(PartsOf.Length * Frames * masks, Allocator.Temp);
                 var bucketOf = new NativeArray<int>(Count, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
                 int visible = 0;
                 for (int i = 0; i < Count; i++)
@@ -262,7 +299,7 @@ namespace Musou
                     int mask = Seen(center, radius);
                     if (mask != 0 && Cascades) mask &= Cast(center, radius);
                     if (mask == 0) continue;
-                    int detail = Light || distance * a.Far > SimpleFrom ? Details - 1 : 0;
+                    int detail = GuiseOf(Edges, a.Seed) * Depth + (Light || distance * a.Far > SimpleFrom ? Depth - 1 : 0);
                     int bucket = (detail * Frames + a.Frame) * masks + (bits > 0 ? mask : 0);
                     // Маска никогда не ноль, поэтому последняя сдвигается на его место.
                     if (bits > 0) bucket--;

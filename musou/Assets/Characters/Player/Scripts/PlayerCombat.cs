@@ -12,13 +12,14 @@ namespace Musou
     /// ЛКМ после уклонения «Сквозь» — «Ответ». ПКМ стреляет, а каким из пяти выстрелов, решает число ударов серии до него.
     /// Если ПКМ не отпускать, она прицеливается (PlayerAim), мир вязнет, а отпущенная кнопка стреляет навылет.
     /// Каждое нажатие ПКМ стоит один заряд (PlayerCharges), выстрелы в такт ударам ног бесплатны.
+    /// Воздух лежит отдельно, в PlayerCombat.Air.cs.
     /// Перекат (PlayerDash) прерывает любой удар, кроме «Занавеса» до выстрела.
     /// Когда удар попадает и когда принимает следующее нажатие, берём из Combat.json аниматора,
     /// а силу, размах и урон — из списков ниже. Двигает героиню PlayerController: он спрашивает отсюда Velocity.
     /// </summary>
     [DefaultExecutionOrder(-5)] // после ввода, до PlayerController
     [RequireComponent(typeof(PlayerController), typeof(PlayerInputReader))]
-    public sealed class PlayerCombat : MonoBehaviour
+    public sealed partial class PlayerCombat : MonoBehaviour
     {
         /// <summary>Одно касание. Первое в списке — для первых касаний удара, последнее — всегда для последнего.</summary>
         [Serializable]
@@ -61,6 +62,7 @@ namespace Musou
             public float intoFrom, intoPhase; // с какой секунды и на какую долю цикла перейти в бег
             public float leap;                // когда стопы отрываются
             public Curve[] curves;
+            [NonSerialized] public float[] risen, gone; // на сколько метров клип поднял и продвинул её к этому кадру
             [NonSerialized] public float[] turned; // на сколько градусов клип уже повернул корень, покадрово
         }
         [Serializable] internal sealed class Curve { public string name; public float[] values; }
@@ -140,7 +142,7 @@ namespace Musou
 
         [Header("Прицел: ПКМ зажата, выстрел по отпусканию")]
         [SerializeField, Tooltip("Reach — как далеко летит пуля. Бьёт всех на своём пути")] private Strike aimShot = new Strike { name = AimShot, cutFrom = -1f, stays = true, blows = new[] { new Blow { reach = 70f, damage = 8, push = 17f, lift = 4.5f, freeze = 0.07f } } };
-        [SerializeField, Tooltip("Сколько держать ПКМ, чтобы прицелиться, с")] private float aimHold = 0.25f;
+        [SerializeField, Tooltip("Держит ПКМ дольше этого — прицел, отпустила раньше — обычный выстрел, а в воздухе «Дождь», с")] private float aimHold = 0.2f;
         [SerializeField, Range(0.05f, 1f), Tooltip("Темп мира в прицеле. 1 — не замедлять")] private float aimPace = 0.3f;
         [SerializeField, Tooltip("За сколько секунд мир замедляется")] private float aimSlowIn = 0.2f;
         [SerializeField, Tooltip("Шаг в прицеле, м/с: вбок, вперёд, назад. Подогнано под клипы Aim_L, Aim_F и Aim_B")] private Vector3 aimWalk = new Vector3(1.6f, 2f, 1.7f);
@@ -169,6 +171,10 @@ namespace Musou
         [Header("Ответ: ЛКМ сразу после уклонения «Сквозь»")]
         [SerializeField] private Strike reply = new Strike { name = "Katana_Reply", stays = true, blows = new[] { new Blow { reach = 2.8f, arc = 110f, damage = 3, push = 7f, lift = 3f, freeze = 0.1f, turn = 180f } } };
 
+        [Header("После боя: стряхивает клинок, крутит пистолет, задирает нос")]
+        [SerializeField, Tooltip("Столько секунд стоит спокойно, и рядом никого. 0 — никогда")] private float restAfter = 1.2f;
+        [SerializeField, Tooltip("Рядом это ближе стольких метров")] private float restRange = 8f;
+
         [Header("Отклик, секунды")]
         [SerializeField, Tooltip("Сколько помним нажатие, сделанное раньше времени")] private float buffer = 0.22f;
         [SerializeField, Tooltip("Через сколько после окна следующего удара бег прерывает позу")] private float runAfter = 0.15f;
@@ -188,6 +194,8 @@ namespace Musou
         private const float BleedLead = 0.42f; // кровь порезов сама раскрывается через столько: зовём её заранее
         public static readonly Vector3 Muzzle = new Vector3(0f, 0.08f, 0.36f); // срез ствола от середины рукояти
 
+        private const float LiveTo = 4.5f; // дальше в плотной толпе враги нарисованные: клинок с «Размахом» сначала их оживляет
+
         private const float ReplyRange = 3.2f; // дальше этого «Ответ» уже не достаёт
 
         // Подогнано под клипы пистолета, менять вместе с ними.
@@ -199,6 +207,7 @@ namespace Musou
         /// <summary>Имя выстрела из прицела.</summary>
         public const string AimShot = "Aim_Shot";
         private const string AirAimShot = "Air_Aim_Shot";
+        private const float AimRaised = 0.13f; // за столько в начале прицела рука поднимается из любой позы
         private const float AimPlant = 0.24f; // столько в начале прицела стоит на месте: ноги ещё переставляются
 
         private const float DraftDeaf = 0.12f; // дребезг и двойной щелчок в начале «Сквозняка» за выбор выхода не считаем
@@ -221,6 +230,7 @@ namespace Musou
         private Animator animator;
         private PlayerAim aim;
         private PlayerCharges charges;
+        private PlayerUpgrades upgrades;
         private PlayerCamera view;
 
         // Прицел живёт как удар без касаний: длится, пока держат кнопку, и его можно прервать чем угодно.
@@ -245,11 +255,12 @@ namespace Musou
         private Strike strike; // текущий, а между ударами последний
         private int nextBlow, nextShot, landed;
         private float time, sinceBegan = 99f, sinceEnd = 99f, frozen;
-        private float sincePress = 99f, sinceShot = 99f, held, shotHeld, replyLeft;
+        private float sincePress = 99f, sinceShot = 99f, sinceDown = 99f, held, shotHeld, replyLeft;
+        private bool undecided; // ПКМ нажата, и ещё неясно, выстрел это или прицел: решится, когда её отпустят или передержат
         private bool holdSpent, tossed, bled, catchAsked, rushed;
         private EnemyBody replyTo;
         private EnemyBody hooked; // насажен на клинок в «В упор»
-        private readonly HashSet<EnemyBody> swept = new HashSet<EnemyBody>(); // кого «Карусель» уже задела
+        private readonly HashSet<EnemyBody> swept = new HashSet<EnemyBody>(); // кого уже задел «Дождь»
         private float aimYaw, stepSpeed;
         private Vector3 carry;
         private EnemyBody target;
@@ -268,6 +279,7 @@ namespace Musou
         private string Known(Strike s) => s == airAimShot ? AimShot : s == hanging ? aiming.name : s.name;
         /// <summary>Замах длится до последнего касания: в «Сто порезов» это весь град, а поза идёт после удара сверху.</summary>
         public StrikePhase Phase => !IsAttacking ? StrikePhase.None
+            : strike == nailFall ? StrikePhase.Hold
             : nextBlow < strike.timing.hits.Length ? StrikePhase.Windup
             : time < strike.timing.hold ? StrikePhase.Hold : StrikePhase.Recover;
         /// <summary>
@@ -275,6 +287,11 @@ namespace Musou
         /// Gun_Shot (выстрел в такт), Draft_Hush (тишина перед щелчком «Сквозняка»), Katana_Spin (диск рубит в полёте), Katana_Stuck (застряла) и Katana_Home (вернулась в руку).
         /// </summary>
         public event Action<string, int, int> Contacted;
+        /// <summary>
+        /// Выстрелила по ПКМ: в кого (пусто — ни в кого) и куда пришлась пуля. Один раз на выстрел, сколько бы пуль в нём ни было.
+        /// Выстрелы в такт ударам ног сюда не приходят. По этому событию дают залп роботы.
+        /// </summary>
+        public event Action<EnemyBody, Vector3> Fired;
         /// <summary>
         /// Клинок уже режет, а не замахивается. Замах ведёт клинок в другую сторону, и след от него ломался бы зигзагом,
         /// а возврат из позы в стойку это уже не удар.
@@ -291,22 +308,22 @@ namespace Musou
         public bool CanBreak => !IsAttacking || (strike == draft ? nextBlow > 0 && frozen <= 0f : strike != guns[4] || nextShot > 0);
         /// <summary>
         /// Тяжёлый приём, который удар обычного врага не сбивает: последний удар серии, «Сто порезов», «В упор», «Занавес» и выстрел
-        /// из прицела. Пока он не попал, её только качает. Остальные удары пропущенный кулак обрывает.
+        /// из прицела, а ещё всё, что ведёт её по воздуху. Пока он не попал, её только качает. Остальные удары пропущенный кулак обрывает.
         /// </summary>
         public bool StandsFirm => IsAttacking && !CanLeave && (strike == series[series.Length - 1] || strike == flurry || strike == guns[3] || strike == guns[4]
-            || strike == aimShot || strike == airAimShot);
+            || strike == aimShot || strike == airAimShot || strike == nailLand || Soars);
         /// <summary>«Сквозняк»: клинок неподвижен, режет её собственная скорость.</summary>
         public bool RidesBlade => IsAttacking && strike == draft;
         /// <summary>«Сквозняк» и выходы, после которых она бежит дальше. Для камеры бег не прерывался.</summary>
         public bool IsDrafting => IsAttacking && (strike == draft || strike == draftRun || strike == draftJump);
-        /// <summary>Разгон переживает удар: «Сквозняк» его сохраняет, если кого-то разрезал. Пока рез не раскрылся, ждём.</summary>
-        public bool KeepsGear => IsDrafting && (reaped || (strike == draft && nextBlow == 0));
+        /// <summary>Разгон переживает удар: «Сквозняк» и «Взмыв» его сохраняют, если кого-то задели. Пока рез не раскрылся, ждём.</summary>
+        public bool KeepsGear => (IsDrafting && (reaped || (strike == draft && nextBlow == 0))) || KeepsGearAloft;
         /// <summary>Катаны нет в руке: летит или торчит во враге.</summary>
         public bool IsKatanaAway => flight.IsAway;
         /// <summary>Целится: ПКМ зажата, выстрела ещё не было.</summary>
         public bool IsAiming => IsAttacking && (strike == aiming || strike == hanging);
-        /// <summary>Висит в воздухе: гравитации нет, высоту ведёт клип, скорость вверх лежит в Rise.</summary>
-        public bool Floats => IsAttacking && (strike == hanging || strike == airAimShot);
+        /// <summary>По воздуху её ведёт приём или прицел: гравитации нет, высоту ведёт клип, скорость вверх лежит в Rise.</summary>
+        public bool Floats => IsAttacking && (strike == hanging || strike == airAimShot || Soars);
         public float Rise { get; private set; }
         /// <summary>Наклон висящего тела вслед за взглядом, градусы: плюс — головой вперёд. Без него поясница гнулась бы одна.</summary>
         public float Pitch { get; private set; }
@@ -322,6 +339,7 @@ namespace Musou
             lines = GetComponent<StrikeLines>();
             aim = GetComponent<PlayerAim>();
             charges = GetComponent<PlayerCharges>();
+            upgrades = GetComponent<PlayerUpgrades>();
             animator = GetComponentInChildren<Animator>();
 
             Timing[] all = JsonUtility.FromJson<Timings>(timings.text).clips;
@@ -341,6 +359,7 @@ namespace Musou
             Bind(draftKatana, all);
             Bind(draftShot, all);
             Bind(draftJump, all);
+            BindAir(all);
 
             flight.Struck += victims => Touch("Katana_Spin", 0, victims);
             flight.Stuck += () => Touch("Katana_Stuck", 0, 1);
@@ -366,6 +385,8 @@ namespace Musou
                 timing.turned = new float[turn.values.Length + 1];
                 for (int i = 0; i < turn.values.Length; i++) timing.turned[i + 1] = timing.turned[i] + turn.values[i] / 60f;
             }
+            timing.risen = Path(timing.curves, "AttackRise");
+            timing.gone = Path(timing.curves, "AttackSpeed");
             timing.curves = null;
         }
 
@@ -379,7 +400,9 @@ namespace Musou
         private void Update()
         {
             float dt = Time.deltaTime;
+            Linger(dt);
             Listen(dt);
+            ListenAloft(dt);
             // Пока она дерётся ногами, катана ждёт в дальней точке. Третий удар зовёт её сам, см. Begin.
             flight.Waits = IsAttacking && (strike == kicks[0] || strike == kicks[1]) && time < strike.timing.next + buffer;
             flight.Step(dt);
@@ -393,11 +416,18 @@ namespace Musou
                 animator.speed = 1f;
             }
 
+            if (Launches() || Chases() || Soars)
+            {
+                Soar(dt);
+                return;
+            }
             if (player.IsAirborne)
             {
                 Hang(dt);
                 return;
             }
+            airStep = 0;
+            Flaunt(dt);
             if (!player.CanStrike || Floats) // Floats на земле: опустилась на неё, пока висела
             {
                 Leave();
@@ -419,7 +449,8 @@ namespace Musou
 
             if (IsAiming)
             {
-                if (input.ShotHeld) Steady(dt);
+                // Отпустила сразу, как только начала целиться: стреляет, когда рука дошла, а не от бедра.
+                if (input.ShotHeld || time < AimRaised) Steady(dt);
                 else Loose();
             }
             else if (IsAttacking && frozen <= 0f) Drive(dt);
@@ -428,6 +459,7 @@ namespace Musou
         /// <summary>Насаженного на клинок ведём после аниматора: иначе он отстаёт от клинка на кадр.</summary>
         private void LateUpdate()
         {
+            Ferry(Time.deltaTime);
             if (hooked == null) return;
             if (!IsAttacking || strike != guns[3] || !hooked.IsAlive)
             {
@@ -464,6 +496,7 @@ namespace Musou
         public void Break()
         {
             sincePress = sinceShot = 99f;
+            undecided = false;
             sinceBegan = 99f; // перекат это не пауза: после него серия идёт дальше, а не в «Сто порезов»
             catchAsked = false;
             Leave();
@@ -487,6 +520,7 @@ namespace Musou
             {
                 sincePress += dt;
                 sinceShot += dt;
+                sinceDown += dt;
             }
             sinceBegan += dt;
             sinceDraft += dt;
@@ -494,12 +528,20 @@ namespace Musou
             // Ушла от него или он уже упал: колоть назад некого.
             if (replyLeft > 0f && (replyTo == null || !replyTo.IsAlive || (player.CanStrike && (replyTo.transform.position - transform.position).sqrMagnitude > ReplyRange * ReplyRange))) replyLeft = 0f;
             // Зарядов нет: щёлкнула вхолостую, и для серии этого нажатия не было.
-            bool shoots = input.ShotPressed && !player.IsDead && (charges == null || charges.Press());
+            if (input.ShotPressed && !player.IsDead)
+            {
+                undecided = charges == null || charges.Press();
+                if (undecided) sinceDown = shotHeld = 0f;
+            }
+            // Стреляет, когда кнопку отпустили: пока держит, это может оказаться прицел, и лишнего выстрела перед ним быть не должно.
+            bool shoots = undecided && !input.ShotHeld;
+            if (shoots) undecided = false;
             if (IsAttacking && strike == draft && time > DraftDeaf)
             {
-                if (input.AttackPressed) exit = Exit.Katana;
                 if (shoots) exit = Exit.Shot;
+                if (input.AttackPressed) exit = Exit.Katana;
                 if (input.JumpPressed) exit = Exit.Jump;
+                if (input.AttackPressed || input.JumpPressed) undecided = false; // решает последнее нажатие
             }
             if (shoots) sinceShot = 0f;
             held = input.AttackHeld ? held + dt : 0f;
@@ -518,8 +560,10 @@ namespace Musou
 
         private bool IsHeld => held >= holdTime && !holdSpent;
 
-        /// <summary>Списывает заряд за нынешнее нажатие ПКМ, второй раз за него же не берёт.</summary>
+        /// <summary>Списывает заряд за зажатую ПКМ, второй раз за то же нажатие не берёт: прицел после удара возвращается даром.</summary>
         private bool Pay() => charges == null || charges.Pay();
+        /// <summary>Списывает заряд за короткое нажатие.</summary>
+        private bool Spend() => charges == null || charges.Spend();
 
         /// <summary>Отвечает на нажатия: начинает следующий удар, если он уже можно. true — ответила или ждёт такта.</summary>
         private bool Answer()
@@ -547,7 +591,7 @@ namespace Musou
                 flight.Recall();
             }
             if (!CanLeave) return false;
-            // Держит ПКМ: первый выстрел уже был, рука осталась поднятой. Новое нажатие ЛКМ важнее.
+            // Держит ПКМ: прицел. Новое нажатие ЛКМ важнее.
             if (aim != null && !IsAiming && !Shoots && !pressed && shotHeld >= aimHold && Pay())
             {
                 Raise();
@@ -556,15 +600,16 @@ namespace Musou
 
             if (flight.IsAway)
             {
-                if (flight.IsStuck && sinceShot <= buffer && Pay()) Begin(nail);
-                else if (Shoots && Pay()) BeginShot(0);
+                if (flight.IsStuck && sinceShot <= buffer && Spend()) Begin(nail);
+                else if (Shoots && Spend()) BeginShot(0);
                 // Катана вот-вот вернётся: ногой уже не бьём, нажатие подождёт и начнёт серию.
                 else if (pressed && flight.ArrivesIn > catchWindow.x) Begin(kicks[Follows(kicks, out int kick) ? (kick + 1) % kicks.Length : 0]);
                 else return false;
                 return true;
             }
 
-            if (Shoots && Pay()) BeginShot(Follows(series, out int struck) ? struck + 1 : 0);
+            // Какой выстрел, решает миг нажатия, а не отпускания: серия не должна остыть, пока палец на кнопке.
+            if (Shoots && Spend()) BeginShot(Follows(series, out int struck, sinceDown) ? struck + 1 : 0);
             else if (pressed && replyLeft > 0f) Begin(reply);
             else if (IsAttacking && IsHeld) Begin(toss);
             else if (pressed)
@@ -582,7 +627,7 @@ namespace Musou
         }
 
         /// <summary>ПКМ нажата, и нажата позже, чем ЛКМ.</summary>
-        private bool Shoots => sinceShot <= buffer && sinceShot < sincePress;
+        private bool Shoots => sinceShot <= buffer && sinceDown < sincePress;
 
         private void BeginShot(int number)
         {
@@ -596,6 +641,9 @@ namespace Musou
         {
             if (cuts.Count > 0) lines.Drop();
             cuts.Clear();
+            undecided = false;
+            // После выстрела рука уже поднята, из любой другой позы ей нужно чуть больше времени.
+            bool raised = IsAttacking && Array.IndexOf(guns, strike) >= 0;
             strike = aiming;
             IsAttacking = true;
             time = sinceBegan = 0f;
@@ -604,7 +652,7 @@ namespace Musou
             hooked = target = null;
             stroll = Vector3.zero;
             strolling = false;
-            animator.CrossFadeInFixedTime("Aim_In", 0.07f);
+            animator.CrossFadeInFixedTime("Aim_In", raised ? 0.07f : AimRaised);
         }
 
         /// <summary>Держит прицел: корпус идёт за взглядом, ноги шагают в любую сторону, мир вязнет.</summary>
@@ -645,15 +693,16 @@ namespace Musou
             return yaw;
         }
 
-        /// <summary>В воздухе умеет пока одно: зависнуть и прицелиться, если держат ПКМ. Удары на лету сюда ещё не подключены.</summary>
+        /// <summary>Просто летит или висит в прицеле. Отсюда начинаются все приёмы в воздухе.</summary>
         private void Hang(float dt)
         {
-            if (!Floats)
+            if (!Floats) Leave(); // слетела с края посреди удара
+            if (AnswerAloft() && Soars)
             {
-                Leave(); // слетела с края посреди удара
-                if (aim == null || shotHeld < aimHold || player.VerticalSpeed > airAimFrom || player.TimeToGround < 0.2f || player.IsOut || !Pay()) return;
-                Hover();
+                Soar(dt);
+                return;
             }
+            if (!Floats) return;
             float before = time;
             time += dt;
             fall *= Mathf.Exp(-12f * dt);
@@ -685,6 +734,7 @@ namespace Musou
         {
             if (cuts.Count > 0) lines.Drop();
             cuts.Clear();
+            undecided = false;
             strike = hanging;
             IsAttacking = true;
             time = sinceBegan = 0f;
@@ -710,7 +760,7 @@ namespace Musou
             Strike shot = strike == hanging ? airAimShot : aimShot;
             Blow blow = shot.blows[0];
             aim.Look(blow.reach);
-            Vector3 from = weapons.Gun.position + weapons.Gun.rotation * Muzzle, way = aim.Point - from;
+            Vector3 from = weapons.Gun.position + weapons.Gun.rotation * Muzzle, way = (Sighted(out Vector3 boil) ? boil : aim.Point) - from; // прицел на нарыве, а пуля идёт от ствола, чуть сбоку: наводим её на него
             // Враг вплотную, ближе ствола: стреляем просто туда, куда смотрим.
             way = way.sqrMagnitude > 0.36f && Vector3.Dot(way, aim.Way) > 0f ? way.normalized : aim.Way;
             float reach = Physics.Raycast(from, way, out RaycastHit wall, blow.reach, 1, QueryTriggerInteraction.Ignore) && !wall.collider.CompareTag("Player") ? wall.distance : blow.reach;
@@ -721,21 +771,28 @@ namespace Musou
             aim.Pierce(from - way * 0.8f, way, reach + 0.8f, hurt);
             var flat = new Vector3(way.x, 0f, way.z);
             flat = flat.sqrMagnitude > 0.0001f ? flat.normalized : transform.forward;
+            boils.RemoveAll(b => Vector3.Dot(b.At - from, way) > reach + b.Size + 0.3f); // виден, но от ствола за углом
+            foreach (Boil b in boils) hurt.Remove(b.Host);
             foreach (EnemyBody enemy in hurt) Pierce(enemy, flat, blow, 0);
+            foreach (Boil b in boils) Pop(b, flat);
+            int victims = hurt.Count + boils.Count;
             lines.Shot(weapons.Gun, Muzzle, from + way * reach);
             landed += hurt.Count;
-            Touch(AimShot, 0, hurt.Count);
-            Freeze(hurt.Count > 0 ? blow.freeze : blow.freeze * 0.5f);
-            if (WorldTime.Pace >= aimPace - 0.001f) WorldTime.Slow(aimPace, 0.16f, 0.4f); // первые мгновения полёт видно
+            Touch(AimShot, 0, victims);
+            Fired?.Invoke(hurt.Count > 0 ? hurt[0] : boils.Count > 0 ? boils[0].Host : null, boils.Count > 0 ? boils[0].At : aim.Point);
+            Freeze(boils.Count > 0 ? boilBlast.freeze : victims > 0 ? blow.freeze : blow.freeze * 0.5f);
+            // Первые мгновения полёт видно, а взрыву нужно чуть дольше: волна успевает разойтись на глазах.
+            if (WorldTime.Pace >= aimPace - 0.001f) WorldTime.Slow(aimPace, boils.Count > 0 ? 0.32f : 0.16f, boils.Count > 0 ? 0.5f : 0.4f);
         }
 
         /// <summary>Продолжается ли цепочка: какой удар из списка был последним и не застоялась ли она.</summary>
-        private bool Follows(Strike[] chain, out int index)
+        /// <param name="ago">Сколько секунд назад нажали: серия живая, если была живой тогда.</param>
+        private bool Follows(Strike[] chain, out int index, float ago = 0f)
         {
             // Выходы из «Сквозняка» стоят в серии на месте первого и второго удара.
             Strike last = strike == draftTurn ? series[0] : strike == draftKatana ? series[1] : strike;
             index = last == null ? -1 : Array.IndexOf(chain, last);
-            return index >= 0 && (IsAttacking ? time <= strike.timing.hold + memory : sinceEnd <= memory);
+            return index >= 0 && (IsAttacking ? time <= strike.timing.hold + memory + ago : sinceEnd <= memory + ago);
         }
 
         // ───────── Сквозняк ─────────
@@ -744,9 +801,10 @@ namespace Musou
         private void ChooseExit()
         {
             if (frozen > 0f || time < draft.timing.next) return;
+            if (undecided && shotHeld < aimHold && time < draftWait) return; // ПКМ ещё нажата: выстрел назад или прицел
             bool steers = player.Heading.sqrMagnitude > 0.01f;
             if (exit == Exit.Jump) Begin(draftJump);
-            else if (exit == Exit.Shot && Pay()) Begin(draftShot);
+            else if (exit == Exit.Shot && Spend()) Begin(draftShot);
             else if (exit == Exit.Katana) Begin(draftKatana);
             else if (steers && Vector3.Angle(transform.forward, player.Heading) <= 100f) Begin(draftRun);
             else if (steers || time >= draftWait) Begin(draftTurn);
@@ -756,7 +814,7 @@ namespace Musou
         private void Pass()
         {
             Vector3 now = transform.position;
-            float wide = draft.blows[0].reach + EnemyBody.Radius;
+            float wide = draft.blows[0].reach * (upgrades != null ? upgrades.DraftWide : 1f) + EnemyBody.Radius;
             if (crowd != null) crowd.Wake(passLast, now, wide);
             for (int i = EnemyBody.All.Count - 1; i >= 0; i--)
             {
@@ -832,7 +890,7 @@ namespace Musou
                 Vector3 course = player.PlanarVelocity;
                 if (Vector3.Angle(course, wish) > 60f) wish = course;
             }
-            else if (next == reply || next == catching || next == draftRun || next == draftTurn || next == draftShot || next == draftJump || next == aimShot || next == airAimShot)
+            else if (next == reply || next == catching || next == draftRun || next == draftTurn || next == draftShot || next == draftJump || next == aimShot || next == airAimShot || next == nailLand)
             {
                 target = null;
                 wish = transform.forward;
@@ -894,7 +952,7 @@ namespace Musou
             }
             // Укол раньше выстрела, даже если за один длинный кадр прошло и то и другое.
             if (gun == 3 && nextBlow == 0 && time >= now.hits[0]) Hook();
-            while (nextShot < now.shots.Length && time >= now.shots[nextShot])
+            while (nextShot < Shots && time >= ShotAt(nextShot))
             {
                 if (gun >= 0) Fire(gun, nextShot);
                 else Shoot();
@@ -934,6 +992,7 @@ namespace Musou
             // AttackSpeed ведёт клип: с ней стопы не скользят. Подшаг добавляем только до первого касания.
             float speed = animator.GetFloat(AttackSpeedId) + (nextBlow == 0 ? stepSpeed : 0f);
             if (IsDrafting) speed *= stretch;
+            if (strike == draft && upgrades != null) speed *= upgrades.DraftLong;
             if (strike == draft && tired) speed *= Mathf.Lerp(1f, DraftTired, time / 0.2f);
             Vector3 velocity = transform.forward * speed + transform.right * animator.GetFloat(AttackSideId) + carry;
             if (target != null && target.IsAlive && dt > 0f)
@@ -975,6 +1034,7 @@ namespace Musou
         {
             Blow blow = strike.blows[slot];
             Vector3 ahead = Quaternion.AngleAxis(blow.turn, Vector3.up) * transform.forward;
+            float far = blow.reach * (Array.IndexOf(kicks, strike) >= 0 ? 1f : Blade); // ногам «Размах» не помогает
             hurt.Clear();
             if (strike == nail)
             {
@@ -987,7 +1047,17 @@ namespace Musou
                     if (cut.Key.CanBeHit) hurt.Add(cut.Key);
                 reaped = hurt.Count > 0;
             }
-            else Reach(blow, ahead);
+            else
+            {
+                if (far > LiveTo && far > blow.reach && crowd != null)
+                {
+                    bool round = blow.arc > 270f;
+                    float half = far * (round ? 1f : 0.5f);
+                    Vector3 middle = transform.position + ahead * (round ? 0f : half);
+                    crowd.Wake(middle - ahead * 0.1f, middle + ahead * 0.1f, half + EnemyBody.Radius);
+                }
+                Reach(blow, ahead, far);
+            }
 
             foreach (EnemyBody enemy in hurt)
             {
@@ -1017,8 +1087,9 @@ namespace Musou
                     BloodFx.Wound(strike.name, slot, rest != null ? rest : enemy.transform, way, killed && rest == null, blow.freeze);
                 }
             }
+            if (strike == series[series.Length - 1]) Surges(blow, ahead);
             int victims = hurt.Count;
-            if (blow.marks) SlashAir(blow, ahead);
+            if (blow.marks) SlashAir(blow, ahead, far);
             else if (cuts.Count > 0)
             {
                 lines.Open();
@@ -1034,13 +1105,15 @@ namespace Musou
             Velocity = Vector3.zero;
         }
 
-        /// <summary>Собирает в hurt всех, кого достаёт касание.</summary>
-        private void Reach(Blow blow, Vector3 ahead)
+        private void Reach(Blow blow, Vector3 ahead) => Reach(blow, ahead, blow.reach);
+
+        /// <summary>Собирает в hurt всех, кого достаёт касание. far — дальность вместе с усилением, tall — насколько выше или ниже неё ещё достаёт.</summary>
+        private void Reach(Blow blow, Vector3 ahead, float far, float tall = 2.2f)
         {
             for (int i = EnemyBody.All.Count - 1; i >= 0; i--)
             {
                 EnemyBody enemy = EnemyBody.All[i];
-                if (!enemy.CanBeHit) continue;
+                if (!enemy.CanBeHit || hurt.Contains(enemy)) continue;
                 // Последнее касание раскрывает все порезы, как бы далеко враг ни отшатнулся.
                 if (!blow.marks && cuts.ContainsKey(enemy))
                 {
@@ -1048,10 +1121,10 @@ namespace Musou
                     continue;
                 }
                 Vector3 to = enemy.transform.position - transform.position;
-                if (Mathf.Abs(to.y) > 2.2f) continue;
+                if (Mathf.Abs(to.y) > tall) continue;
                 to.y = 0f;
                 float distance = to.magnitude, along = Vector3.Dot(to, ahead);
-                bool cut = distance - EnemyBody.Radius <= blow.reach && (distance < 0.01f || Vector3.Angle(ahead, to) <= blow.arc * 0.5f);
+                bool cut = distance - EnemyBody.Radius <= far && (distance < 0.01f || Vector3.Angle(ahead, to) <= blow.arc * 0.5f);
                 bool cracked = blow.crack > 0f && along > 0f && along <= blow.crack && (to - ahead * along).magnitude <= 0.9f + EnemyBody.Radius;
                 if (cut || cracked) hurt.Add(enemy);
             }
@@ -1082,12 +1155,12 @@ namespace Musou
             lines.Cut(middle - along, middle + along);
         }
 
-        private void SlashAir(Blow blow, Vector3 ahead)
+        private void SlashAir(Blow blow, Vector3 ahead, float far)
         {
             for (int i = 0; i < airCuts; i++)
             {
                 Vector3 way = Quaternion.AngleAxis(Random.Range(-0.45f, 0.45f) * blow.arc, Vector3.up) * ahead;
-                Slash(transform.position + way * Random.Range(1.2f, blow.reach) + Vector3.up * Random.Range(0.3f, 2.1f), Random.Range(0.9f, 2.2f));
+                Slash(transform.position + way * Random.Range(1.2f, far) + Vector3.up * Random.Range(0.3f, 2.1f), Random.Range(0.9f, 2.2f));
             }
         }
 
@@ -1125,6 +1198,7 @@ namespace Musou
             if (strike == nail)
             {
                 lines.Shot(muzzle, flight.Handle); // урон здесь же наносит касание, см. Land
+                Fired?.Invoke(flight.Host, flight.Handle);
                 return;
             }
 
@@ -1147,6 +1221,7 @@ namespace Musou
                 landed++;
             }
             Touch(back ? strike.name : "Gun_Shot", 0, hit != null ? 1 : 0);
+            if (back) Fired?.Invoke(hit, end);
         }
 
         // ───────── Пять выстрелов ─────────
@@ -1242,15 +1317,20 @@ namespace Musou
             Vector3 here = transform.position, ahead = transform.forward;
             int victims = 0;
             float stop = blow.freeze;
+            EnemyBody mark = target;
+            Vector3 mouth = here + ahead * 3f + Vector3.up * 1.2f; // куда пришёлся выстрел, для роботов
             switch (gun)
             {
                 case 0:
                 {
                     EnemyBody hit = target != null && target.IsAlive ? target : FindTarget(ahead, 0f, blow.reach, 20f, 0f);
-                    lines.Shot(weapons.Gun, Muzzle, hit != null ? Chest(hit) : Wall(ahead, blow.reach));
+                    mark = hit;
+                    mouth = hit != null ? Chest(hit) : Wall(ahead, blow.reach);
+                    lines.Shot(weapons.Gun, Muzzle, mouth);
                     if (hit != null)
                     {
                         Pierce(hit, Away(hit), blow, 0);
+                        Ricochets(hit, blow);
                         victims = 1;
                     }
                     stop = 0f; // очередь не должна спотыкаться
@@ -1260,33 +1340,24 @@ namespace Musou
                     if (crowd != null) crowd.Wake(here, here + ahead, blow.reach);
                     hurt.Clear();
                     Reach(blow, ahead);
-                    foreach (EnemyBody enemy in hurt) Pierce(enemy, Away(enemy), blow, 0);
+                    popped.Clear();
+                    foreach (EnemyBody enemy in hurt)
+                    {
+                        Pierce(enemy, Away(enemy), blow, 0);
+                        if (enemy.IsAloft) popped.Add(enemy); // за ними можно прыгнуть
+                    }
                     victims = hurt.Count;
                     lines.Shot(weapons.Gun, Muzzle, 4.5f);
                     break;
                 case 2:
-                {
-                    if (round == 0 && crowd != null) crowd.Wake(here - ahead, here + ahead, blow.reach);
-                    Vector3 way = Quaternion.AngleAxis(CarouselFrom + CarouselStep * round, Vector3.up) * ahead;
-                    for (int i = EnemyBody.All.Count - 1; i >= 0; i--)
-                    {
-                        EnemyBody enemy = EnemyBody.All[i];
-                        Vector3 to = enemy.transform.position - here;
-                        if (!enemy.CanBeHit || Mathf.Abs(to.y) > 2f || swept.Contains(enemy)) continue;
-                        to.y = 0f;
-                        if (to.magnitude - EnemyBody.Radius > blow.reach || (to.sqrMagnitude > 0.04f && Vector3.Angle(way, to) > Mathf.Abs(CarouselStep) * 0.5f + 1f)) continue;
-                        swept.Add(enemy);
-                        Pierce(enemy, Away(enemy), blow, 0);
-                        victims++;
-                    }
-                    lines.Shot(weapons.Gun, Muzzle, here + way * (blow.reach + 2f) + Vector3.up * 1.1f);
+                    victims = Spin(blow, here, ahead, round);
                     stop = 0f; // вращение не рвём
                     break;
-                }
                 case 3:
                 {
                     EnemyBody main = hooked != null && hooked.IsAlive ? hooked : FindTarget(ahead, 0f, blow.reach, blow.arc * 0.5f, 1f);
                     hooked = null;
+                    mark = main;
                     Blow splash = strike.blows[strike.blows.Length - 1];
                     if (crowd != null) crowd.Wake(here, here + ahead * splash.reach, 2f);
                     if (main != null) Pierce(main, ahead, blow, 1);
@@ -1301,7 +1372,9 @@ namespace Musou
                 default:
                 {
                     Vector3 centre = Pile(ahead);
-                    if (crowd != null) crowd.Wake(centre - ahead * 0.5f, centre + ahead * 0.5f, blow.reach);
+                    mouth = centre + Vector3.up * 1.2f;
+                    float radius = blow.reach * Blade;
+                    if (crowd != null) crowd.Wake(centre - ahead * 0.5f, centre + ahead * 0.5f, radius);
                     for (int i = EnemyBody.All.Count - 1; i >= 0; i--)
                     {
                         EnemyBody enemy = EnemyBody.All[i];
@@ -1309,14 +1382,14 @@ namespace Musou
                         if (!enemy.CanBeHit || Mathf.Abs(to.y) > 3f) continue;
                         to.y = 0f;
                         float distance = to.magnitude;
-                        if (distance - EnemyBody.Radius > blow.reach) continue;
+                        if (distance - EnemyBody.Radius > radius) continue;
                         // Из середины взрыва летят по ходу пули, с краёв — от него.
                         Vector3 way = to + ahead * 0.8f;
                         Pierce(enemy, way.sqrMagnitude > 0.0001f ? way.normalized : ahead, blow, 0);
                         victims++;
                     }
                     lines.Shot(weapons.Gun, Muzzle, centre + Vector3.up * 1.1f);
-                    lines.Blast(centre + Vector3.up * 1.1f, blow.reach * 0.85f);
+                    lines.Blast(centre + Vector3.up * 1.1f, radius * 0.85f);
                     DustFx.Ring(centre, Vector3.zero, 2f);
                     for (int i = 0; i < 5; i++) DustFx.Kick(centre, Quaternion.Euler(0f, 72f * i + 20f, 0f) * ahead * 13f, 1.2f);
                     DustFx.Kick(here, -ahead * 15f, 1.1f); // отдача тащит её назад
@@ -1327,6 +1400,7 @@ namespace Musou
             }
             landed += victims;
             Touch(strike.name, gun == 3 ? 1 : round, victims);
+            if (round == 0) Fired?.Invoke(mark, mouth);
             Freeze(victims > 0 ? stop : 0f);
         }
 
@@ -1364,6 +1438,47 @@ namespace Musou
             bool alive = enemy.IsAlive, flying = enemy.transform.position.y > transform.position.y + 0.5f;
             enemy.TakeHit(way, blow.damage, blow.push, flying ? Mathf.Max(blow.lift, juggle) : blow.lift, blow.freeze);
             BloodFx.Wound(Known(strike), slot, enemy.transform, way, alive && !enemy.IsAlive, blow.freeze);
+        }
+
+        // ───────── После боя ─────────
+
+        private const string AfterFight = "After_Fight";
+        private const float FlickAt = 0.29f, FlauntLength = 2.05f; // стряхнула клинок, клип доиграл
+        private bool fought;
+        private int counted;
+        private float calm, flaunting = -1f;
+
+        /// <summary>Стряхивает клинок и красуется: бой кончился. Любое нажатие это прерывает.</summary>
+        public bool IsFlaunting => flaunting >= 0f;
+
+        private void Flaunt(float dt)
+        {
+            fought |= landed != counted;
+            counted = landed;
+            bool moves = player.Heading != Vector3.zero || player.Wish != Vector3.zero;
+            bool taken = IsAttacking || !player.CanStrike || player.IsHurt || (input.AttackPressed || input.ShotPressed || input.JumpPressed || input.DashPressed);
+            if (IsFlaunting)
+            {
+                float before = flaunting;
+                flaunting += dt;
+                if (before < FlickAt && flaunting >= FlickAt) BloodFx.Swing(AfterFight, 0, transform, 0f);
+                if (!taken && !moves && flaunting < FlauntLength) return;
+                flaunting = -1f;
+                if (moves && !taken) animator.CrossFadeInFixedTime("Move", 0.1f); // удар, прыжок и перекат включают свои клипы сами
+                return;
+            }
+            bool still = fought && restAfter > 0f && !taken && !moves && !player.IsSliding && !player.IsTurning && !flight.IsAway && player.PlanarVelocity.sqrMagnitude < 0.01f;
+            calm = still ? calm + dt : 0f;
+            if (calm < restAfter) return;
+            foreach (EnemyBody enemy in EnemyBody.All)
+            {
+                if (!enemy.IsAlive || (enemy.transform.position - transform.position).sqrMagnitude > restRange * restRange) continue;
+                calm = restAfter * 0.5f; // кто-то ещё рядом, посмотрим чуть позже
+                return;
+            }
+            fought = false;
+            calm = flaunting = 0f;
+            animator.CrossFadeInFixedTime(AfterFight, 0.15f);
         }
 
         private void Freeze(float seconds)

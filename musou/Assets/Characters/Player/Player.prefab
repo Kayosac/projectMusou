@@ -28,6 +28,8 @@ GameObject:
   - component: {fileID: 4408853268525432349}
   - component: {fileID: 8225128883352707766}
   - component: {fileID: 5538305435645564214}
+  - component: {fileID: 5410479431754751327}
+  - component: {fileID: 7967625653360153964}
   m_Layer: 0
   m_Name: Player
   m_TagString: Player
@@ -184,6 +186,189 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b56300db5fee8e34896833883984ebf9, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  launch:
+    name: Air_Launch
+    blows:
+    - reach: 2.6
+      arc: 160
+      damage: 1
+      push: 2.2
+      lift: 8
+      crack: 0
+      freeze: 0.06
+      turn: 0
+      limit: 0
+      marks: 0
+    cutFrom: 0.12
+    stays: 0
+    steer: 0
+    gap: 1.2
+  launchRun:
+    name: Air_Launch_Run
+    blows:
+    - reach: 2.6
+      arc: 160
+      damage: 1
+      push: 5.5
+      lift: 8
+      crack: 0
+      freeze: 0.06
+      turn: 0
+      limit: 0
+      marks: 0
+    cutFrom: 0.1
+    stays: 0
+    steer: 0
+    gap: 1.2
+  loftMain: 3.5
+  loftOthers: {x: 2.7, y: 3}
+  loftTime: 0.28
+  loftWait: 0.6
+  gunJump:
+    name: Gun_1_Jump
+    blows: []
+    cutFrom: -1
+    stays: 0
+    steer: 0
+    gap: 1.2
+  airSeries:
+  - name: Air_1
+    blows:
+    - reach: 2.6
+      arc: 170
+      damage: 1
+      push: 3.1
+      lift: 8
+      crack: 0
+      freeze: 0.06
+      turn: 0
+      limit: 0
+      marks: 0
+    cutFrom: 0.12
+    stays: 0
+    steer: 0
+    gap: 1.2
+  - name: Air_2
+    blows:
+    - reach: 2
+      arc: 200
+      damage: 0
+      push: 1
+      lift: 0
+      crack: 0
+      freeze: 0.02
+      turn: 0
+      limit: 0
+      marks: 0
+    - reach: 2
+      arc: 200
+      damage: 1
+      push: 3
+      lift: 3
+      crack: 0
+      freeze: 0.02
+      turn: 0
+      limit: 0
+      marks: 0
+    cutFrom: 0.15
+    stays: 0
+    steer: 0
+    gap: 1.1
+  - name: Air_3
+    blows:
+    - reach: 2.6
+      arc: 200
+      damage: 0
+      push: 0
+      lift: 0
+      crack: 0
+      freeze: 0.02
+      turn: 0
+      limit: 0
+      marks: 0
+    - reach: 2.2
+      arc: 360
+      damage: 3
+      push: 2
+      lift: 0
+      crack: 0
+      freeze: 0.08
+      turn: 0
+      limit: 0
+      marks: 0
+    cutFrom: 0.3
+    stays: 0
+    steer: 0
+    gap: 0.9
+  airReach: {x: 5, y: 3.2}
+  airRiders: 6
+  slamSpeed: 36
+  slamWave:
+    reach: 3.4
+    arc: 360
+    damage: 1
+    push: 7
+    lift: 6
+    crack: 0
+    freeze: 0
+    turn: 0
+    limit: 0
+    marks: 0
+  rain:
+    name: Air_Rain
+    blows:
+    - reach: 4.5
+      arc: 360
+      damage: 1
+      push: 2.5
+      lift: 0
+      crack: 0
+      freeze: 0
+      turn: 0
+      limit: 0
+      marks: 0
+    cutFrom: -1
+    stays: 1
+    steer: 0
+    gap: 0
+  nailDive:
+    name: Air_Nail
+    blows: []
+    cutFrom: -1
+    stays: 1
+    steer: 0
+    gap: 0
+  nailFall:
+    name: Air_Nail_Fall
+    blows: []
+    cutFrom: -1
+    stays: 1
+    steer: 0
+    gap: 0
+  nailLand:
+    name: Air_Nail_Land
+    blows:
+    - reach: 4.2
+      arc: 360
+      damage: 2
+      push: 9
+      lift: 7
+      crack: 0
+      freeze: 0.1
+      turn: 0
+      limit: 0
+      marks: 0
+    cutFrom: -1
+    stays: 1
+    steer: 0
+    gap: 0
+  nailSpeed: 38
+  nailFrom: 0.2
+  bounceRange: 6
+  bounceTime: 0.05
+  waveSpeed: 24
+  waveWide: 2.5
+  waveForce: {x: 5, y: 9}
   timings: {fileID: 4900000, guid: 04e0d9cac573060439a98cb0d1db3938, type: 3}
   series:
   - name: Katana_1
@@ -508,7 +693,7 @@ MonoBehaviour:
     stays: 1
     steer: 0
     gap: 0
-  aimHold: 0.25
+  aimHold: 0.2
   aimPace: 0.3
   aimSlowIn: 0.2
   aimWalk: {x: 1.6, y: 2, z: 1.7}
@@ -629,6 +814,8 @@ MonoBehaviour:
     stays: 1
     steer: 0
     gap: 0
+  restAfter: 1.2
+  restRange: 8
   buffer: 0.22
   runAfter: 0.15
   memory: 0.4
@@ -654,6 +841,7 @@ MonoBehaviour:
   width: 0.72
   speeds: {x: 9, y: 22}
   blade: {x: 0.16, y: 0.98}
+  grow: 2.6
 --- !u!114 &4960993838985570386
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -693,6 +881,8 @@ MonoBehaviour:
   push: 10
   lift: 5
   spread: {x: 30, y: 70}
+  chainReach: 2.6
+  chainTime: {x: 0.06, y: 0.6}
 --- !u!114 &7570313552858897134
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -845,7 +1035,7 @@ MonoBehaviour:
   mortal: 1
   fadeTime: {x: 60, y: 25}
   fadeMinutes: 15
-  perKill: 0.01
+  perKill: 0.0015
   perBig: 0.15
   perSlip: 0.1
   perFall: 0.2
@@ -881,6 +1071,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c54df7aeaf4cfba4291000abf533032f, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  push: 0.55
+  freeze: 0.05
+  steady: 0.7
+  breaksStrikes: 1
+  footing: 6
 --- !u!114 &5538305435645564214
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -894,14 +1089,89 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   shader: {fileID: 4800000, guid: 2d2dc9924cb224e4688dc43a08d1dba9, type: 3}
-  edge: 0.05
-  middle: 0.32
-  soft: 0.7
-  reach: 0.95
+  from: 0.5
+  curve: 0.85
   ease: 0.25
   preview: -0.01
+  ink: {r: 0.05, g: 0.05, b: 0.06, a: 1}
+  red: {r: 0.78, g: 0.08, b: 0.16, a: 1}
+  edge: 0.02
+  line: 0.0055
+  petals: 1
+  petalSize: 0.03
+  petalReds: 0.14
   rim: 0.07
   glow: 4
+--- !u!114 &5410479431754751327
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5589086642117625186}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ae77fb1df587e4c6ba3d53f15e0da726, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  firstCost: 100
+  costStep: 25
+  countsRam: 0
+  most: 5
+  choices: 3
+  numberSlots: 4
+  rerolls: 3
+  rarity: {x: 0.25, y: 0.05}
+  carouselBullets: 2
+  carouselWide: 0.15
+  wave: 3
+  draft: {x: 0.2, y: 0.1}
+  reach: 0.1
+  refill: 0.25
+  bond: 0.2
+  twice: 0.1
+  luck: {x: 0.05, y: 0.02}
+  robot: 0.25
+--- !u!114 &7967625653360153964
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5589086642117625186}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e2711e47c1c464aacb3f8dd8fc80a725, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  showAfter: 1.4
+  every: 1
+  gun:
+    seat: {x: -1.15, y: 2.05, z: -0.1}
+    follow: 0.13
+    range: 16
+    likes: 8
+    rounds: 6
+    beat: 0.055
+    volley: 12
+    volleyTime: 0.45
+    volleyDamage: 1
+    spill: 3
+    push: 2.5
+  gunModel: {fileID: 0}
+  saw:
+    beyond: 1
+    height: 2.5
+    turn: 150
+    dive: {x: 0.2, y: 0.25}
+    damage: 2
+    past: 2.5
+    range: {x: 5.5, y: 9.5}
+    flight: {x: 0.34, y: 0.08, z: 0.45}
+    wide: 0.5
+    flightDamage: 1
+    force: {x: 3, y: 0}
+  sawModel: {fileID: 0}
 --- !u!1001 &1256584012021604405
 PrefabInstance:
   m_ObjectHideFlags: 0

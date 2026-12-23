@@ -8,7 +8,7 @@ namespace Musou
     /// Прототип базальтового берега: на старте собирает карту из четырёх кусков, ставит героиню и отдаёт карту толпе.
     /// Когда героиня погибла, вылазка начинается заново на новой карте. R — новая карта, T — живое пространство или ровное, для сравнения. Число карты видно на экране, его же можно вписать в Seed.
     /// Форма кусков в ShorePieces, столбы в ShoreSlab, материалы и детали в ShoreKit. Раскладка ровного мира в ShoreLayout, живого в ShoreDrift.
-    /// Дрейф и гравитация живого в ShoreSpace.
+    /// Дрейф и гравитация живого в ShoreSpace. Испытания, выход и экран в конце ведёт ShoreRun.
     /// </summary>
     [DefaultExecutionOrder(-500)] // карта должна стоять раньше, чем проснутся камера и толпа
     public sealed class ShoreMap : MonoBehaviour
@@ -19,6 +19,8 @@ namespace Musou
         [SerializeField, Tooltip("Толпа на соседних кусках. Можно крутить прямо в игре")] private ShoreHerds.Life life = ShoreHerds.Life.Default;
         [SerializeField, Range(0, 4), Tooltip("Сколько бродячих кусков ходит вокруг. Меняется с новой картой")] private int strays = 4;
         [SerializeField, Range(0f, 3f), Tooltip("Во сколько раз быстрее они ходят. 0 — стоят где застало")] private float cruise = 1f;
+        [SerializeField, Tooltip("Время растаскивает мир, испытания стягивают")] private ShoreTide.Pace pace = ShoreTide.Pace.Default;
+        [SerializeField, Tooltip("Удержание, напор толпы и волна. Можно крутить прямо в игре")] private ShoreRun.Rules runRules = ShoreRun.Rules.Default;
         [SerializeField, Range(-70f, 0f), Tooltip("Насколько высоко можно задрать взгляд, градусы: соседние куски висят над головой")] private float lookUp = -42f;
         [SerializeField, Tooltip("Любой материал HDRP/Lit, от него делаются все остальные")] private Material source;
         [SerializeField] private EnemyCrowd crowd;
@@ -36,13 +38,15 @@ namespace Musou
         }
 
         private readonly List<Refuge> refuges = new List<Refuge>();
+        private readonly List<ShoreArena> arenas = new List<ShoreArena>();
         private PlayerController player;
         private PlayerCamera eye;
         private PlayerVitals vitals;
-        private bool over; // героиня погибла, пора начинать заново
+        private bool over; // вылазка кончилась, пора начинать заново
         private ShoreKit kit;
         private Transform root;
         private Bounds bounds;
+        private ShoreQuake quake;
         private float flow;
 
         /// <summary>Раскладка ровного мира. В живом её нет.</summary>
@@ -51,6 +55,10 @@ namespace Musou
         public ShoreSpace Space { get; private set; }
         public ShoreDrift Drift { get; private set; }
         public ShoreHerds Herds { get; private set; }
+        /// <summary>Рвёт и стягивает живое пространство.</summary>
+        public ShoreTide Tide { get; private set; }
+        /// <summary>Испытания, выход и итог вылазки.</summary>
+        public ShoreRun Run { get; private set; }
         public bool Living => living;
         public int Seed => seed;
         public Font Font => font;
@@ -59,11 +67,30 @@ namespace Musou
         {
             player = FindFirstObjectByType<PlayerController>();
             eye = FindFirstObjectByType<PlayerCamera>();
+            var reactions = FindFirstObjectByType<CameraReactions>();
+            if (reactions != null) quake = reactions.gameObject.AddComponent<ShoreQuake>(); // раньше, чем камера соберёт список реакций
             if (player != null && player.TryGetComponent(out vitals)) vitals.Ended += OnEnded;
+            if (player != null)
+            {
+                Run = gameObject.AddComponent<ShoreRun>();
+                Run.Bind(this, player, crowd);
+            }
             Build();
         }
 
-        private void Start() => WakeCrowd();
+        private void Start()
+        {
+            WakeCrowd();
+            StartRun();
+        }
+
+        /// <summary>Расставляет испытания. Звать, когда карта и толпа готовы.</summary>
+        private void StartRun()
+        {
+            if (Run == null) return;
+            Run.Settings = runRules;
+            Run.Open(arenas, living ? Drift.Start.Piece : Layout.Start.Piece, pace.trials, seed);
+        }
 
         /// <summary>Толпа снимает карту с готовых кусков. Это самая долгая часть загрузки, поэтому время пишем в консоль.</summary>
         private void WakeCrowd()
@@ -75,7 +102,7 @@ namespace Musou
             {
                 Herds.Settings = life;
                 Herds.Open(Space, crowd);
-                crowd.Settle(Space.Current.Ground, Vector3.zero);
+                crowd.Settle(Space.Current.Ground, -Space.Current.Surveyed);
             }
             Debug.Log($"[Shore] Толпа: карта проходимости за {(crowd.Field != null ? crowd.Field.BuildMilliseconds : 0f):0} мс, всё вместе {(Time.realtimeSinceStartup - started) * 1000f:0} мс");
         }
@@ -90,11 +117,14 @@ namespace Musou
             }
             if (Input.GetKeyDown(KeyCode.R)) Next();
             if (Input.GetKeyDown(KeyCode.T)) Toggle();
+            if (Input.GetKeyDown(KeyCode.G) && Run != null) Run.Skip(); // для проб: ближайшее испытание сразу пройдено
+            if (Run != null) Run.Settings = runRules;
             if (eye != null) eye.Skyward = living ? lookUp : 0f;
             if (living)
             {
                 Space.Settings = feel;
                 Space.Cruise = cruise;
+                Tide.Settings = pace;
                 Herds.Settings = life;
             }
             flow = Mathf.Repeat(flow + Time.deltaTime * 0.55f, 1f);
@@ -102,6 +132,21 @@ namespace Musou
         }
 
         private void OnEnded() => over = true;
+
+        /// <summary>Вылазка кончилась, начать новую на новой карте. Делается в начале следующего кадра.</summary>
+        public void Again() => over = true;
+
+        /// <summary>Встряхнуть кадр. 1 — как от толчка, когда мир расходится.</summary>
+        public void Shake(float strength)
+        {
+            if (quake != null) quake.Jolt(strength);
+        }
+
+        /// <summary>Испытание пройдено: мир стягивается к хранилищу. Зовёт ShoreRun, когда испытание закончилось.</summary>
+        public void PassTrial()
+        {
+            if (living) Tide.Pass();
+        }
 
         private void OnDestroy()
         {
@@ -123,6 +168,7 @@ namespace Musou
 
         private void Rebuild()
         {
+            if (Run != null) Run.Close();
             if (vitals != null) vitals.Begin(); // раньше, чем уйдёт толпа: оборванный удар ещё может кого-то задеть
             crowd.End();
             if (Space != null) Space.Close();
@@ -132,6 +178,7 @@ namespace Musou
             kit.Dispose();
             Build();
             WakeCrowd();
+            StartRun();
             if (eye != null) eye.Snap();
         }
 
@@ -140,6 +187,7 @@ namespace Musou
             float started = Time.realtimeSinceStartup;
             kit = new ShoreKit(source);
             refuges.Clear();
+            arenas.Clear();
             root = new GameObject("Берег " + seed).transform;
             root.SetParent(transform, false);
             if (living) BuildLiving();
@@ -166,67 +214,107 @@ namespace Musou
 
             var body = player.GetComponent<CharacterController>();
             body.enabled = false; // чтобы карта толпы не приняла героиню за столб
-            body.slopeLimit = 50f; // у сгиба земля на миг становится крутой
+            body.slopeLimit = 60f; // у сгиба земля на миг становится крутой
             var made = new Dictionary<ShoreDrift.Node, ShoreBody>();
+            Tide = new ShoreTide(Drift, Space, made, seed) { Settings = pace };
             bounds = new Bounds(Vector3.zero, Vector3.zero);
             for (int i = 0; i < Drift.Nodes.Count; i++)
             {
                 ShoreDrift.Node node = Drift.Nodes[i];
-                Vector2 half = node.Piece.Half;
                 ShoreBody piece = Settled(node.Piece, i);
                 int own = seed * 37 + i;
-                if (node.Parent == null)
-                {
-                    piece.Path = time => ShorePose.Identity;
-                }
-                else
-                {
-                    ShoreBody parent = made[node.Parent];
-                    float far = node.Link == ShoreDrift.Link.Wall ? 1f : node.Link == ShoreDrift.Link.Arc ? 3f : 0f;
-                    Vector3 lean = ShoreDrift.Lean(node);
-                    var pivot = new Vector3(node.Entry.At.x, 0f, node.Entry.At.y);
-                    piece.Path = time => parent.Now * node.Local * ShoreDrift.Sway(time, own, far, lean, pivot);
-                    if (node.Link == ShoreDrift.Link.Fold) Space.Creases.Add(Crease(parent, piece, node));
-                }
+                piece.Path = time => Tide.Where(node, time, own);
                 made[node] = piece;
                 Space.Bodies.Add(piece);
-                var around = new Bounds(node.Rest.At, Vector3.one * (half.magnitude * 2f));
+                if (node.Link == ShoreDrift.Link.Fold && node.Parent != null)
+                {
+                    ShoreCrease crease = ShoreCrease.Join(made[node.Parent], piece, node.Exit, node.Entry, node.Bend);
+                    crease.Node = node;
+                    Space.Creases.Add(crease);
+                }
+                var around = new Bounds(node.Rest.At, Vector3.one * (node.Piece.Half.magnitude * 2f));
                 if (i == 0) bounds = around;
                 else bounds.Encapsulate(around);
             }
             for (int i = 0; i < Mathf.Min(strays, Drift.Strays.Count); i++)
             {
-                ShoreOrbit orbit = Drift.Strays[i];
-                ShoreBody stray = Settled(orbit.Piece, Drift.Nodes.Count + i);
-                stray.Orbit = orbit;
+                ShoreBody stray = Settled(Drift.Strays[i].Piece, Drift.Nodes.Count + i);
+                stray.Orbit = Drift.Strays[i];
                 stray.Reach = 20f;
                 stray.Near = 6.5f;
                 stray.Share = 0.17f;
                 if (stray.Ground != null) stray.Ground.Most = 260;
-                stray.Path = time => orbit.Pose(Space.Voyage, node => made[node].Now);
+                stray.Path = _ => Tide.Wander(stray);
+                Tide.Add(stray);
                 Space.Bodies.Add(stray);
             }
             foreach (ShoreDrift.Node node in Drift.Nodes)
-                for (int i = 0; i < node.Stones.Count; i++) Stepping(made[node.Parent], made[node], node, i);
+                for (int i = 0; i < node.Leans.Count; i++) Stepping(node, i);
 
             Orbits();
             Sea();
+            if (quake != null)
+            {
+                quake.Tide = Tide;
+                quake.Stock(kit, root);
+            }
+            Tide.Jolted += OnJolt;
+            Tide.Landed += OnLanded;
             Space.Settings = feel;
-            Space.Open(player, eye, crowd, Herds, Space.Bodies[0]);
+            Space.Tide = Tide;
+            Space.Open(player, eye, crowd, Herds, made[Drift.Start]);
             body.enabled = true;
-            Land(new Vector3(Drift.Nodes[0].Piece.Start.x, 0f, Drift.Nodes[0].Piece.Start.y), Drift.Nodes[1].Parent == Drift.Nodes[0] ? Drift.Nodes[1] : Drift.Nodes[2].Parent == Drift.Nodes[0] ? Drift.Nodes[2] : Drift.Nodes[3]);
+            ShoreDrift.Node first = Drift.Start, next = Drift.Nodes.Find(n => n.Parent == first);
+            ShorePort ahead = first.Parent != null ? first.Entry : next.Exit;
+            Land(new Vector3(first.Piece.Start.x, 0f, first.Piece.Start.y), new Vector3(ahead.At.x, 0f, ahead.At.y));
+        }
+
+        /// <summary>Мир разошёлся ещё немного: трясёт, с краёв сыплется.</summary>
+        private void OnJolt()
+        {
+            if (quake == null) return;
+            quake.Jolt(1f);
+            foreach (ShoreDrift.Node node in Drift.Nodes)
+            {
+                if (node.Parent == null) continue;
+                quake.Shed(Space.Bodies[Drift.Nodes.IndexOf(node.Parent)].Home, node.Exit, 9, 26f);
+                quake.Shed(Space.Bodies[Drift.Nodes.IndexOf(node)].Home, node.Entry, 9, 26f);
+            }
+        }
+
+        /// <summary>Кусок врезался в своё место.</summary>
+        private void OnLanded(ShoreRing.Joint joint)
+        {
+            if (quake == null) return;
+            quake.Jolt(2.2f);
+            ShoreBody a = Space.Bodies[Drift.Nodes.IndexOf(joint.A)];
+            quake.Shed(a.Home, joint.Exit, 30, 34f);
+            if (a != Space.Current && Space.Bodies[Drift.Nodes.IndexOf(joint.B)] != Space.Current) return;
+            Vector2 flat = ShoreLayout.Out(joint.Exit.Side);
+            var along = new Vector3(-flat.y, 0f, flat.x);
+            for (int i = -4; i <= 4; i++) DustFx.Ring(a.Home.TransformPoint(new Vector3(joint.Exit.At.x, 0.2f, joint.Exit.At.y) + along * (i * 6f)), Vector3.zero, 1.6f);
+        }
+
+        /// <summary>Что сейчас с миром, для подписи на экране.</summary>
+        public string Fate()
+        {
+            if (!living) return "";
+            string text = Tide.IsClosed ? "Мир сомкнулся вокруг хранилища" : $"Мир рвётся: {Tide.Jolts} из {pace.steps}";
+            return $"{text}   Испытания: {Tide.Passed} из {pace.trials}" + (Tide.Passed < pace.trials ? "   G: пройти (проба)" : "");
         }
 
         /// <summary>Собирает кусок и снимает с него карту толпы, пока он стоит ровно и далеко от остальных.</summary>
         private ShoreBody Settled(ShorePiece piece, int number)
         {
             var spot = new ShoreLayout.Spot { Piece = piece, Center = new Vector3(number * 900f, 0f, 0f) };
-            FindRefuges(spot, Place(spot));
+            ShoreSlab slab = Place(spot);
+            FindRefuges(spot, slab);
+            FindArena(spot, slab);
             Vector2 half = piece.Half;
             var box = new Bounds(spot.Center + Vector3.up * 9f, new Vector3(half.x * 2f + 4f, 28f, half.y * 2f + 4f));
             var body = new ShoreBody
             {
-                Name = piece.Name, Home = Home(spot), Piece = piece, Half = half, Surveyed = spot.Center, Reach = 26f, Near = 5f,
+                Name = piece.Name, Home = Home(spot), Piece = piece, Half = half, Surveyed = spot.Center, Reach = 26f, Near = 8f,
                 Ground = crowd != null ? crowd.Survey(box, spot.World(piece.Start)) : null,
             };
             Rigid(body.Home);
@@ -240,7 +328,7 @@ namespace Musou
             var text = new System.Text.StringBuilder();
             foreach (ShoreBody body in Space.Bodies)
             {
-                if (body.Orbit == null) continue;
+                if (body.Orbit == null || body.Orbit.IsGone) continue;
                 ShoreOrbit.Stop stop = body.Orbit.Last(Space.Voyage, out _, out float since, out _);
                 if (since < ShoreOrbit.Stay) text.Append(text.Length > 0 ? ",   " : "Причалили:   ").Append(body.Name).Append(" → ").Append(stop.At.Piece.Name);
             }
@@ -256,32 +344,16 @@ namespace Musou
             body.useGravity = false;
         }
 
-        private static ShoreCrease Crease(ShoreBody a, ShoreBody b, ShoreDrift.Node node)
-        {
-            Vector2 outA = ShoreLayout.Out(node.Exit.Side), outB = ShoreLayout.Out(node.Entry.Side);
-            float Room(ShoreBody body, ShorePort port) => (port.Side & 1) == 0 ? body.Half.y - Mathf.Abs(port.At.y) : body.Half.x - Mathf.Abs(port.At.x);
-            return new ShoreCrease
-            {
-                A = a, B = b, HalfWidth = Mathf.Min(Room(a, node.Exit), Room(b, node.Entry)),
-                AtA = new Vector3(node.Exit.At.x, 0f, node.Exit.At.y), OutA = new Vector3(outA.x, 0f, outA.y),
-                AtB = new Vector3(node.Entry.At.x, 0f, node.Entry.At.y), OutB = new Vector3(outB.x, 0f, outB.y),
-            };
-        }
-
-        /// <summary>Висящий столб дуги: держится сразу за оба куска, поэтому дуга гнётся вместе с их дрейфом.</summary>
-        private void Stepping(ShoreBody a, ShoreBody b, ShoreDrift.Node node, int i)
+        /// <summary>Висящий столб дуги. Где ему быть, решает ShoreTide.</summary>
+        private void Stepping(ShoreDrift.Node node, int i)
         {
             Transform home = Loose("Висящий столб", new Vector3(-900f - i * 40f, 0f, 0f), Quaternion.identity);
             Pour(StoneSlab(seed * 17 + i), home, true);
             Rigid(home);
-            ShorePose onA = node.Stones[i], onB = node.Local.Inverse * node.Stones[i];
-            float share = (i + 1f) / (node.Stones.Count + 1f);
             int own = seed * 53 + i;
-            Space.Bodies.Add(new ShoreBody
-            {
-                Name = "Столб " + (i + 1), Home = home, Half = new Vector2(3f, 3f), Reach = 10f, Near = 6.5f,
-                Path = time => ShorePose.Blend(a.Now * onA, b.Now * onB, share) * ShoreDrift.Sway(time * 1.6f, own, 0.5f, new Vector3(5f, 3f, 5f), Vector3.zero),
-            });
+            var stone = new ShoreBody { Name = "Столб " + (i + 1), Home = home, Half = new Vector2(3f, 3f), Reach = 10f, Near = 6.5f, Arc = node };
+            stone.Path = time => Tide.Stone(node, i, stone) * ShoreDrift.Sway(time * 1.6f, own, 0.5f, new Vector3(5f, 3f, 5f), Vector3.zero);
+            Space.Bodies.Add(stone);
         }
 
         /// <summary>Обломки кружат вокруг кусков, каждый по своей орбите. До них не добраться.</summary>
@@ -315,6 +387,7 @@ namespace Musou
                 ShoreLayout.Spot spot = Layout.Spots[i];
                 ShoreSlab slab = Place(spot);
                 FindRefuges(spot, slab);
+                FindArena(spot, slab);
                 Vector2 half = spot.WorldHalf;
                 var box = new Bounds(spot.Center + Vector3.up * 9f, new Vector3(half.x * 2f + 4f, 28f, half.y * 2f + 4f));
                 if (any) bounds.Encapsulate(box);
@@ -491,11 +564,6 @@ namespace Musou
 
         // ───────── Героиня ─────────
 
-        private void Land(Vector3 at, ShoreDrift.Node next)
-        {
-            Land(at, new Vector3(next.Exit.At.x, 0f, next.Exit.At.y));
-        }
-
         /// <summary>Ставит её на первый кусок лицом к дороге дальше.</summary>
         private void Land(Vector3 at, Vector3 ahead)
         {
@@ -532,6 +600,12 @@ namespace Musou
                     if (Physics.CheckSphere(at + Vector3.up * 1.6f, 1.3f, 1, QueryTriggerInteraction.Ignore)) continue; // занято машиной или стеной
                     refuges.Add(new Refuge { At = local, Out = new Vector3(toVoid.x, 0f, toVoid.y).normalized, Home = home });
                 }
+        }
+
+        /// <summary>Место под испытание. На бродячих кусках испытаний нет: круг там не поместится.</summary>
+        private void FindArena(ShoreLayout.Spot spot, ShoreSlab slab)
+        {
+            if (!(spot.Piece is ShoreStray)) arenas.Add(ShoreArena.Find(spot.Piece, slab, Home(spot), runRules.radius, seed));
         }
 
         private static bool Even(ShoreSlab slab, int x, int z)

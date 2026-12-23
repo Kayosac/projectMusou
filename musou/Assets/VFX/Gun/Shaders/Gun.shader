@@ -85,8 +85,8 @@ Shader "Musou/Gun"
         if (i.look.z > 5.5)
         {
             float3 glint = GunGlint(i.uv, i.look.x, i.look.y, i.heat.y, float2(i.heat.z, i.look.w), i.heat.w);
-            float3 ray = lerp(_GunWhite.rgb, _GunFire.rgb * 1.3, smoothstep(0.3, 0.85, glint.y));
-            return float4((ray * glint.x + _GunFire.rgb * (glint.z * (1.0 - glint.x) * _GunShape.y * 0.7)) * i.heat.x, glint.x);
+            float3 ray = lerp(_GunWhite.rgb * 2.2, _GunFire.rgb * 2.0, smoothstep(0.25, 0.8, glint.y));
+            return float4((ray * glint.x + _GunFire.rgb * (glint.z * (1.0 - glint.x) * _GunShape.y * 1.5)) * i.heat.x, glint.x);
         }
         if (i.look.z > 4.5)
         {

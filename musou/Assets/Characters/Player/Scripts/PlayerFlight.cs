@@ -27,6 +27,8 @@ namespace Musou
         [SerializeField, Tooltip("За сколько секунд до земли начинать кувырок (под клип Jump_Flip)")] private float flipTime = 0.3f;
         [SerializeField, Tooltip("Падения короче этого, без прыжка, остаются без «пули»")] private float shortFall = 0.3f;
 
+        private const float Upright = 0.065f;
+
         private static readonly int LandingId = Animator.StringToHash("Landing");
 
         private PlayerController player;
@@ -37,6 +39,8 @@ namespace Musou
         private float pitch, spin, airTime;
         private bool landing;
         private float landingTime, landingLength, fromPitch, toPitch, fromSpin, toSpin;
+        private bool floated;
+        private float pitchRate, spinRateBack; // как быстро приём в воздухе ставит её прямо
 
         public float Pitch => pitch;
 
@@ -51,9 +55,11 @@ namespace Musou
         private void LateUpdate()
         {
             float dt = Time.deltaTime;
-            if (!player.IsAirborne || player.Floats) Settle(dt); // висит в прицеле: вся поза внутри клипа, модель стоит прямо
+            if (!player.IsAirborne || player.Floats) Settle(dt); // приём в воздухе или прицел: вся поза внутри клипа, модель стоит прямо
             else if (landing) Flip(dt);
             else Fly(dt);
+
+            floated = player.Floats;
 
             Quaternion tilt = Quaternion.AngleAxis(pitch, Vector3.right) * Quaternion.AngleAxis(spin, Vector3.up);
             Vector3 pivot = Vector3.up * pivotHeight;
@@ -113,9 +119,16 @@ namespace Musou
                 animator.SetBool(LandingId, false);
             }
             airTime = 0f;
+            if (player.Floats && !floated)
+            {
+                // Все сальто и обороты внутри клипа приёма, а он ждёт прямую модель: за 0,065 с, откуда бы ни крутилась.
+                pitchRate = Mathf.Max(Mathf.Abs(Mathf.DeltaAngle(0f, pitch)) / Upright, 1400f);
+                spinRateBack = Mathf.Max(Mathf.Abs(Mathf.DeltaAngle(0f, spin)) / Upright, 1400f);
+            }
+            else if (!player.Floats) pitchRate = spinRateBack = 1400f;
             // Обычно тут уже целое число оборотов. Остаток бывает, если земля оказалась ближе, чем ждали.
-            pitch = Mathf.MoveTowards(Mathf.DeltaAngle(0f, pitch), player.Floats ? combat.Pitch : 0f, 1400f * dt);
-            spin = Mathf.MoveTowards(Mathf.DeltaAngle(0f, spin), 0f, 1400f * dt);
+            pitch = Mathf.MoveTowards(Mathf.DeltaAngle(0f, pitch), player.Floats ? combat.Pitch : 0f, pitchRate * dt);
+            spin = Mathf.MoveTowards(Mathf.DeltaAngle(0f, spin), 0f, spinRateBack * dt);
         }
     }
 }

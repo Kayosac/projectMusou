@@ -6,6 +6,7 @@ namespace Musou
     /// <summary>
     /// Расчленёнка: настройки и заранее нарезанная модель врага. Лежит в Resources и подхватывается сама в любой сцене.
     /// Режет EnemyCutsBaker, сразу после запекания толпы. Настройки при этом сохраняются. В игре куски ведёт EnemyPieces.
+    /// Нарезанные модели лежат отдельно, у каждого облика свой файл в папке Cuts.
     /// </summary>
     [PreferBinarySerialization]
     public sealed class EnemyCuts : ScriptableObject
@@ -37,7 +38,7 @@ namespace Musou
             public Mesh[] off;
             /// <summary>Голова, рука, нога: жёсткий кусок. Начало координат в его середине, оси как у кости.</summary>
             public Mesh piece;
-            /// <summary>Материал каждого сабмеша куска, номером в pieceMaterials.</summary>
+            /// <summary>Материал каждого сабмеша куска, номером в EnemyGuiseCuts.materials.</summary>
             public int[] pieceParts;
             /// <summary>Середина куска, середина среза и направление от тела. Всё в осях кости, метры.</summary>
             public Vector3 middle, stump, away;
@@ -66,14 +67,16 @@ namespace Musou
             new Strike { name = "Katana_4", heavy = true }, new Strike { name = "Katana_Throw", heavy = true }, new Strike { name = "Katana_Catch", heavy = true },
             new Strike { name = "Katana_Flurry", heavy = true, slow = true }, new Strike { name = "Katana_Reply", heavy = true, slow = true },
             new Strike { name = "Draft", heavy = true, slow = true },
+            new Strike { name = "Air_Launch", heavy = true }, new Strike { name = "Air_Launch_Run", heavy = true }, new Strike { name = "Air_1", heavy = true },
+            new Strike { name = "Air_2" },
         };
 
         [Header("Служебное, собирается само")]
-        public Animator model;
+        public EnemyGuiseCuts[] guises = Array.Empty<EnemyGuiseCuts>();
+        /// <summary>Доли обликов: по ним готовится запас половин.</summary>
+        public EnemyGuises list;
         /// <summary>Срез. Цвет берёт из книги крови.</summary>
         public Material flesh;
-        public Material[] pieceMaterials;
-        [HideInInspector] public Cut[] cuts = Array.Empty<Cut>();
         public BloodEffect pieceFall;
         [HideInInspector] public int version;
 

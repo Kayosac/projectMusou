@@ -414,11 +414,12 @@ namespace Musou.EditorTools
                 attack.motion = LoadClip(combat[i].name);
                 // Поза до самого конца клипа (hold равен seconds) значит, что дальше ведёт код: сам аниматор из неё не уходит.
                 bool ends = !combat[i].loop && combat[i].hold < combat[i].seconds - 0.001f;
-                if (combat[i].name.StartsWith("Air_") && combat[i].name != "Air_Nail_Land")
+                if (combat[i].name == "Gun_1_Jump" || (combat[i].name.StartsWith("Air_") && combat[i].name != "Air_Nail_Land"))
                 {
-                    // Бьёт на лету: отрыв от земли её не прерывает, а касание прерывает. «Гвоздь» ведёт в землю код.
-                    if (!combat[i].name.StartsWith("Air_Nail")) Link(attack, jumpLand, 0.05f).AddCondition(AnimatorConditionMode.If, 0f, "Grounded");
-                    if (ends) Link(attack, jumpAir, 0.05f, 1f - 0.05f / combat[i].seconds);
+                    // Бьёт на лету: отрыв от земли её не прерывает. «Взмыв» начинается с земли, «Воздух 1» может от неё оттолкнуться,
+                    // поэтому касание у ударов ловит код. Прицел в воздухе касание прерывает само.
+                    if (combat[i].name.StartsWith("Air_Aim")) Link(attack, jumpLand, 0.05f).AddCondition(AnimatorConditionMode.If, 0f, "Grounded");
+                    if (ends || combat[i].name == "Gun_1_Jump") Link(attack, jumpAir, 0.05f, 1f - 0.05f / combat[i].seconds);
                     continue;
                 }
                 Link(attack, jumpStart, 0.04f).AddCondition(AnimatorConditionMode.If, 0f, "Jump");

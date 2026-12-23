@@ -20,6 +20,7 @@ namespace Musou
             new GunShotLook { strike = "Gun_Nail", size = 1.3f, reach = 0.8f, petals = 5, spread = 68f, sparks = 12, trace = 0.05f, exit = 0f, light = 1.6f },
             new GunShotLook { strike = "Draft_Shot", size = 1.3f, reach = 1.3f, petals = 3, spread = 36f, sparks = 10, trace = 0.05f, exit = 0f, light = 1.3f },
             new GunShotLook { strike = "Air_Rain", size = 1f, reach = 1.25f, petals = 2, spread = 38f, sparks = 5, trace = 0.045f, exit = 0f, light = 1f },
+            new GunShotLook { strike = "Robot_Gun", size = 0.42f, reach = 1.3f, petals = 2, spread = 34f, sparks = 2, trace = 0.03f, exit = 0f, light = 0.16f },
             new GunShotLook { strike = "Aim_Shot", size = 1.9f, reach = 2f, petals = 4, spread = 24f, sparks = 14, trace = 0.1f, exit = 0f, light = 2.2f },
         };
 
@@ -37,7 +38,7 @@ namespace Musou
         [Range(0, 30), Tooltip("Сколько врагов горит одновременно")] public int burning = 10;
 
         [Header("Предвестник удара врага")]
-        [Range(0f, 3f), Tooltip("Размах звезды у груди врага перед самым ударом, м. 0 — без неё. Когда загорается, задаёт EnemyBody")] public float omen = 0.7f;
+        [Range(0f, 3f), Tooltip("Размах звезды у головы врага, когда она раскрылась, м. 0 — без неё. Когда загорается, задаёт EnemyBody")] public float omen = 0.35f;
 
         [Header("Цвета")]
         [ColorUsage(false), Tooltip("Середина вспышки")] public Color white = Color.white;

@@ -4,7 +4,7 @@ using UnityEngine.UI;
 namespace Musou
 {
     /// <summary>
-    /// Перекрестие: просто четыре белые палки, без контура, точки и смены цвета. Влетают из-за краёв кадра, по дуге сходятся
+    /// Перекрестие: просто четыре кремовые палки, без контура, точки и смены цвета. Влетают из-за краёв кадра, по дуге сходятся
     /// к центру и дальше не спеша крутятся против часовой. От выстрела разлетаются.
     /// Ставить в сцену ничего не нужно: появляется сам там, где есть PlayerAim.
     /// </summary>
@@ -68,7 +68,7 @@ namespace Musou
             var tick = new GameObject("Tick", typeof(RectTransform));
             tick.transform.SetParent(transform, false);
             var image = tick.AddComponent<Image>();
-            image.color = Color.white;
+            image.color = UiPalette.Cream;
             image.raycastTarget = false;
             return (RectTransform)tick.transform;
         }

@@ -106,6 +106,11 @@ namespace Musou.EditorTools
                 A(Wound(200, 900, 180f, 42f, 4f, 18f, s => { s.turn = V(-48f, 0f, 0f); s.size = R(0.006f, 0.055f); s.thick = R(0.015f, 0.055f); s.radius = 0.7f; }), Mist(350, 14f)),
                 A(Splat(5, 3f, 4.5f, s => { s.scatter = 1.8f; s.delay = 0.05f; s.stagger = 0.03f; }), Pool(7, 1.8f, 3f, 1.4f, s => { s.scatter = 3.2f; s.delay = 0.3f; }), Trail(24, 0.18f, 0.34f, 10f, s => { s.scatter = 5.5f; s.delay = 0.45f; s.stagger = 0.012f; })));
 
+            Add("Boil_Burst", "Лопнул нарыв. Во все стороны и низким кольцом по земле, дальше лужа на месте врага. Ставить в середину нарыва",
+                A(Wound(150, 650, 180f, 55f, 4f, 17f, s => { s.name = "Во все стороны"; s.turn = V(-26f, 0f, 0f); s.radius = 0.2f; s.size = R(0.006f, 0.055f); s.thick = R(0.014f, 0.055f); }),
+                  Wound(60, 260, 180f, 6f, 8f, 19f, s => { s.name = "Кольцо по земле"; s.turn = V(-7f, 0f, 0f); s.offset = V(0f, -0.6f, 0f); s.radius = 0.3f; s.drag = 1.1f; }), Mist(380, 14f)),
+                A(Splat(3, 2.4f, 3.6f, s => { s.scatter = 0.9f; s.delay = 0.05f; s.stagger = 0.03f; }), Pool(3, 1.6f, 2.4f, 1.4f, s => { s.scatter = 1.3f; s.delay = 0.25f; }), Trail(18, 0.16f, 0.3f, 10f, s => { s.scatter = 4.2f; s.delay = 0.3f; s.stagger = 0.01f; })));
+
             // ───────── Воздух ─────────
             Add("Air1_Wound", "Воздух, рез в закрутке. Поднимается винтом вокруг тела",
                 A(Blade(36, 90, 0.55f, 620f, 0.14f, 2f, 7f, s => { s.turn = V(-14f, 0f, 0f); s.line = V(0f, 1.2f, 0f); s.whip = 0.75f; })),
@@ -172,7 +177,7 @@ namespace Musou.EditorTools
                 M("Gun_Shot", -1, null, "Shot_Hip_Wound", "Kill_Fountain", cut: 0f),
                 M("Draft", -1, "Draught_Swing", "Draught_Wound", "Kill_Fountain", 0f, 1.0f, 1.0f),
                 M("Draft_Katana", -1, "Katana2_Swing", "Katana2_Wound", "Kill_Fountain", 0f, 1.05f, 1.05f, 0.34f, 62f),
-                // Дальше клипов ещё нет. Когда появятся, в «name» впишите имя состояния аниматора.
+                // «name» это имя состояния аниматора. У «Мусоу» клипа ещё нет.
                 M("Gun_0", -1, null, "Shot_Hip_Wound", "Kill_Fountain", cut: 0f),
                 M("Gun_1", -1, null, "Shot_Up_Wound", "Kill_Fountain", 0f, 1.45f, cut: 0f),
                 M("Gun_2", -1, null, "Shot_Hip_Wound", "Kill_Fountain", cut: 0f),
@@ -180,11 +185,15 @@ namespace Musou.EditorTools
                 M("Gun_3", 1, null, "Shot_Close_Wound", "Kill_Burst", cut: 0f),
                 M("Aim_Shot", -1, null, "Shot_Close_Wound", "Kill_Burst", cut: 0f),
                 M("Gun_4", -1, "Curtain_Swing", "Shot_Close_Wound", "Kill_Burst", cut: 0f),
-                M("Воздух 1", -1, null, "Air1_Wound", "Kill_Fountain", 0f, 0.9f),
-                M("Воздух 2", -1, null, "Air2_Wound", "Kill_Fountain", 0f, 1.0f),
-                M("Воздух 3", -1, null, "Air3_Wound", "Kill_Burst", 0f, 1.0f),
-                M("Дождь", -1, null, "Rain_Wound", "Kill_Fountain", 0f, 1.3f, cut: 0f),
-                M("Гвоздь", -1, "Nail_Swing", "Kick_Wound", "Kill_Burst", cut: 0f),
+                M("Air_1", -1, null, "Air1_Wound", "Kill_Fountain", 0f, 0.9f),
+                M("Air_Launch", -1, null, "Air1_Wound", "Kill_Fountain", 0f, 0.9f),
+                M("Air_Launch_Run", -1, null, "Air1_Wound", "Kill_Fountain", 0f, 0.9f),
+                M("Air_2", -1, null, "Air2_Wound", "Kill_Fountain", 0f, 1.0f),
+                M("Air_3", -1, null, "Air3_Wound", "Kill_Burst", 0f, 1.0f),
+                M("Air_Slam", -1, null, "Kick_Wound", "Kill_Fountain", 0f, 1.45f, cut: 0f),
+                M("Air_Rain", -1, null, "Rain_Wound", "Kill_Fountain", 0f, 1.3f, cut: 0f),
+                M("Air_Nail_Land", -1, "Nail_Swing", "Kick_Wound", "Kill_Burst", cut: 0f),
+                M("After_Fight", -1, "Blade_Flick", null, null, cut: 0f),
                 M("Мусоу", -1, "Red_Tide", "Katana4_Wound", "Kill_Burst"),
             };
         }

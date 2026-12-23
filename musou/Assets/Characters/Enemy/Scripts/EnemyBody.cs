@@ -4,13 +4,13 @@ using UnityEngine;
 
 namespace Musou
 {
-    /// <summary>Чем врага задели.</summary>
-    public enum HitBy { Weapon, Body }
+    /// <summary>Чем врага задели: оружием, телом героини на «Пуле» или другим врагом, которого она сбила (карточка «Кегли»).</summary>
+    public enum HitBy { Weapon, Body, Pin }
 
     /// <summary>
     /// Простой враг толпы: идёт на героиню, получает удары, летит, падает, умирает и через пару секунд возвращается.
     /// Коллайдеров у него нет: удары и толкотню считаем по списку All. Так дешевле для орды, и камера за толпу не цепляется.
-    /// Сам бьёт медленно и предупреждает: долгий замах, у груди медленно разгорается звезда и бахает вместе с ударом. Урона пока нет, у героини нет ни здоровья, ни клипа «получила удар».
+    /// Сам бьёт медленно и предупреждает: долгий замах, у головы разгорается звезда и горит, пока можно увернуться. Урона пока нет, у героини нет ни здоровья, ни клипа «получила удар».
     /// Живёт по WorldTime: после уклонения «Сквозь» враги вязнут, а героиня нет.
     /// Если врага ведёт толпа (EnemyCrowd), ходит за него она, а удар, полёт, падение и смерть остаются здесь.
     /// </summary>
@@ -52,8 +52,8 @@ namespace Musou
         [Header("Удар")]
         [SerializeField, Tooltip("Бьют одновременно не больше стольких. 0 — не бьёт никто")] private int atOnce = 3;
         [SerializeField, Tooltip("Сколько секунд замахивается. 1,2 — как в клипе, меньше — быстрее клипа")] private float windup = 1.1f;
-        [SerializeField, Tooltip("За сколько секунд до удара у груди врага рождается искра. Дальше она медленно разгорается в звезду и вспыхивает вместе с ударом")] private float omen = 0.95f;
-        [SerializeField, Tooltip("За сколько секунд до удара перекат уже считается уклонением «Сквозь». В этот миг у звезды выстреливают боковые лучи")] private float dodge = 0.45f;
+        [SerializeField, Tooltip("За сколько секунд до удара у головы врага рождается искра. Дальше она разгорается в звезду и гаснет, когда уворачиваться поздно")] private float omen = 0.65f;
+        [SerializeField, Tooltip("За сколько секунд до удара перекат уже считается уклонением «Сквозь». В этот миг звезда раскрывается во весь размер")] private float dodge = 0.45f;
         [SerializeField, Tooltip("За сколько секунд до удара враг перестаёт доворачиваться и шагает к героине")] private float cue = 0.35f;
         [SerializeField, Tooltip("Вместе с ударом шагает к героине не дальше этого, м. Крупный дальше")] private float lunge = 0.85f;
         [SerializeField, Tooltip("Кулак задевает героиню, если от центра до центра не больше этого, м. Руки в клипах длиной около метра. Крупный достаёт дальше")] private float blowReach = 1.2f;
@@ -81,8 +81,11 @@ namespace Musou
         private State state;
         private int left;
         private float timer, frozen, resting, leap, myRing, myPace;
+        private Transform head, neck;
         private bool omened, cued, struck, dragged;
         private float pull; // с каким ускорением падает, пока его не сбили
+        private float climb, hang; // взлетает рывком: чем тормозит вместо тяжести, м/с², и сколько потом висит, с
+        private System.Action<EnemyBody> slam; // вбит в землю: кого позвать, когда долетит
 
         public bool IsAlive => left > 0 && state != State.Gone && !Buried;
         /// <summary>Тело ещё можно подбить, пока оно в воздухе, даже если враг уже мёртв.</summary>
@@ -93,6 +96,8 @@ namespace Musou
         /// <summary>Удар ещё не отпустил. Толпа в это время врага не трогает.</summary>
         public bool IsBusy => state != State.Stand || frozen > 0f;
         public bool IsOnFeet => state == State.Stand || state == State.Stagger || state == State.Swing;
+        /// <summary>В воздухе: подброшен, падает или висит.</summary>
+        public bool IsAloft => state == State.Air;
         public bool IsGone => state == State.Gone;
         /// <summary>
         /// Падает с соседнего куска сам, а не от удара, и пока не задет. Долетел целым — остаётся true, но уже не IsBusy:
@@ -109,8 +114,15 @@ namespace Musou
         public float Ripe => 1f - Mathf.Clamp01(timer / Mathf.Max(omen, 0.05f));
         /// <summary>Удар только что прилетел, попал он или нет.</summary>
         public bool HasStruck => state == State.Swing && struck;
-        /// <summary>Где горит предвестник удара: в одной точке перед грудью, за руками не бегает.</summary>
-        public Vector3 OmenAt => transform.position + (Vector3.up * 1.4f + transform.forward * 0.35f) * transform.localScale.y;
+        /// <summary>Удар прилетел и достал героиню.</summary>
+        public bool HasLanded { get; private set; }
+        /// <summary>За сколько секунд до удара рождается звезда.</summary>
+        public float OmenFrom => omen;
+        /// <summary>Если ничего не изменится, удар придётся по героине.</summary>
+        public bool WillLand => heroine != null && !heroine.Dashing && Reaches(hero.position, 0f);
+        /// <summary>Середина головы.</summary>
+        public Vector3 HeadAt => head == null ? transform.position + Vector3.up * (1.7f * transform.localScale.y)
+            : head.position + (neck != null ? (head.position - neck.position).normalized : Vector3.up) * (0.1f * transform.localScale.y);
         /// <summary>Замахивается: удар или пуля сейчас собьют ему замах.</summary>
         public bool IsSwinging => state == State.Swing && !struck;
         /// <summary>Вылезает из земли или стены. Ставит толпа. Удар в это время вышибает врага наружу, на спину.</summary>
@@ -131,11 +143,13 @@ namespace Musou
         public HitBy KilledBy { get; private set; }
         /// <summary>Кого-то убили. Приходит сразу после удара, тело ещё на месте.</summary>
         public static event System.Action<EnemyBody> Killed;
+        /// <summary>Шанс, что удар снимет вдвое больше: карточка «Двойной удар». Общий для героини и роботов, ставит PlayerUpgrades.</summary>
+        public static float DoubleChance { get; set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void Forget()
         {
-            nextSwing = 0f;
+            nextSwing = DoubleChance = 0f;
             Killed = null;
             spotFrame = swingFrame = -1;
             System.Array.Clear(standing, 0, standing.Length);
@@ -168,6 +182,8 @@ namespace Musou
             myRing = Random.Range(ring.x, ring.y);
             myPace = Random.Range(0.85f, 1.2f);
             resting = Random.Range(0.3f, rest.y);
+            head = animator.GetBoneTransform(HumanBodyBones.Head);
+            neck = animator.GetBoneTransform(HumanBodyBones.Neck);
         }
 
         private void Start()
@@ -187,8 +203,11 @@ namespace Musou
         /// <param name="way">Куда сносит, по земле, длина 1.</param>
         public void TakeHit(Vector3 way, int damage, float push, float lift, float freeze, HitBy by = HitBy.Weapon)
         {
+            if (damage > 0 && DoubleChance > 0f && Random.value < DoubleChance) damage *= 2;
             bool wasAlive = left > 0;
             dragged = Diving = false;
+            climb = hang = 0f;
+            slam = null;
             // Замах только начался, аниматор ещё перетекает в него и сам на удар не отзовётся: переключаем напрямую.
             bool early = state == State.Swing && timer > windup - SwingBlend - 0.05f;
             left -= damage;
@@ -239,6 +258,46 @@ namespace Musou
             if (dying) Killed?.Invoke(this);
         }
 
+        /// <summary>
+        /// Взлетает рывком на height метров за seconds и зависает наверху не дольше wait секунд: ждёт следующего удара.
+        /// along — скорость по земле, м/с. Звать сразу после TakeHit, который его подбросил. Крупный остался на ногах, его это не касается.
+        /// </summary>
+        public void Loft(Vector3 along, float height, float seconds, float wait)
+        {
+            if (state != State.Air) return;
+            float speed = 2f * height / Mathf.Max(seconds, 0.05f);
+            climb = speed / Mathf.Max(seconds, 0.05f);
+            velocity = along + Vector3.up * speed;
+            hang = wait;
+        }
+
+        /// <summary>К нему уже летит следующий удар: долетит до верхней точки и повисит столько секунд. Падающий останавливается.</summary>
+        public void Await(float seconds)
+        {
+            if (state != State.Air) return;
+            Diving = false;
+            hang = Mathf.Max(hang, seconds);
+        }
+
+        /// <summary>Едет на клинке по воздуху: место задаёт код боя. Звать каждый кадр, перестали звать — ещё миг висит и падает.</summary>
+        public void Haul(Vector3 at)
+        {
+            if (state != State.Air) return;
+            transform.position = at;
+            velocity = Vector3.zero;
+            climb = 0f;
+            hang = Mathf.Max(hang, 0.15f);
+        }
+
+        /// <summary>Вбит вниз. Когда ударится о землю, позовёт landed.</summary>
+        public void Slam(Vector3 along, float speed, System.Action<EnemyBody> landed)
+        {
+            if (state != State.Air) return;
+            climb = hang = 0f;
+            velocity = along + Vector3.down * speed;
+            slam = landed;
+        }
+
         /// <summary>Летит к героине с соседнего куска. Попали — дальше обычный полёт от удара, не попали — приземлится на ноги.</summary>
         /// <param name="down">Ускорение вниз, м/с². Его подбирают так, чтобы он упал точно, куда метил.</param>
         public void Dive(Vector3 speed, float down)
@@ -278,6 +337,7 @@ namespace Musou
 
         private void Update()
         {
+            if (Time.deltaTime <= 0f) return; // пауза: в хитстопе он дрожал бы, пока открыто окно
             using ProfilerMarker.AutoScope time = UpdateTime.Auto();
             float pace = WorldTime.Pace, dt = Time.deltaTime * pace;
             if (frozen > 0f)
@@ -375,7 +435,7 @@ namespace Musou
             swings++;
             timer = windup;
             leap = 0f;
-            omened = cued = struck = false;
+            omened = cued = struck = HasLanded = false;
             // Подошёл с разбега: тормозит, пока заносит руки, а не встаёт как вкопанный.
             if (Led) velocity = Vector3.ClampMagnitude(Going, 3f);
             animator.SetFloat(AttackRateId, (ClipContact - ClipFrom) / Mathf.Max(windup, 0.1f));
@@ -383,7 +443,7 @@ namespace Musou
             frames.Snap(false); // клип и таймер удара должны тронуться вместе
         }
 
-        /// <summary>Замах со звездой у груди, шаг с ударом, потом долго приходит в себя. Последние cue секунд он уже не доворачивает.</summary>
+        /// <summary>Замах со звездой у головы, шаг с ударом, потом долго приходит в себя. Последние cue секунд он уже не доворачивает.</summary>
         private void Swing(float dt)
         {
             float before = Stepped(timer);
@@ -413,7 +473,7 @@ namespace Musou
                 struck = true;
                 animator.SetFloat(AttackRateId, 1f);
                 frames.Snap(false); // поза касания обязана попасть на экран вместе с ударом
-                if (Reaches(hero.position, 0f)) heroine.TakeBlow(transform.forward, IsBig);
+                HasLanded = Reaches(hero.position, 0f) && heroine.TakeBlow(transform.forward, IsBig);
             }
             // Соседей вокруг живого места расставляет толпа, сам он от них не пятится: иначе его увозит посреди удара.
             Crowd(!Led);
@@ -531,7 +591,15 @@ namespace Musou
         private void Fly(float dt)
         {
             Vector3 before = velocity;
-            velocity.y -= (Diving ? pull : Gravity) * dt;
+            if (!Diving && climb > 0f && before.y > 0f) velocity.y = Mathf.Max(before.y - climb * dt, 0f);
+            else if (!Diving && hang > 0f && before.y > 0f) velocity.y = Mathf.Max(before.y - Gravity * dt, 0f);
+            else if (!Diving && hang > 0f)
+            {
+                hang -= dt;
+                climb = 0f;
+                velocity *= Mathf.Exp(-12f * dt); // висит
+            }
+            else velocity.y -= (Diving ? pull : Gravity) * dt;
             Vector3 move = (before + velocity) * (0.5f * dt);
             var along = new Vector3(move.x, 0f, move.z);
             if (Blocked(along))
@@ -540,12 +608,11 @@ namespace Musou
                 velocity.x = velocity.z = 0f;
             }
             Vector3 next = transform.position + along + Vector3.up * move.y;
-            bool landing = velocity.y <= 0f && Ground(next, out float floor) && next.y <= floor;
-            if (landing)
-            {
-                Ground(next, out floor);
-                next.y = floor;
-            }
+            // Землю ищем от того места, где он сейчас: вбитый вниз за кадр пролетает больше метра и проскочил бы под неё.
+            Vector3 probe = next;
+            probe.y = Mathf.Max(next.y, transform.position.y);
+            bool landing = Ground(probe, out float floor) && velocity.y <= 0f && next.y <= floor;
+            if (landing) next.y = floor;
             transform.position = next;
             if (next.y < home.y - 40f) Vanish(); // улетел за край уровня
             if (!landing) return;
@@ -561,6 +628,9 @@ namespace Musou
             frames.Snap(true);
             state = left > 0 ? State.Down : State.Dead;
             timer = left > 0 ? FallSeconds + GetUpSeconds : 1.6f;
+            System.Action<EnemyBody> tell = slam;
+            slam = null;
+            tell?.Invoke(this);
         }
 
         /// <summary>Шаг по земле. Не лезет на стены и не сходит с обрывов.</summary>
@@ -619,6 +689,7 @@ namespace Musou
         {
             model.localPosition = modelRest;
             state = State.Gone;
+            slam = null;
             timer = respawn;
             transform.localScale = Vector3.zero;
         }

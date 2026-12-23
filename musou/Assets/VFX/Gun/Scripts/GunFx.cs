@@ -20,9 +20,12 @@ namespace Musou
             public Transform gun;
             public Vector3 tip, end;
             public float reach; // больше нуля — летит вдоль ствола, а не в точку
+            public bool bounced; // отскочила от врага: огня у ствола нет
         }
 
         private struct Boom { public Vector3 at; public float radius; }
+
+        private const float OmenAside = 0.17f; // насколько звезда правее и выше середины головы, м
 
         private sealed class Sign
         {
@@ -122,6 +125,18 @@ namespace Musou
             instance.shots.Add(new Shot { strike = instance.Strike, gun = gun, tip = gun != null ? Quaternion.Inverse(gun.rotation) * (from - gun.position) : from, end = end });
         }
 
+        /// <summary>Стреляет не героиня: вид берётся из таблицы по этому имени, а не по её удару.</summary>
+        public static void Fire(string look, Transform gun, Vector3 tip, Vector3 end)
+        {
+            if (instance != null) instance.shots.Add(new Shot { strike = look, gun = gun, tip = tip, end = end });
+        }
+
+        /// <summary>Пуля отскочила от одного врага в другого: только след и попадание.</summary>
+        public static void Bounce(Vector3 from, Vector3 end)
+        {
+            if (instance != null) instance.shots.Add(new Shot { strike = "Gun_0", tip = from, end = end, bounced = true });
+        }
+
         /// <summary>Ствол чиркает по клинку. Звать каждый кадр.</summary>
         public static void Scrape() { if (instance != null) instance.scraping = true; }
 
@@ -141,13 +156,14 @@ namespace Musou
         }
 
         /// <summary>
-        /// Враг замахнулся: у груди рождается искра, разгорается в тонкую звезду и вспыхивает вместе с ударом. Звать один раз.
+        /// Враг замахнулся: у головы рождается искра и разгорается в тонкую звезду.
+        /// Горит, пока ещё можно увернуться: удар дошёл до героини — её уже нет, мимо — вспышка. Звать один раз.
         /// Дальше сам следит за врагом: собьют замах — погаснет.
         /// </summary>
         public static void Omen(EnemyBody owner)
         {
             if (instance == null || instance.look.omen <= 0f) return;
-            var sign = new Sign { owner = owner, at = owner.OmenAt, seed = Random.Range(0.01f, 0.99f) };
+            var sign = new Sign { owner = owner, at = Corner(owner), seed = Random.Range(0.01f, 0.99f) };
             instance.signs.Add(sign);
             instance.system.Sim.OmenBorn(sign.at, instance.look.omen * owner.transform.localScale.y, sign.seed);
         }
@@ -186,8 +202,8 @@ namespace Musou
             float distance = way.magnitude;
             way = distance > 0.05f ? way / distance : barrel;
             // Огонь бьёт по стволу, а если пуля летит почти туда же, то по пуле.
-            system.Sim.Muzzle(from, Vector3.Angle(way, barrel) < 40f ? way : barrel, view);
-            if (view.exit > 0f) system.Sim.Exit(from + way * 0.55f, way, view.exit);
+            if (!shot.bounced) system.Sim.Muzzle(from, Vector3.Angle(way, barrel) < 40f ? way : barrel, view);
+            if (view.exit > 0f && !shot.bounced) system.Sim.Exit(from + way * 0.55f, way, view.exit);
 
             bool stone = Physics.Raycast(from, way, out RaycastHit wall, distance + 0.15f, 1, QueryTriggerInteraction.Ignore) && !wall.collider.CompareTag("Player");
             if (stone) end = wall.point;
@@ -263,17 +279,28 @@ namespace Musou
                 EnemyBody owner = sign.owner;
                 bool here = owner != null && owner.isActiveAndEnabled;
                 float size = here ? look.omen * owner.transform.localScale.y : look.omen;
-                if (here) sign.at = owner.OmenAt;
+                if (here) sign.at = Corner(owner);
                 if (here && owner.IsSwinging)
                 {
                     sign.ripe = owner.Ripe;
-                    system.Sim.Omen(sign.at, size, sign.ripe, owner.HitsIn, Mathf.Clamp01((owner.DodgeFrom - owner.HitsIn) / 0.1f), sign.seed, dt);
+                    system.Sim.Omen(sign.at, size, owner.HitsIn, owner.OmenFrom, owner.DodgeFrom, owner.WillLand, sign.seed, dt);
                     continue;
                 }
-                if (here && owner.HasStruck) system.Sim.OmenStrike(sign.at, size, owner.transform.forward, sign.seed);
+                if (here && owner.HasStruck)
+                {
+                    if (!owner.HasLanded) system.Sim.OmenStrike(sign.at, size, owner.transform.forward, sign.seed);
+                }
                 else system.Sim.OmenFade(sign.at, size, sign.ripe, sign.seed);
                 signs.RemoveAt(i);
             }
+        }
+
+        /// <summary>Правый верхний угол головы, каким его видит камера: с какой стороны ни смотри, звезда всегда там.</summary>
+        private static Vector3 Corner(EnemyBody owner)
+        {
+            Camera eye = Camera.main;
+            Vector3 right = eye != null ? eye.transform.right : Vector3.right, up = eye != null ? eye.transform.up : Vector3.up;
+            return owner.HeadAt + (right + up) * (OmenAside * owner.transform.localScale.y);
         }
 
         private void Torches(float dt)

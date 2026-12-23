@@ -203,50 +203,52 @@ namespace Musou
 
         // ───────── Предвестник удара врага ─────────
 
-        /// <summary>Искра, с которой блик рождается. size — размах готовой звезды, м.</summary>
+        /// <summary>Крошечная быстрая искра, с которой блик рождается. size — размах готовой звезды, м.</summary>
         public void OmenBorn(float3 at, float size, float seed)
         {
-            AddGlint(at, size * 0.5f, 0.55f, 0.55f, 0.2f, seed, 0f);
+            AddGlint(at, size * 0.5f, 0.45f, 0.35f, 0.08f, seed, 0f, 0.5f);
         }
 
         /// <summary>
-        /// Искра медленно разгорается в тонкую звезду и стягивает к себе черты из воздуха. Рисуется заново каждый кадр.
-        /// ripe 0…1 — сколько пройдено до удара, left — сколько секунд осталось, open 0…1 — окно уклонения раскрылось.
+        /// Искра разгорается в тонкую звезду и стягивает к себе черты из воздуха. Рисуется заново каждый кадр.
+        /// left — сколько секунд до удара, whole — за сколько родилась, window — с какой секунды можно уклониться.
+        /// lands — удар придётся по героине: тогда к его приходу звезды уже нет, и это значит «поздно». Иначе она горит до конца.
         /// </summary>
-        public void Omen(float3 at, float size, float ripe, float left, float open, float seed, float dt)
+        public void Omen(float3 at, float size, float left, float whole, float window, bool lands, float seed, float dt)
         {
-            // Сперва точка, она медленно вытягивается в лучи, а боковые выстреливают, когда уже пора уходить. Перед самым ударом звезда сжимается.
-            float half = size * 0.5f, tight = math.lerp(0.35f, 1f, math.saturate(left / 0.06f)), jump = open * (1f + 0.35f * math.sin(open * math.PI));
-            float tall = 0.2f + 0.58f * math.pow(ripe, 1.1f) + 0.12f * jump, side = 0.16f + 0.38f * math.pow(ripe, 1.1f) + 0.36f * jump;
-            AddGlint(at, half, tall * tight, side * tight, 0f, seed, ripe);
+            // Сперва точка быстро вытягивается в лучи, потом они выстреливают во всю длину: пора уходить.
+            float grown = math.saturate((whole - left) / math.max(whole - window, 0.05f)), open = math.saturate((window - left) / 0.08f);
+            float jump = open * (1f + 0.3f * math.sin(open * math.PI)), gone = lands ? math.smoothstep(0f, 0.1f, left) : 1f;
+            float half = size * 0.5f, tall = 0.16f + 0.4f * grown + 0.42f * jump, side = 0.14f + 0.26f * grown + 0.42f * jump;
+            if (gone > 0.02f) AddGlint(at, half, math.min(tall, 1f) * gone, side * gone, 0f, seed, whole - left, math.lerp(0.5f, 1f, open) * math.lerp(0.3f, 1f, gone));
 
-            gatherDebt += dt * (5f + 20f * ripe) * Sparks;
-            for (; gatherDebt >= 1f && left > 0.12f; gatherDebt -= 1f)
+            gatherDebt += dt * (6f + 12f * grown) * Sparks;
+            for (; gatherDebt >= 1f && left > 0.15f; gatherDebt -= 1f)
             {
                 float3 from = random.NextFloat3Direction();
-                float far = half * random.NextFloat(0.9f, 1.5f), life = random.NextFloat(0.12f, 0.18f);
-                Add(new Bit { kind = Kind.Line, at = at + from * far, way = -from, velocity = from * (-far * 0.85f / life), length = new float2(0.03f, 0.1f) * math.sqrt(size), width = new float2(0.003f, 0.008f), heat = new float2(0.5f, 1f), life = life, floor = float.NegativeInfinity, layer = 0.3f, world = true });
+                float far = half * random.NextFloat(1.1f, 1.7f), life = random.NextFloat(0.08f, 0.13f);
+                Add(new Bit { kind = Kind.Line, at = at + from * far, way = -from, velocity = from * (-far * 0.85f / life), length = new float2(0.03f, 0.1f) * math.sqrt(size), width = new float2(0.002f, 0.006f), heat = new float2(0.5f, 1f), life = life, floor = float.NegativeInfinity, layer = 0.3f, world = true });
             }
             gatherDebt = math.min(gatherDebt, 1f);
-            if (HeldCount < Held.Length) Held[HeldCount++] = new Flash { at = at, power = 0.04f + 0.22f * ripe * ripe + 0.08f * open, range = 3f };
+            if (HeldCount < Held.Length) Held[HeldCount++] = new Flash { at = at, power = (0.03f + 0.05f * grown + 0.12f * open) * gone, range = 2.5f };
         }
 
-        /// <summary>Удар: лучи хлещут во всю длину и истончаются до волоска. way — куда бил.</summary>
+        /// <summary>Удар пришёлся мимо: лучи хлещут во всю длину и истончаются до волоска. way — куда бил.</summary>
         public void OmenStrike(float3 at, float size, float3 way, float seed)
         {
             AddGlint(at, size, 1f, 0.75f, 0.22f, seed, 0f);
-            for (int i = Round(7f * Sparks); i > 0; i--) Spark(at, math.normalize(way * 0.6f + random.NextFloat3Direction()), random.NextFloat(4f, 9f), random.NextFloat(0.1f, 0.22f), true);
-            Light(at, 0.9f, 4f, 0.14f);
+            for (int i = Round(7f * Sparks); i > 0; i--) Spark(at, math.normalize(way * 0.6f + random.NextFloat3Direction()), random.NextFloat(3f, 7f), random.NextFloat(0.08f, 0.18f), true);
+            Light(at, 0.5f, 3f, 0.14f);
         }
 
-        /// <summary>Замах сбили: искра гаснет, не раскрывшись.</summary>
-        public void OmenFade(float3 at, float size, float ripe, float seed)
+        /// <summary>Замах сбили: искра гаснет, не раскрывшись. grown 0…1 — насколько успела вырасти.</summary>
+        public void OmenFade(float3 at, float size, float grown, float seed)
         {
-            AddGlint(at, size * 0.5f, 0.12f + 0.63f * math.pow(ripe, 1.1f), 0.1f + 0.42f * math.pow(ripe, 1.1f), 0.12f, seed, 0f);
+            AddGlint(at, size * 0.5f, 0.16f + 0.8f * grown, 0.14f + 0.6f * grown, 0.1f, seed, 0f);
         }
 
-        private void AddGlint(float3 at, float half, float tall, float side, float life, float seed, float age) =>
-            Add(new Bit { kind = Kind.Glint, at = at, way = new float3(0f, 1f, 0f), length = half, width = half, heat = 1f, extra = tall, lit = side, thin = 0.014f * math.sqrt(half / 0.25f) / half, life = life, seed = seed, age = age, layer = 4f, world = true });
+        private void AddGlint(float3 at, float half, float tall, float side, float life, float seed, float age, float thick = 1f) =>
+            Add(new Bit { kind = Kind.Glint, at = at, way = new float3(0f, 1f, 0f), length = half, width = half, heat = 1f, extra = tall, lit = side, thin = 0.0135f * thick * math.sqrt(half / 0.25f) / half, life = life, seed = seed, age = age, layer = 4f, world = true });
 
         // ───────── Взрыв ─────────
 

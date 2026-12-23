@@ -11,14 +11,15 @@ using UnityEngine.Rendering.HighDefinition;
 namespace Musou.EditorTools
 {
     /// <summary>
-    /// Нарезает врага на куски для EnemyPieces. Берёт облегчённую модель, которую готовит EnemyCrowdBaker, и работает сразу после него,
-    /// поэтому новая модель нарежется сама. Настройки в EnemyCuts.asset не трогает, пересобирает только меши и материалы.
+    /// Нарезает врага на куски для EnemyPieces. Берёт облегчённые модели, которые готовит EnemyCrowdBaker, и работает сразу после него,
+    /// поэтому новый облик нарежется сам. Настройки в EnemyCuts.asset не трогает, пересобирает только меши и материалы.
     /// </summary>
     public static class EnemyCutsBaker
     {
         private const string Root = "Assets/Characters/Enemy", AssetPath = Root + "/Resources/EnemyCuts.asset", FallPath = Root + "/Cuts/Piece_Fall.asset";
         private const string LogPath = "Logs/EnemyCuts.log";
-        private const int Version = 1;
+        private const string Folder = Root + "/Cuts";
+        private const int Version = 3;
 
         private static readonly StringBuilder Report = new StringBuilder();
 
@@ -30,6 +31,8 @@ namespace Musou.EditorTools
             public Vector3[] Vertices, Normals;
             public Vector4[] Tangents;
             public Vector2[] Uv;
+            /// <summary>Место на теле, смотри EnemyCrowdBaker.Marks. Пусто у моделей без текстуры.</summary>
+            public Color[] Marks;
             public BoneWeight[] Weights;
             public int[] Corners, Groups;
             public int Parts, First;
@@ -42,15 +45,35 @@ namespace Musou.EditorTools
         {
             Report.Clear();
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            GameObject body = null;
             try
             {
-                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(EnemyCrowdBaker.PrefabPath);
                 var crowd = AssetDatabase.LoadAssetAtPath<EnemyCrowdBake>(EnemyCrowdBaker.BakePath);
-                if (prefab == null || crowd == null || crowd.puppetMeshes == null) throw new FileNotFoundException("Сначала нужна запечённая толпа", EnemyCrowdBaker.BakePath);
-                body = UnityEngine.Object.Instantiate(prefab, Vector3.zero, Quaternion.identity);
-                body.hideFlags = HideFlags.HideAndDontSave;
-                Bake(body, prefab, crowd);
+                if (crowd == null || !crowd.IsReady) throw new FileNotFoundException("Сначала нужна запечённая толпа", EnemyCrowdBaker.BakePath);
+                EnemyCuts book = OpenAsset();
+                book.flesh = EnemyCrowdBaker.Keep(book, Flesh());
+                var guises = new List<EnemyGuiseCuts>();
+                foreach (EnemyGuiseBake guise in crowd.guises)
+                {
+                    EditorUtility.DisplayProgressBar("Расчленёнка", guise.prefab.name, (float)guises.Count / crowd.guises.Length);
+                    Log("== " + guise.prefab.name);
+                    GameObject body = UnityEngine.Object.Instantiate(guise.prefab, Vector3.zero, Quaternion.identity);
+                    body.hideFlags = HideFlags.HideAndDontSave;
+                    try
+                    {
+                        guises.Add(Bake(body, guise, book.flesh));
+                    }
+                    finally
+                    {
+                        UnityEngine.Object.DestroyImmediate(body);
+                    }
+                }
+                book.guises = guises.ToArray();
+                book.list = crowd.list;
+                book.pieceFall = Splash();
+                book.version = Version;
+                EditorUtility.SetDirty(book);
+                AssetDatabase.SaveAssetIfDirty(book);
+                EnemyCrowdBaker.Tidy(Folder, "Cuts_", guises.Select(AssetDatabase.GetAssetPath));
                 Log("OK, " + watch.ElapsedMilliseconds + " ms");
             }
             catch (Exception e)
@@ -60,7 +83,7 @@ namespace Musou.EditorTools
             }
             finally
             {
-                if (body != null) UnityEngine.Object.DestroyImmediate(body);
+                EditorUtility.ClearProgressBar();
                 Directory.CreateDirectory("Logs");
                 File.WriteAllText(LogPath, Report.ToString());
             }
@@ -68,7 +91,7 @@ namespace Musou.EditorTools
 
         private static void Log(string line) => Report.AppendLine(line);
 
-        private static void Bake(GameObject body, GameObject prefab, EnemyCrowdBake crowd)
+        private static EnemyGuiseCuts Bake(GameObject body, EnemyGuiseBake crowd, Material flesh)
         {
             var animator = body.GetComponentInChildren<Animator>();
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
@@ -103,13 +126,13 @@ namespace Musou.EditorTools
                 LeftLeg = Chain(HumanBodyBones.LeftUpperLeg), RightLeg = Chain(HumanBodyBones.RightUpperLeg),
             };
 
-            EnemyCuts book = OpenAsset();
+            EnemyGuiseCuts book = EnemyCrowdBaker.Open<EnemyGuiseCuts>(Folder + "/Cuts_" + crowd.prefab.name + ".asset");
             Material[][] worn = renderers.Select(r => r.sharedMaterials).ToArray();
             Material[] unique = worn.SelectMany(m => m).Distinct().ToArray();
             bool textured = unique.Any(m => m.GetTexturePropertyNames().Any(t => m.GetTexture(t) != null));
-            book.flesh = Keep(book, Flesh());
-            book.pieceMaterials = unique.Select(m => Keep(book, new Material(m) { name = m.name + "_Piece", enableInstancing = true })).Append(book.flesh).ToArray();
-            book.model = prefab.GetComponentInChildren<Animator>();
+            book.prefab = crowd.prefab;
+            book.model = crowd.prefab.GetComponentInChildren<Animator>();
+            book.materials = unique.Select(m => EnemyCrowdBaker.Instanced(book, m, "_Piece")).Append(flesh).ToArray();
 
             var cuts = new List<EnemyCuts.Cut>();
             var loose = new List<Mesh[]>(); // отрезанные конечности, ещё на костях
@@ -134,9 +157,9 @@ namespace Musou.EditorTools
                     var field = new float[own.Length];
                     Array.Copy(line.Field, skin.First, field, 0, own.Length);
                     EnemyCutsSlicer.Slice(own, skin.Corners, skin.Groups, skin.Parts, field, line.Normal, out EnemyCutsSlicer.Side below, out EnemyCutsSlicer.Side above);
-                    cut.rest[s] = Keep(book, Build(skin, below, -1f, line.Normal, textured, line.Name + "_Rest_" + s));
+                    cut.rest[s] = EnemyCrowdBaker.Keep(book, Build(skin, below, -1f, line.Normal, textured, line.Name + "_Rest_" + s));
                     off[s] = Build(skin, above, 1f, line.Normal, textured, line.Name + "_Off_" + s);
-                    if (half) cut.off[s] = Keep(book, off[s]);
+                    if (half) cut.off[s] = EnemyCrowdBaker.Keep(book, off[s]);
                     kept += below.Count;
                     gone += above.Count;
                     for (int t = 0; t < below.Cap.Count; t += 3)
@@ -161,12 +184,11 @@ namespace Musou.EditorTools
                 if (loose[i] != null) Freeze(book, cuts[i], loose[i], renderers, worn, unique, Bone(cuts[i].bone), scratch, textured);
 
             book.cuts = cuts.ToArray();
-            book.pieceFall = Splash();
-            book.version = Version;
             UnityEngine.Object.DestroyImmediate(scratch);
             EditorUtility.SetDirty(book);
             AssetDatabase.SaveAssetIfDirty(book);
             Log("materials " + string.Join(", ", unique.Select(m => m.name)) + ", textured " + textured);
+            return book;
         }
 
         private static Skin Read(SkinnedMeshRenderer renderer, Mesh mesh, int first)
@@ -174,7 +196,7 @@ namespace Musou.EditorTools
             var skin = new Skin
             {
                 Renderer = renderer, Mesh = mesh, First = first, Parts = mesh.subMeshCount,
-                Vertices = mesh.vertices, Normals = mesh.normals, Tangents = mesh.tangents, Uv = mesh.uv, Weights = mesh.boneWeights,
+                Vertices = mesh.vertices, Normals = mesh.normals, Tangents = mesh.tangents, Uv = mesh.uv, Marks = mesh.colors, Weights = mesh.boneWeights,
             };
             var corners = new List<int>();
             var groups = new List<int>();
@@ -220,6 +242,7 @@ namespace Musou.EditorTools
             var normals = new Vector3[count];
             var tangents = new Vector4[count];
             var uv = new Vector2[count];
+            var marks = new Color[count];
             var weights = new BoneWeight[count];
             // Нормаль среза в осях самого меша: он может лежать в файле повёрнутым.
             Matrix4x4 bind = Bind(skin);
@@ -231,11 +254,17 @@ namespace Musou.EditorTools
                 normals[i] = p.cap ? cap : Vector3.Lerp(skin.Normals[p.a], skin.Normals[p.b], p.t).normalized;
                 if (skin.Tangents.Length > 0) tangents[i] = p.t < 0.5f ? skin.Tangents[p.a] : skin.Tangents[p.b];
                 if (skin.Uv.Length > 0) uv[i] = Vector2.Lerp(skin.Uv[p.a], skin.Uv[p.b], p.t);
+                if (skin.Marks.Length > 0)
+                {
+                    marks[i] = Color.Lerp(skin.Marks[p.a], skin.Marks[p.b], p.t);
+                    if (p.cap || p.a != p.b) marks[i].a = 0f; // край среза остаётся на месте, иначе между кожей и срезом щель
+                }
                 weights[i] = p.a == p.b ? skin.Weights[p.a] : Mix(skin.Weights[p.a], skin.Weights[p.b], p.t);
             }
             var mesh = new Mesh { name = name, vertices = vertices, normals = normals };
             if (textured && skin.Tangents.Length > 0) mesh.tangents = tangents;
             if (textured && skin.Uv.Length > 0) mesh.uv = uv;
+            if (skin.Marks.Length > 0) mesh.colors = marks;
             mesh.boneWeights = weights;
             mesh.bindposes = skin.Mesh.bindposes;
             mesh.subMeshCount = part.Triangles.Length;
@@ -279,12 +308,13 @@ namespace Musou.EditorTools
         }
 
         /// <summary>Делает из отрезанной конечности жёсткий кусок: один меш, начало в середине, оси как у кости.</summary>
-        private static void Freeze(EnemyCuts book, EnemyCuts.Cut cut, Mesh[] off, SkinnedMeshRenderer[] renderers, Material[][] worn, Material[] unique, Transform bone, Mesh scratch, bool textured)
+        private static void Freeze(EnemyGuiseCuts book, EnemyCuts.Cut cut, Mesh[] off, SkinnedMeshRenderer[] renderers, Material[][] worn, Material[] unique, Transform bone, Mesh scratch, bool textured)
         {
             var vertices = new List<Vector3>();
             var normals = new List<Vector3>();
             var tangents = new List<Vector4>();
             var uv = new List<Vector2>();
+            var marks = new List<Color>();
             var parts = new SortedDictionary<int, List<int>>();
             Quaternion back = Quaternion.Inverse(bone.rotation);
             for (int s = 0; s < off.Length; s++)
@@ -307,6 +337,7 @@ namespace Musou.EditorTools
                     Vector2[] own = off[s].uv;
                     uv.AddRange(own.Length > 0 ? own : new Vector2[points.Count]);
                 }
+                marks.AddRange(off[s].colors);
                 for (int p = 0; p < off[s].subMeshCount; p++)
                 {
                     int[] triangles = off[s].GetTriangles(p);
@@ -350,12 +381,13 @@ namespace Musou.EditorTools
                 piece.SetTangents(tangents);
                 piece.SetUVs(0, uv);
             }
+            if (marks.Count == vertices.Count) piece.SetColors(marks);
             piece.subMeshCount = parts.Count;
             cut.pieceParts = parts.Keys.ToArray();
             int index = 0;
             foreach (List<int> triangles in parts.Values) piece.SetTriangles(triangles, index++, false);
             piece.RecalculateBounds();
-            cut.piece = Keep(book, piece);
+            cut.piece = EnemyCrowdBaker.Keep(book, piece);
             Log($"piece {cut.name}: {parts.Values.Sum(p => p.Count) / 3} triangles, half {half:F2}, thick {cut.thick:F2}, middle {middle}");
         }
 
@@ -375,7 +407,6 @@ namespace Musou.EditorTools
         {
             var effect = AssetDatabase.LoadAssetAtPath<BloodEffect>(FallPath);
             if (effect != null) return effect;
-            if (!AssetDatabase.IsValidFolder(Root + "/Cuts")) AssetDatabase.CreateFolder(Root, "Cuts");
             effect = ScriptableObject.CreateInstance<BloodEffect>();
             effect.note = "Отрубленная голова, рука или нога шлёпнулась на землю";
             effect.sprays = new[]
@@ -406,20 +437,15 @@ namespace Musou.EditorTools
             return book;
         }
 
-        private static T Keep<T>(EnemyCuts book, T part) where T : UnityEngine.Object
-        {
-            part.hideFlags = HideFlags.HideInHierarchy;
-            AssetDatabase.AddObjectToAsset(part, book);
-            return part;
-        }
-
         /// <summary>Нарезки ещё нет или она от прежней версии: режем сами, как только редактор освободится.</summary>
         [InitializeOnLoadMethod]
         private static void Watch() => EditorApplication.delayCall += () =>
         {
             var book = AssetDatabase.LoadAssetAtPath<EnemyCuts>(AssetPath);
             if (book != null && book.version == Version) return;
-            if (!File.Exists(EnemyCrowdBaker.BakePath)) return;
+            // Толпа ещё не запечена или запечена по-старому: после неё нарежется само.
+            var crowd = AssetDatabase.LoadAssetAtPath<EnemyCrowdBake>(EnemyCrowdBaker.BakePath);
+            if (crowd == null || !crowd.IsReady || !EnemyCrowdBaker.IsFresh(crowd)) return;
             EditorApplication.update += Soon;
         };
 

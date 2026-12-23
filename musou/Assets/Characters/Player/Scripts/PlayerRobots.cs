@@ -1,0 +1,277 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Musou
+{
+    /// <summary>
+    /// Роботы героини: кто уже летает рядом, чья очередь за награду и всё, что им нужно знать о бое. Диздок, раздел «Роботы».
+    /// Даёт их пройденное испытание (ShoreRun.Passed): пока не хватает двоих, игрок выбирает в окне UpgradeMenu, последний прилетает сам.
+    /// Уровни их качают: PlayerUpgrades подмешивает карточки только тех, кто уже есть. Новая вылазка — снова без роботов.
+    /// Роботы общие для всех персонажей, поэтому о самой героине отсюда знают только её клинок и выстрел на ПКМ.
+    /// </summary>
+    [DefaultExecutionOrder(15)] // после героини и врагов этого кадра, до шага толпы
+    [RequireComponent(typeof(PlayerCombat), typeof(PlayerUpgrades))]
+    public sealed class PlayerRobots : MonoBehaviour
+    {
+        [Header("Награда")]
+        [SerializeField, Tooltip("Через сколько секунд после испытания открывается выбор: волна успевает всех раскидать")] private float showAfter = 1.4f;
+
+        [Header("Темп")]
+        [SerializeField, Tooltip("Раз в сколько секунд только что полученный робот сам убивает одного базового врага. Прокачка ускоряет, см. PlayerUpgrades")] private float every = 1f;
+
+        [Header("Пулемёт")]
+        [SerializeField] private RobotGun.Rules gun = RobotGun.Rules.Default;
+        [SerializeField, Tooltip("Модель. Пусто — временная, из простых тел. Что в ней должно быть, написано в RobotShape")] private GameObject gunModel;
+
+        [Header("Пила")]
+        [SerializeField] private RobotSaw.Rules saw = RobotSaw.Rules.Default;
+        [SerializeField] private GameObject sawModel;
+
+        private const float Leap = 5f; // дальше этого за кадр не бегают: героиню перенесло
+
+        private readonly List<Robot> flying = new List<Robot>();
+        private readonly List<float> since = new List<float>(); // сколько секунд он уже здесь
+        private readonly List<PlayerUpgrades.Upgrade> choice = new List<PlayerUpgrades.Upgrade>();
+        private RobotShape shape;
+        private PlayerCombat combat;
+        private PlayerUpgrades upgrades;
+        private PlayerVitals vitals;
+        private PlayerCamera eye;
+        private ShoreRun run;
+        private Vector3 last;
+        private int owed;        // наград ещё не забрано
+        private float callIn = -1f; // через сколько откроется окно. Меньше нуля — не звали
+
+        public IReadOnlyList<Robot> Flying => flying;
+        /// <summary>Из кого выбирать за награду. Пусто — выбирать не за что или не из кого.</summary>
+        public IReadOnlyList<PlayerUpgrades.Upgrade> Choice => choice;
+        /// <summary>Пора открыть окно. Зовёт один раз: закрыли не выбрав — дальше его открывает сам игрок.</summary>
+        public bool Calls { get; private set; }
+        /// <summary>Прилетел новый. true — сам, без выбора.</summary>
+        public event Action<PlayerUpgrades.Upgrade, bool> Joined;
+
+        // ───────── Что знают роботы ─────────
+
+        public float Every => Mathf.Max(every, 0.1f);
+        public RobotGun.Rules Gun => gun;
+        public RobotSaw.Rules Saw => saw;
+        public EnemyCrowd Crowd { get; private set; }
+        public Vector3 Feet => transform.position;
+        /// <summary>Куда смотрит героиня.</summary>
+        public Vector3 Ahead => transform.forward;
+        /// <summary>Куда смотрит игрок, по земле.</summary>
+        public Quaternion View => Quaternion.Euler(0f, eye != null ? eye.Yaw : transform.eulerAngles.y, 0f);
+        /// <summary>«Размах».</summary>
+        public float Reach => upgrades.Reach;
+        /// <summary>Докуда достаёт её клинок, м.</summary>
+        public float Blade => combat.BladeReach;
+        public float SpeedOf(UpgradeKind kind) => upgrades.RobotSpeed(kind);
+        /// <summary>Уже прилетел и держится рядом, а не догоняет издалека.</summary>
+        public bool Settled(UpgradeKind kind)
+        {
+            for (int i = 0; i < flying.Count; i++)
+                if (flying[i].Kind == kind) return since[i] > 1f;
+            return false;
+        }
+
+        /// <summary>Оживляет нарисованных врагов вдоль отрезка на земле. Бить их надо в этом же кадре: потом толпа заберёт дальних обратно.</summary>
+        public void Wake(Vector3 from, Vector3 to, float radius)
+        {
+            if (Crowd != null) Crowd.Wake(from, to, radius);
+        }
+
+        /// <summary>Враг толпы под этим номером пока только нарисован, живого тела у него нет.</summary>
+        public bool IsDrawn(int index, out Vector3 feet)
+        {
+            CrowdAgent agent = Crowd[index];
+            feet = agent.ShownPos;
+            return agent.Held == 0 && agent.Birth == 0 && !Crowd.View.IsLive(index);
+        }
+
+        /// <summary>
+        /// Ближайший к этому месту на земле. Если это нарисованный, оживляет его одного. Пусто — рядом никого.
+        /// </summary>
+        /// <param name="hers">Не брать тех, до кого героиня достанет сама, и тех, кого она подкинула: они ждут её удара.</param>
+        public EnemyBody Nearest(Vector3 feet, float radius, bool hers)
+        {
+            EnemyBody best = null;
+            float nearest = radius * radius, blade = Blade - 0.3f;
+            for (int i = 0; i < EnemyBody.All.Count; i++)
+            {
+                EnemyBody enemy = EnemyBody.All[i];
+                if (!enemy.IsAlive || (hers && !enemy.IsOnFeet) || !Closer(enemy.transform.position)) continue;
+                best = enemy;
+            }
+            int drawn = -1;
+            Vector3 there = default;
+            for (int i = 0; Crowd != null && Crowd.View != null && i < Crowd.Count; i++)
+                if (IsDrawn(i, out Vector3 at) && Closer(at))
+                {
+                    drawn = i;
+                    there = at;
+                }
+            if (drawn < 0) return best;
+            Wake(there - Vector3.forward * 0.02f, there + Vector3.forward * 0.02f, 0.1f);
+            for (int i = 0; i < EnemyBody.All.Count; i++)
+                if (EnemyBody.All[i].IsAlive && (EnemyBody.All[i].transform.position - there).sqrMagnitude < 0.25f) return EnemyBody.All[i];
+            return best;
+
+            bool Closer(Vector3 at)
+            {
+                float far = (at - feet).sqrMagnitude;
+                if (far >= nearest) return false;
+                if (hers)
+                {
+                    Vector3 from = at - Feet;
+                    from.y = 0f;
+                    if (from.sqrMagnitude < blade * blade && Vector3.Angle(Ahead, from) < 110f) return false;
+                }
+                nearest = far;
+                return true;
+            }
+        }
+
+        /// <summary>Между этими точками камень.</summary>
+        public bool Walled(Vector3 from, Vector3 to)
+        {
+            Vector3 way = to - from;
+            float far = way.magnitude;
+            return far > 0.1f && Physics.Raycast(from, way / far, out RaycastHit wall, far - 0.1f, 1, QueryTriggerInteraction.Ignore) && !wall.collider.CompareTag("Player");
+        }
+
+        // ───────── Жизнь ─────────
+
+        private void Awake()
+        {
+            combat = GetComponent<PlayerCombat>();
+            upgrades = GetComponent<PlayerUpgrades>();
+            vitals = GetComponent<PlayerVitals>();
+            shape = new RobotShape();
+        }
+
+        private void Start()
+        {
+            Crowd = FindFirstObjectByType<EnemyCrowd>();
+            eye = FindFirstObjectByType<PlayerCamera>();
+            run = FindFirstObjectByType<ShoreRun>();
+            if (run != null) run.Passed += OnPassed;
+            last = transform.position;
+        }
+
+        private void OnEnable()
+        {
+            combat.Fired += OnFired;
+            if (vitals != null) vitals.Began += Forget;
+        }
+
+        private void OnDisable()
+        {
+            combat.Fired -= OnFired;
+            if (vitals != null) vitals.Began -= Forget;
+        }
+
+        private void OnDestroy()
+        {
+            if (run != null) run.Passed -= OnPassed;
+            Forget();
+            shape.Dispose();
+        }
+
+        private void Update()
+        {
+            float dt = Time.deltaTime;
+            Vector3 step = transform.position - last;
+            last = transform.position;
+            if (step.sqrMagnitude > Leap * Leap)
+                foreach (Robot robot in flying) robot.Shift(step);
+            if (dt <= 0f) return;
+            bool alive = vitals == null || !vitals.IsDead;
+            // «Сквозняк»: разрезанные стоят и ещё не знают об этом, пуля в спину сломала бы щелчок.
+            bool fights = alive && !combat.RidesBlade;
+            Camera sight = Camera.main;
+            for (int i = 0; i < flying.Count; i++)
+            {
+                since[i] += dt;
+                flying[i].Tick(dt, fights);
+                // У самого объектива прячется, иначе закрыл бы собой пол-экрана.
+                if (sight != null) flying[i].Body.localScale = Vector3.one * Mathf.InverseLerp(0.5f, 1.1f, Vector3.Distance(sight.transform.position, flying[i].Body.position));
+            }
+            if (callIn < 0f || !alive) return;
+            callIn -= dt;
+            if (callIn >= 0f) return;
+            callIn = -1f;
+            Calls = choice.Count > 0;
+        }
+
+        private void OnFired(EnemyBody mark, Vector3 at)
+        {
+            if (vitals != null && vitals.IsDead) return;
+            foreach (Robot robot in flying) robot.Volley(mark, at);
+        }
+
+        // ───────── Награда ─────────
+
+        private void OnPassed(ShoreTrial trial) => Earn();
+
+        /// <summary>Заслужила робота. Для проб зовут и просто так: в игре это F5.</summary>
+        public void Earn()
+        {
+            owed++;
+            Settle();
+            if (choice.Count > 0) callIn = showAfter;
+        }
+
+        /// <summary>Игрок выбрал.</summary>
+        public void Take(PlayerUpgrades.Upgrade robot)
+        {
+            if (owed <= 0 || !choice.Contains(robot)) return;
+            owed--;
+            Give(robot, false);
+            Settle();
+        }
+
+        /// <summary>Окно открылось: больше не зовёт.</summary>
+        public void Answer() => Calls = false;
+
+        /// <summary>Из чего выбирать за следующую награду. Остался один — он прилетает без вопросов.</summary>
+        private void Settle()
+        {
+            choice.Clear();
+            foreach (PlayerUpgrades.Upgrade upgrade in upgrades.All)
+                if (upgrade.IsRobot && !upgrade.IsFound) choice.Add(upgrade);
+            if (owed > 0 && choice.Count == 1)
+            {
+                owed--;
+                Give(choice[0], true);
+            }
+            if (owed > 0 && choice.Count > 1) return;
+            choice.Clear();
+            Calls = false;
+            callIn = -1f;
+        }
+
+        private void Give(PlayerUpgrades.Upgrade upgrade, bool alone)
+        {
+            if (upgrade.IsFound) return;
+            upgrades.Find(upgrade.Kind);
+            flying.Add(Make(upgrade.Kind));
+            since.Add(0f);
+            Joined?.Invoke(upgrade, alone);
+        }
+
+        private Robot Make(UpgradeKind kind) => kind == UpgradeKind.RobotSaw ? new RobotSaw(this, shape.Saw(sawModel)) : (Robot)new RobotGun(this, shape.Gun(gunModel));
+
+        /// <summary>Новая вылазка: все улетели.</summary>
+        private void Forget()
+        {
+            foreach (Robot robot in flying) robot.Dispose();
+            flying.Clear();
+            since.Clear();
+            choice.Clear();
+            owed = 0;
+            callIn = -1f;
+            Calls = false;
+        }
+    }
+}
