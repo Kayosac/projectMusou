@@ -93,6 +93,14 @@ namespace Musou
             if (far < BoilShakes) Touch(BoilBurst, 0, 1);
         }
 
+        /// <summary>Волны идут сами, даже пока она в хитстопе и в воздухе.</summary>
+        private void Roll(float dt)
+        {
+            if (dt <= 0f) return;
+            for (int i = blasts.Count - 1; i >= 0; i--)
+                if (!Spread(blasts[i], dt * WorldTime.Pace)) blasts.RemoveAt(i);
+        }
+
         /// <summary>Кадр волны: достаёт каждого по разу, сбивает с ног и отбрасывает от взрыва. false — разошлась.</summary>
         private bool Spread(Blast blast, float dt)
         {

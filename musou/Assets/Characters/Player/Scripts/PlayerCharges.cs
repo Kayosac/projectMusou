@@ -14,7 +14,6 @@ namespace Musou
         [SerializeField, Tooltip("Сколько всего")] private int most = 6;
         [SerializeField, Tooltip("За сколько секунд возвращается один")] private float refill = 2f;
 
-        private PlayerUpgrades upgrades;
         private float filling;
         private bool paid;
 
@@ -22,18 +21,12 @@ namespace Musou
         public int Left { get; private set; }
         /// <summary>Насколько вернулся следующий заряд, от 0 до 1.</summary>
         public float Filling => Left >= most ? 0f : Mathf.Clamp01(filling / Mathf.Max(refill, 0.01f));
-        /// <summary>За сколько секунд возвращается один, без усилений.</summary>
-        public float RefillTime => refill;
         /// <summary>Кнопку нажали, когда зарядов не было. Пока её не отпустят и не нажмут снова, от неё ничего не будет.</summary>
         public bool IsDud { get; private set; }
         /// <summary>Нажали впустую: сухой щелчок.</summary>
         public event Action Dry;
 
-        private void Awake()
-        {
-            upgrades = GetComponent<PlayerUpgrades>();
-            Fill();
-        }
+        private void Awake() => Fill();
 
         private void Update()
         {
@@ -42,7 +35,7 @@ namespace Musou
                 filling = 0f;
                 return;
             }
-            filling += Time.deltaTime * (upgrades != null ? upgrades.Refill : 1f); // «Быстрые руки»
+            filling += Time.deltaTime;
             if (filling < refill) return;
             filling -= refill;
             Left++;

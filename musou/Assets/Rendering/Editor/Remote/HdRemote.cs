@@ -63,7 +63,13 @@ namespace Musou.EditorTools
                 SessionState.SetString(Left, SessionState.GetString(Left, "") + got.Trim() + "\n");
             }
             string left = SessionState.GetString(Left, "").TrimStart('\n', ' ');
-            // Скрипт поменяли посреди игры: редактор ждёт её конца, поэтому stop проходит и сейчас.
+            // Скрипт поменяли посреди игры: редактор ждёт её конца, поэтому stop проходит и сейчас. То, что стояло в очереди до него, пропускаем:
+            // оно ждало бы конца сборки, а сборка ждёт конца игры.
+            if (EditorApplication.isPlaying && (EditorApplication.isCompiling || EditorApplication.isUpdating))
+            {
+                int at = ("\n" + left).IndexOf("\nstop", StringComparison.Ordinal);
+                if (at > 0) left = left.Substring(at);
+            }
             bool stops = EditorApplication.isPlaying && left.StartsWith("stop");
             if (!stops && (EditorApplication.isCompiling || EditorApplication.isUpdating)) return;
             if (left.Length == 0) return;

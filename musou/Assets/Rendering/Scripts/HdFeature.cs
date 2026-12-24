@@ -32,6 +32,9 @@ namespace Musou.Rendering
                     if (feature is HdFeature own) own.resolution.upscaler = one;
         }
 
+        /// <summary>Камера, которая рисует одну героиню для окон (HeroStage). Ей не нужны ни небо, ни тени, ни туман, а общие с игрой экспозицию и небо она бы сбивала.</summary>
+        public static Camera Portrait { get; set; }
+
         /// <summary>Свет неба со всех сторон, люксы на π.</summary>
         public static SphericalHarmonicsL2 Ambient => HdSkyLight.Ambient;
 
@@ -42,6 +45,7 @@ namespace Musou.Rendering
         internal ComputeShader Motion => motionShader;
 
         private SetupPass setup;
+        private PortraitPass portrait;
         private AreaShadowPass areas;
         private SunShadowPass sun;
         private SunShadowEndPass sunEnd;
@@ -65,6 +69,7 @@ namespace Musou.Rendering
             Drop();
             RenderPipelineManager.beginContextRendering += resolution.Before;
             setup = new SetupPass(this) { renderPassEvent = RenderPassEvent.BeforeRendering };
+            portrait = new PortraitPass { renderPassEvent = RenderPassEvent.BeforeRendering };
             areas = new AreaShadowPass { renderPassEvent = RenderPassEvent.BeforeRenderingShadows };
             sun = new SunShadowPass(this) { renderPassEvent = RenderPassEvent.AfterRenderingPrePasses + 1 };
             sunEnd = new SunShadowEndPass { renderPassEvent = RenderPassEvent.BeforeRenderingTransparents };
@@ -81,6 +86,11 @@ namespace Musou.Rendering
             Camera camera = renderingData.cameraData.camera;
             CameraType kind = renderingData.cameraData.cameraType;
             if (screen == null || setup == null || kind == CameraType.Preview || renderingData.cameraData.renderType == CameraRenderType.Overlay) return;
+            if (camera == Portrait)
+            {
+                renderer.EnqueuePass(portrait);
+                return;
+            }
             VolumeStack stack = VolumeManager.instance.stack;
             // Свечение широкое: на экранах больше 1440p его можно начинать с четверти кадра, выходит столько же точек, сколько в 1080p.
             stack.GetComponent<Bloom>().downscale.value = (float)camera.pixelWidth * camera.pixelHeight > 4.5e6f ? BloomDownscaleMode.Quarter : BloomDownscaleMode.Half;
@@ -192,16 +202,7 @@ namespace Musou.Rendering
             private void Run(CommandBuffer cmd, Data d)
             {
                 VolumeStack stack = VolumeManager.instance.stack;
-                UniversalCameraData camera = d.camera;
-                Matrix4x4 view = camera.GetViewMatrix(), all = GL.GetGPUProjectionMatrix(camera.GetProjectionMatrix(), false) * view;
-                Vector3 at = camera.worldSpaceCameraPos, ahead = -view.GetRow(2);
-                bool steady = Steady(camera);
-                cmd.SetGlobalMatrix(ProjId, all);
-                cmd.SetGlobalMatrix(InvId, all.inverse);
-                cmd.SetGlobalVector(SizeId, Size(camera.scaledWidth, camera.scaledHeight));
-                cmd.SetGlobalVector(TimeId, new Vector4(steady ? Time.frameCount % 64 : 0, steady ? 1f : 0f, 0f, 0f));
-                cmd.SetGlobalVector(EyeId, at);
-                cmd.SetGlobalVector(AheadId, ahead);
+                Eye(cmd, d.camera);
 
                 if (fgd == null || !fgd.IsCreated())
                 {
@@ -235,6 +236,20 @@ namespace Musou.Rendering
                     cmd.SetGlobalFloat(AreaCountId, 0f);
                     cmd.SetGlobalTexture(AreaMapId, Texture2D.blackTexture);
                 }
+            }
+
+            /// <summary>Откуда смотрит камера.</summary>
+            public static void Eye(CommandBuffer cmd, UniversalCameraData camera)
+            {
+                Matrix4x4 view = camera.GetViewMatrix(), all = GL.GetGPUProjectionMatrix(camera.GetProjectionMatrix(), false) * view;
+                Vector3 at = camera.worldSpaceCameraPos, ahead = -view.GetRow(2);
+                bool steady = Steady(camera);
+                cmd.SetGlobalMatrix(ProjId, all);
+                cmd.SetGlobalMatrix(InvId, all.inverse);
+                cmd.SetGlobalVector(SizeId, Size(camera.scaledWidth, camera.scaledHeight));
+                cmd.SetGlobalVector(TimeId, new Vector4(steady ? Time.frameCount % 64 : 0, steady ? 1f : 0f, 0f, 0f));
+                cmd.SetGlobalVector(EyeId, at);
+                cmd.SetGlobalVector(AheadId, ahead);
             }
 
             /// <summary>Из «как далеко уходит цвет, мм» в крутизну затухания Бёрли.</summary>
@@ -295,6 +310,26 @@ namespace Musou.Rendering
                 CoreUtils.Destroy(fgd);
                 fgd = null;
                 HdLtc.Drop();
+            }
+        }
+
+        /// <summary>Всё, что нужно аниме-шейдеру от кадра, в котором больше никого нет.</summary>
+        private sealed class PortraitPass : ScriptableRenderPass
+        {
+            private class Data
+            {
+                public UniversalCameraData camera;
+            }
+
+            public PortraitPass() => profilingSampler = new ProfilingSampler("Musou Portrait");
+
+            public override void RecordRenderGraph(RenderGraph graph, ContextContainer frame)
+            {
+                using var builder = graph.AddUnsafePass<Data>("Musou Portrait", out Data data, profilingSampler);
+                data.camera = frame.Get<UniversalCameraData>();
+                builder.AllowPassCulling(false);
+                builder.AllowGlobalStateModification(true);
+                builder.SetRenderFunc(static (Data d, UnsafeGraphContext context) => SetupPass.Eye(CommandBufferHelpers.GetNativeCommandBuffer(context.cmd), d.camera));
             }
         }
 

@@ -145,4 +145,66 @@ float3 GunGlint(float2 uv, float age, float seed, float picture, float2 span, fl
     return float3(cover, tip, near * fine * saturate((1.0 - r) * 3.0));
 }
 
+// Излом разряда номер i из count: xy место в метрах, z толщина здесь. Изломы стоят неровно и чаще всего через один в разные стороны.
+float3 GunKnee(float i, float count, float long_, float rise, float sway, float seed)
+{
+    float a = GunHash(float2(i, seed * 91.0)), b = GunHash(float2(i + 31.0, seed * 53.0)), c = GunHash(float2(i + 67.0, seed * 17.0));
+    bool end = i < 0.5 || i > count - 0.5;
+    float u = end ? i / count : (i + (a - 0.5) * 0.8) / count, side = frac(i * 0.5) < 0.25 ? 1.0 : -1.0;
+    if (c > 0.8) side = -side;
+    return float3(u * long_, rise * 4.0 * u * (1.0 - u) + (end ? 0.0 : side * (0.25 + 0.75 * b) * sway), 0.45 + 0.85 * c);
+}
+
+// Отрезок с разной толщиной на концах: x насколько глубоко внутри, y сколько до середины, z толщина в этом месте.
+float3 GunLeg(float2 p, float3 a, float3 b)
+{
+    float2 way = float2(b.x - a.x, b.y - a.y), to = float2(p.x - a.x, p.y - a.y);
+    float t = saturate((to.x * way.x + to.y * way.y) / max(way.x * way.x + way.y * way.y, 0.000001));
+    float2 off = float2(to.x - way.x * t, to.y - way.y * t);
+    float away = sqrt(off.x * off.x + off.y * off.y), wide = lerp(a.z, b.z, t);
+    return float3(wide - away, away, wide);
+}
+
+// Разряд. Всё в метрах: p место на мазке, half_ половина длины, rise насколько выгнут, thick половина толщины.
+// Голова пробегает путь за первую пятую жизни. Каждый рисунок — новая ломаная. Умирая, рвётся на истончающиеся куски, а не тускнеет.
+// x есть ли он здесь, y сколько от середины до края (0 добела, 1 цвет молнии), z свечение, которое жмётся к линии.
+float3 GunBolt(float2 p, float half_, float rise, float thick, float age, float seed, float picture)
+{
+    float long_ = half_ * 2.0, draw = frac(seed * 7.31 + picture * 0.377), sway = min(long_ * 0.13, 0.30);
+    float count = clamp(floor(long_ / 0.27 + 0.5), 5.0, 12.0), head = saturate(age * 5.0 + 0.4), torn = smoothstep(0.35, 1.0, age);
+    float pixel = max(fwidth(p.x), fwidth(p.y)), cover = 0.0, tone = 1.0, near = 0.0;
+    float2 q = float2(p.x + half_, p.y);
+    float3 last = GunKnee(0.0, count, long_, rise, sway, draw);
+    last.z *= thick * 0.7;
+    for (int i = 1; i <= 12; i++)
+    {
+        float n = float(i);
+        if (n > count || (n - 1.0) / count > head) break;
+        float3 next = GunKnee(n, count, long_, rise, sway, draw);
+        // Рвётся кусками: у каждого колена своё время, когда оно исчезнет.
+        float left = saturate(1.0 - torn * (0.55 + 1.1 * GunHash(float2(n, draw * 23.0))));
+        next.z *= thick * left * (n > count - 0.5 ? 0.25 : 1.0);
+        float3 leg = GunLeg(q, last, next);
+        float here = saturate(leg.x / pixel + 0.5) * saturate(leg.z * 2.0 / pixel);
+        cover = max(cover, here);
+        if (here > 0.0) tone = min(tone, leg.y / max(leg.z, 0.0001));
+        near = max(near, exp(-leg.y / (thick * 3.0)) * saturate(leg.z / thick * 1.6));
+        // От иных колен отходит веточка из двух кусков: вперёд и туда, куда смотрит излом.
+        float twig = GunHash(float2(n, draw * 71.0));
+        if (n < count - 0.5 && twig > 0.7)
+        {
+            float u = next.x / long_, side = next.y > rise * 4.0 * u * (1.0 - u) ? 1.0 : -1.0, far = min(long_ * 0.2, 0.55) * (0.6 + twig);
+            float3 mid = float3(next.x + far * 0.45, next.y + side * far * (0.55 - 0.5 * frac(twig * 13.0)), next.z * 0.5);
+            float3 tip = float3(mid.x + far * 0.5, mid.y + side * far * (0.1 + 0.6 * frac(twig * 29.0)), 0.0);
+            float3 one = GunLeg(q, float3(next.x, next.y, next.z * 0.6), mid), two = GunLeg(q, mid, tip);
+            if (two.x > one.x) one = two;
+            here = saturate(one.x / pixel + 0.5) * saturate(one.z * 2.0 / pixel);
+            if (here > cover) { cover = here; tone = max(one.y / max(one.z, 0.0001), 0.45); }
+            near = max(near, 0.7 * exp(-one.y / (thick * 2.0)) * saturate(one.z / thick * 2.0));
+        }
+        last = next;
+    }
+    return float3(cover, tone, near * near);
+}
+
 #endif

@@ -10,8 +10,10 @@ using UnityEngine;
 namespace Musou.EditorTools
 {
     /// <summary>
-    /// Проверка уровней и карточек без рук, на открытом «Береге»: сама входит в Play, копит уровни, открывает окно, собирает полный билд
-    /// и меряет, что каждая карточка делает на самом деле. Итог в Logs/UpgradeCheck.log, кадры в Logs/Upgrades.
+    /// Проверка усилений без рук, на открытом «Береге»: сама входит в Play, копит уровни, открывает окно, собирает полный билд,
+    /// потом жмёт каждую кнопку с каждым эффектом на 1-м и 5-м уровне и считает, скольких он зацепил. Под конец минута драки с полным билдом.
+    /// Новые эффекты берёт из PlayerEffects сама. Итог в Logs/UpgradeCheck.log, кадры в Logs/Upgrades.
+    /// Долго: минут десять. В Logs/UpgradeCheck.only можно перечислить, что гонять: menu, tricks, clean, pairs, fight и имена классов эффектов.
     /// Запуск: меню Musou/Combat. Или положить рядом check.pending.txt, тогда запустится сама, как только редактор освободится.
     /// </summary>
     public static class UpgradeCheck
@@ -118,6 +120,11 @@ namespace Musou.EditorTools
             report.AppendLine((right ? "да   " : "НЕТ  ") + what);
         }
 
+        private static string[] asked;
+
+        /// <summary>Просили ли проверить это. Списка нет — всё.</summary>
+        private static bool Wants(string part) => asked == null || Array.IndexOf(asked, part) >= 0;
+
         private static bool Near(float a, float b, float slack) => Mathf.Abs(a - b) <= slack;
 
         private static List<EnemyBody> Alive()
@@ -133,53 +140,141 @@ namespace Musou.EditorTools
         private static object Peek(object from, string field) => from.GetType().GetField(field, Hidden).GetValue(from);
         private static object Call(object on, string method, params object[] with) => on.GetType().GetMethod(method, Hidden).Invoke(on, with);
 
-        /// <summary>В билде остаётся одна карточка такого уровня.</summary>
-        private static void Only(PlayerUpgrades upgrades, UpgradeKind kind, int level)
+        private static PlayerUpgrades upgrades;
+        private static PlayerEffects effects;
+        private static PlayerInputReader input;
+        private static PlayerCombat combat;
+        private static PlayerVitals vitals;
+        private static Transform hero;
+
+        /// <summary>В билде остаются только эти карточки, все одного уровня.</summary>
+        private static void Only(int level, params PlayerUpgrades.Upgrade[] kept)
+        {
+            foreach (PlayerUpgrades.Upgrade upgrade in upgrades.All) upgrades.Put(upgrade, 0);
+            foreach (PlayerUpgrades.Upgrade upgrade in kept) upgrades.Put(upgrade, level);
+        }
+
+        private static PlayerUpgrades.Upgrade Of(PressKey key, Effect effect)
         {
             foreach (PlayerUpgrades.Upgrade upgrade in upgrades.All)
-                typeof(PlayerUpgrades.Upgrade).GetProperty("Level").SetValue(upgrade, upgrade.Kind == kind ? level : 0);
-            Call(upgrades, "Apply");
+                if (upgrade.Key == key && upgrade.Effect == effect) return upgrade;
+            return null;
+        }
+
+        private static int Near(float reach)
+        {
+            int near = 0;
+            foreach (EnemyBody enemy in EnemyBody.All)
+                if (enemy.IsAlive && enemy.IsOnFeet && (enemy.transform.position - hero.position).sqrMagnitude < reach * reach) near++;
+            return near;
         }
 
         /// <summary>Ждёт, пока вокруг героини наберётся толпа.</summary>
-        private static IEnumerable<float> Gather(Transform hero, int amount)
+        private static IEnumerable<float> Gather(int amount)
         {
-            for (float waited = 0f; waited < 25f; waited += 0.25f)
-            {
-                int close = 0;
-                foreach (EnemyBody enemy in EnemyBody.All)
-                    if (enemy.IsAlive && enemy.IsOnFeet && (enemy.transform.position - hero.position).sqrMagnitude < 36f) close++;
-                if (close >= amount) yield break;
-                yield return 0.25f;
-            }
+            for (float waited = 0f; waited < 25f && Near(6f) < amount; waited += 0.25f) yield return 0.25f;
         }
 
-        private static float Flat(Vector3 a, Vector3 b)
+        private static void Rest() => input.AttackPressed = input.AttackHeld = input.ShotPressed = input.ShotHeld = input.DashPressed = input.JumpPressed = input.UpgradePressed = input.Clicked = false;
+
+        /// <summary>Жмёт кнопку на один кадр.</summary>
+        private static IEnumerable<float> Press(PressKey key)
         {
-            a.y = b.y = 0f;
-            return Vector3.Distance(a, b);
+            Rest();
+            if (key == PressKey.Attack) input.AttackPressed = true;
+            else if (key == PressKey.Shot) input.ShotPressed = true;
+            else if (key == PressKey.Dash) input.DashPressed = true;
+            else input.JumpPressed = true;
+            yield return 0f;
+            Rest();
+        }
+
+        /// <summary>
+        /// Одно нажатие с одним эффектом: скольких зацепил и один ли раз сработал. Толпа может сорвать удар, поэтому пробует до пяти раз.
+        /// </summary>
+        private static IEnumerable<float> Try(PressKey key, Effect effect, int level, bool shoot, Action<int, int, int> done)
+        {
+            PlayerUpgrades.Upgrade upgrade = Of(key, effect);
+            int taken = -1, runs = 0, deaths = 0;
+            Action<PressKey, Effect, int> look = (k, e, amount) =>
+            {
+                runs++;
+                taken = amount;
+            };
+            Action<EnemyBody> count = enemy => deaths++;
+            for (int attempt = 0; attempt < 5 && taken <= 0; attempt++)
+            {
+                foreach (float wait in Gather(40)) yield return wait;
+                yield return 0.5f;
+                Only(level, upgrade);
+                runs = deaths = 0;
+                taken = -1;
+                effects.Ended += look;
+                EnemyBody.Killed += count;
+                foreach (float wait in Press(key)) yield return wait;
+                float began = Time.time, lit = -1f;
+                int shots = 0;
+                while (Time.time - began < 9f && runs == 0)
+                {
+                    if (lit < 0f && effects.Playing > 0) lit = Time.time;
+                    if (shoot && lit >= 0f && Time.time - lit >= shots * 0.13f && shots < 9) ScreenCapture.CaptureScreenshot($"{Shots}/fx_{effect.GetType().Name}_{key}_{shots++}.png");
+                    if (lit < 0f && Time.time - began > 3f) break;
+                    yield return 0f;
+                }
+                yield return 0.3f; // второй раз от того же нажатия сработать не должен
+                effects.Ended -= look;
+                EnemyBody.Killed -= count;
+                Only(0);
+            }
+            done(taken, runs, deaths);
+            yield return 0.4f;
         }
 
         private static IEnumerator<float> Steps()
         {
             yield return 1f;
-            var upgrades = UnityEngine.Object.FindFirstObjectByType<PlayerUpgrades>();
+            asked = File.Exists("Logs/UpgradeCheck.only") ? File.ReadAllText("Logs/UpgradeCheck.only").Split(new[] { ' ', '\n', '\r', ',' }, StringSplitOptions.RemoveEmptyEntries) : null;
+            if (asked != null && asked.Length == 0) asked = null;
+            if (asked != null) report.AppendLine("Проверяли только: " + string.Join(", ", asked));
+            upgrades = UnityEngine.Object.FindFirstObjectByType<PlayerUpgrades>();
             var menu = UnityEngine.Object.FindFirstObjectByType<UpgradeMenu>();
             var map = UnityEngine.Object.FindFirstObjectByType<ShoreMap>();
-            Is(upgrades != null && menu != null, "компонент на героине, окно появилось само");
-            if (upgrades == null || menu == null) yield break;
-            Transform hero = upgrades.transform;
-            var input = upgrades.GetComponent<PlayerInputReader>();
-            var vitals = upgrades.GetComponent<PlayerVitals>();
-            var charges = upgrades.GetComponent<PlayerCharges>();
-            var combat = upgrades.GetComponent<PlayerCombat>();
-            var flight = upgrades.GetComponent<KatanaFlight>();
-            var ram = upgrades.GetComponent<PlayerRam>();
-            var animator = upgrades.GetComponentInChildren<Animator>();
-            Transform chest = animator.GetBoneTransform(HumanBodyBones.Chest);
+            effects = upgrades != null ? upgrades.GetComponent<PlayerEffects>() : null;
+            Is(effects != null && menu != null, "компоненты на героине, окно появилось само");
+            if (effects == null || menu == null) yield break;
+            hero = upgrades.transform;
+            input = upgrades.GetComponent<PlayerInputReader>();
+            vitals = upgrades.GetComponent<PlayerVitals>();
+            combat = upgrades.GetComponent<PlayerCombat>();
             input.enabled = false; // дальше кнопки жмём отсюда
             input.Move = input.Look = Vector2.zero;
+            Rest();
             vitals.Mortal = false;
+            int kinds = effects.All.Count;
+            Is(upgrades.All.Count == kinds * PressKeys.All.Length, $"эффектов {kinds}, карточек {upgrades.All.Count}");
+
+            if (Wants("menu"))
+                foreach (float wait in Menu()) yield return wait;
+            foreach (Effect effect in effects.All)
+                if (Wants(effect.GetType().Name))
+                    foreach (float wait in Each(effect)) yield return wait;
+            if (Wants("tricks"))
+                foreach (float wait in Tricks()) yield return wait;
+            if (Wants("pairs"))
+                foreach (float wait in Pairs()) yield return wait;
+            if (Wants("clean"))
+                foreach (float wait in Clean()) yield return wait;
+            if (Wants("fight"))
+                foreach (float wait in Fight()) yield return wait;
+        }
+
+        private static IEnumerable<float> Menu()
+        {
+            var menu = UnityEngine.Object.FindFirstObjectByType<UpgradeMenu>();
+            var map = UnityEngine.Object.FindFirstObjectByType<ShoreMap>();
+            int kinds = effects.All.Count, places = Mathf.Min(kinds, upgrades.PerKey) * PressKeys.All.Length;
+            var animator = upgrades.GetComponentInChildren<Animator>();
+            Transform chest = animator.GetBoneTransform(HumanBodyBones.Chest);
 
             // ───── Опыт ─────
             float waited = 0f;
@@ -193,8 +288,6 @@ namespace Musou.EditorTools
             EnemyBody.Killed += count;
             foreach (EnemyBody enemy in Alive().GetRange(0, 5)) enemy.TakeHit(Vector3.forward, 99, 5f, 3f, 0f, HitBy.Body);
             Is(bodies == 5 && upgrades.Share == 0f, "снесённые телом опыта не дают");
-            foreach (EnemyBody enemy in Alive().GetRange(0, 5)) enemy.TakeHit(Vector3.forward, 99, 5f, 3f, 0f, HitBy.Pin);
-            Is(counted == 5 && upgrades.Share > 0f, "сбитые по цепочке дают");
             int first = -1, second = -1;
             while (second < 0 && waited < 60f)
             {
@@ -233,7 +326,7 @@ namespace Musou.EditorTools
             yield return 0f;
             Is(menu.IsOpen && Time.timeScale == 0f && upgrades.Pending == 2, "Tab открыл окно, время стоит, первые мгновения цифра не срабатывает");
             var offered = new List<PlayerUpgrades.Card>(upgrades.Offer());
-            Is(offered.Count == 3 && offered[0].Upgrade != offered[1].Upgrade && offered[1].Upgrade != offered[2].Upgrade && offered[0].Upgrade != offered[2].Upgrade, "три разные карточки: " + offered[0].Upgrade.Name + ", " + offered[1].Upgrade.Name + ", " + offered[2].Upgrade.Name);
+            Is(offered.Count == 3 && Differ(offered, kinds), "первый выбор, кнопки и эффекты разные: " + offered[0].Upgrade + ", " + offered[1].Upgrade + ", " + offered[2].Upgrade);
             yield return 0.6f;
             Is(vitals.Materiality == matter && vitals.RunTime == ran && hero.position == place, "материальность, время вылазки и героиня стоят");
             Is(aimed && combat.IsAiming && Quaternion.Angle(held, chest.rotation) < 0.05f && Quaternion.Angle(before, held) < 3f, "прицел и поза пережили окно");
@@ -258,70 +351,63 @@ namespace Musou.EditorTools
             yield return 0f;
             input.NumberPressed = 0;
             yield return 0f;
-            Is(offered[1].Upgrade.Level == offered[1].Gain && upgrades.Pending == 1, $"цифра 2 взяла вторую: {offered[1].Upgrade.Name}, {offered[1].Rarity}, +{offered[1].Gain}");
+            Is(offered[1].Upgrade.Level == offered[1].Gain && upgrades.Pending == 1, $"цифра 2 взяла вторую: {offered[1].Upgrade}, {offered[1].Rarity}, +{offered[1].Gain}");
             yield return 0.6f;
-            bool dealt = menu.IsOpen && upgrades.Offer().Count == 3;
+            bool dealt = menu.IsOpen && upgrades.Offer().Count == 3 && Raises(upgrades.Offer());
             input.NumberPressed = 1;
             yield return 0f;
             input.NumberPressed = 0;
             yield return 0.6f;
-            Is(dealt && !menu.IsOpen && Time.timeScale == 1f && upgrades.Pending == 0, "второй уровень раздало сразу, потом окно закрылось само");
+            Is(dealt && !menu.IsOpen && Time.timeScale == 1f && upgrades.Pending == 0, "второй уровень раздало сразу, в нём есть чем поднять взятое, потом окно закрылось само");
             input.ShotHeld = false;
             vitals.Mortal = false;
 
-            // ───── Редкость и полный билд ─────
-            foreach (int lucky in new[] { 0, 5 })
-            {
-                Only(upgrades, UpgradeKind.Luck, lucky);
-                var rolls = new int[3];
-                for (int i = 0; i < 20000; i++) rolls[(int)(UpgradeRarity)Call(upgrades, "Roll", 5)]++;
-                float rare = rolls[1] / 20000f, legendary = rolls[2] / 20000f;
-                Is(Near(rare, lucky == 0 ? 0.25f : 0.5f, 0.02f) && Near(legendary, lucky == 0 ? 0.05f : 0.15f, 0.015f), $"удача {lucky}: редких {rare:P0}, легендарных {legendary:P0}");
-            }
-            vitals.Begin();
+            // ───── Правила раздачи, редкость, полный билд ─────
+            var rolls = new int[3];
+            for (int i = 0; i < 20000; i++) rolls[(int)(UpgradeRarity)Call(upgrades, "Roll", 5)]++;
+            Is(Near(rolls[1] / 20000f, 0.25f, 0.02f) && Near(rolls[2] / 20000f, 0.05f, 0.015f), $"редких {rolls[1] / 20000f:P0}, легендарных {rolls[2] / 20000f:P0}");
+            bool differs = true, raises = true;
             int taken = 0;
-            for (; taken < 80; taken++)
+            for (int run = 0; run < 200; run++)
             {
-                upgrades.Gain();
-                IReadOnlyList<PlayerUpgrades.Card> offer = upgrades.Offer();
-                if (offer.Count == 0) break;
-                upgrades.Take(offer[taken % offer.Count]);
+                vitals.Begin();
+                for (taken = 0; taken < 80; taken++)
+                {
+                    upgrades.Gain();
+                    IReadOnlyList<PlayerUpgrades.Card> offer = upgrades.Offer();
+                    if (offer.Count == 0) break;
+                    if (taken == 0) differs &= Differ(offer, kinds);
+                    else raises &= Raises(offer) || !Raisable();
+                    upgrades.Take(offer[UnityEngine.Random.Range(0, offer.Count)]);
+                    foreach (PressKey key in PressKeys.All) raises &= upgrades.On(key) <= upgrades.PerKey;
+                }
             }
-            int sum = 0, numbers = 0;
-            var build = new StringBuilder();
-            foreach (PlayerUpgrades.Upgrade upgrade in upgrades.All)
-            {
-                sum += upgrade.Level;
-                if (upgrade.IsNumber && upgrade.Level > 0) numbers++;
-                build.Append(upgrade.Name + " " + upgrade.Level + ", ");
-            }
-            Is(sum == 50 && numbers == 4 && upgrades.Pending == 0 && upgrades.IsFull, $"полный билд за {taken} карточек, чисел четыре, лишних уровней нет: {build}");
+            Is(differs, "двести вылазок: первый выбор всегда из трёх разных кнопок и эффектов" + (kinds < 3 ? " (эффектов пока меньше трёх, поэтому только кнопок)" : ""));
+            Is(raises, "со второго выбора всегда есть чем поднять взятое, на кнопке не больше двух эффектов");
+            int sum = 0;
+            foreach (PlayerUpgrades.Upgrade upgrade in upgrades.All) sum += upgrade.Level;
+            Is(sum == places * upgrades.Most && upgrades.Pending == 0 && upgrades.IsFull, $"полный билд за {taken} карточек: {sum} уровней, лишних нет");
 
             // ───── Вид окна ─────
             vitals.Begin();
+            foreach (PressKey key in PressKeys.All)
+                if (key != PressKey.Dash) upgrades.Put(Of(key, effects.All[key == PressKey.Shot ? 0 : kinds - 1]), 1 + (int)key);
+            upgrades.Put(Of(PressKey.Attack, effects.All[0]), 3);
             upgrades.Gain();
             upgrades.Gain();
             var list = (List<PlayerUpgrades.Card>)Peek(upgrades, "offer");
-            for (int i = 0; i < 3000; i++)
+            for (int i = 0; i < 6000; i++)
             {
                 list.Clear();
                 upgrades.Offer();
-                if (list[0].Rarity != list[1].Rarity && list[1].Rarity != list[2].Rarity && list[0].Rarity != list[2].Rarity && !list[0].Upgrade.IsNumber && list[2].Upgrade.IsNumber) break;
+                if (list[0].Rarity != list[1].Rarity && list[1].Rarity != list[2].Rarity && list[0].Rarity != list[2].Rarity && list[1].Upgrade.Key != list[0].Upgrade.Key) break;
             }
             input.Pointer = Vector2.zero;
             yield return 1.2f;
-            ScreenCapture.CaptureScreenshot(Shots + "/2_live.png");
-            yield return 0f;
             input.UpgradePressed = true;
             yield return 0f;
             input.UpgradePressed = false;
-            yield return 0f;
-            ScreenCapture.CaptureScreenshot(Shots + "/2_open_0.png");
-            yield return 0.06f;
-            ScreenCapture.CaptureScreenshot(Shots + "/2_open_1.png");
-            yield return 0.06f;
-            ScreenCapture.CaptureScreenshot(Shots + "/2_open_2.png");
-            yield return 0.8f;
+            yield return 1f;
             ScreenCapture.CaptureScreenshot(Shots + "/2_cards.png");
             yield return 0.3f;
 
@@ -332,6 +418,7 @@ namespace Musou.EditorTools
             for (int turn = 0; turn < 4; turn++)
             {
                 var past = new List<PlayerUpgrades.Card>(list);
+                bool scarce = ((List<PlayerUpgrades.Upgrade>)Call(upgrades, "Able")).Count < 6 || !Spare(past);
                 if (turn == 2)
                 {
                     input.Pointer = swap.position;
@@ -345,12 +432,12 @@ namespace Musou.EditorTools
                 yield return 0.4f;
                 foreach (PlayerUpgrades.Card card in list)
                     foreach (PlayerUpgrades.Card old in past)
-                        fresh &= turn == 3 ? list.Contains(old) : card.Upgrade != old.Upgrade;
-                fresh &= list.Count == 3 && upgrades.Rerolls == Mathf.Max(2 - turn, 0) && upgrades.Pending == 2 && menu.IsOpen;
-                if (turn == 0 || turn == 3) ScreenCapture.CaptureScreenshot(Shots + "/2_reroll_" + upgrades.Rerolls + ".png");
+                        fresh &= turn == 3 ? list.Contains(old) : scarce || card.Upgrade != old.Upgrade;
+                fresh &= list.Count == 3 && upgrades.Rerolls == Mathf.Max(2 - turn, 0) && upgrades.Pending == 2 && menu.IsOpen && Raises(list);
+                if (turn == 3) ScreenCapture.CaptureScreenshot(Shots + "/2_reroll_0.png");
                 yield return 0.2f;
             }
-            Is(fresh, "переброс: три раза все карточки новые, цифрой и мышью, на четвёртый не меняются, уровень не тратится");
+            Is(fresh, "переброс: три раза карточки новые, цифрой и мышью, на четвёртый не меняются, уровень не тратится");
 
             PlayerUpgrades.Upgrade wanted = list[0].Upgrade;
             int had = wanted.Level, gives = list[0].Gain;
@@ -359,15 +446,12 @@ namespace Musou.EditorTools
             yield return 0f;
             input.Clicked = false;
             input.Pointer = Vector2.zero;
-            yield return 0.1f;
-            ScreenCapture.CaptureScreenshot(Shots + "/2_strike.png");
-            yield return 0.6f;
-            Is(wanted.Level == had + gives && upgrades.Pending == 1 && menu.IsOpen, "щелчок мышью взял левую карточку");
+            yield return 0.7f;
+            Is(wanted.Level == Mathf.Min(had + gives, upgrades.Most) && upgrades.Pending == 1 && menu.IsOpen, "щелчок мышью взял левую карточку");
 
-            bool opened = menu.IsOpen;
             map.Next();
             yield return 0.3f;
-            Is(opened && !menu.IsOpen && Time.timeScale == 1f && upgrades.Pending == 0 && upgrades.Rerolls == 3, "новая карта при открытом окне закрыла его, пустила время и вернула перебросы");
+            Is(!menu.IsOpen && Time.timeScale == 1f && upgrades.Pending == 0 && upgrades.Rerolls == 3, "новая карта при открытом окне закрыла его, пустила время и вернула перебросы");
 
             // ───── То же окно с роботами ─────
             var robots = upgrades.GetComponent<PlayerRobots>();
@@ -383,252 +467,383 @@ namespace Musou.EditorTools
             Is(!menu.IsOpen && Time.timeScale == 1f && robots.Flying.Count == 1, "робот взят из того же окна, окно закрылось");
             vitals.Begin();
 
-            // ───── Не глядя ─────
-            foreach (float wait in Gather(hero, 30)) yield return wait;
-            Only(upgrades, UpgradeKind.Glance, 5);
-            int was = combat.Landed;
-            input.ShotPressed = true;
-            yield return 0f;
-            input.ShotPressed = false;
-            yield return 0.15f;
-            ScreenCapture.CaptureScreenshot(Shots + "/3_glance.png");
-            yield return 0.5f;
-            Is(combat.Landed - was == 6, "«Не глядя»: одна пуля задела " + (combat.Landed - was));
-
-            // ───── Карусель ─────
-            yield return 0.5f;
-            foreach (float wait in Gather(hero, 45)) yield return wait;
-            Only(upgrades, UpgradeKind.Carousel, 5);
-            var spun = (Dictionary<EnemyBody, int>)Peek(combat, "spun");
-            int bullets = 0;
-            float far = 0f;
-            Action<string, int, int> look = (name, index, amount) =>
-            {
-                if (name != "Gun_2") return;
-                bullets = Mathf.Max(bullets, index + 1);
-                foreach (EnemyBody enemy in spun.Keys) far = Mathf.Max(far, Flat(enemy.transform.position, hero.position));
-            };
-            combat.Contacted += look;
-            for (int attempt = 0; attempt < 4 && bullets == 0; attempt++) // толпа бьёт и может сорвать серию
-            {
-                for (int i = 0; i < 2; i++)
-                {
-                    input.AttackPressed = true;
-                    yield return 0f;
-                    input.AttackPressed = false;
-                    yield return 0.2f;
-                }
-                input.ShotPressed = true;
-                yield return 0f;
-                input.ShotPressed = false;
-                yield return 0.4f;
-                ScreenCapture.CaptureScreenshot(Shots + "/4_carousel.png");
-                yield return 0.9f;
-            }
-            combat.Contacted -= look;
-            Is(bullets == 16 && far > 6f, $"«Карусель»: пуль {bullets}, задетых {spun.Count}, достала до {far:0.0} м");
-
-            // ───── Бросок ─────
-            foreach (float wait in Gather(hero, 45)) yield return wait;
-            Only(upgrades, UpgradeKind.Toss, 5);
-            int flying = 0;
-            bool shot = false;
-            input.AttackPressed = input.AttackHeld = true;
-            yield return 0f;
-            input.AttackPressed = false;
-            for (float began = Time.time; Time.time - began < 2.2f;)
-            {
-                if (flight.IsAway) input.AttackHeld = false;
-                flying = Mathf.Max(flying, flight.GhostsFlying);
-                if (!shot && flight.GhostsFlying == 5 && Time.time - began > 0.85f)
-                {
-                    shot = true;
-                    ScreenCapture.CaptureScreenshot(Shots + "/5_toss.png");
-                }
-                yield return 0f;
-            }
-            Is(flying == 5 && flight.GhostsFlying == 0 && !flight.IsAway, "«Бросок»: призрачных летело " + flying + ", все вернулись");
-
-            // ───── Гильотина ─────
-            foreach (float wait in Gather(hero, 45)) yield return wait;
-            Only(upgrades, UpgradeKind.Guillotine, 5);
-            var surges = (System.Collections.IList)Peek(combat, "surges");
-            Vector3 origin = Vector3.zero;
-            far = 0f;
-            int washed = 0, waves = 0;
-            for (float began = Time.time; Time.time - began < 3f;)
-            {
-                input.AttackPressed = Time.time - began < 1.6f && Time.frameCount % 6 == 0;
-                if (surges.Count > 0)
-                {
-                    object surge = surges[0];
-                    var at = (Vector3)surge.GetType().GetField("At").GetValue(surge);
-                    if (washed == 0) origin = hero.position;
-                    washed = Mathf.Max(washed, ((HashSet<EnemyBody>)surge.GetType().GetField("Hit").GetValue(surge)).Count);
-                    far = Mathf.Max(far, Flat(at, origin));
-                    if (far > 5f + 4f * waves && waves < 4) ScreenCapture.CaptureScreenshot(Shots + "/6_wave_" + ++waves + ".png");
-                }
-                yield return 0f;
-            }
-            input.AttackPressed = false;
-            Is(far > 8f, $"«Гильотина»: волна дошла до {far:0.0} м (без стен и обрывов 20), задела вместе с ударом {washed}");
-
-            // ───── Кегли ─────
-            map.Next();
-            yield return 0.1f;
-            // Волна отдельно, пока толпы нет: как она выглядит без крови.
-            Only(upgrades, UpgradeKind.Guillotine, 5);
-            var series = (PlayerCombat.Strike[])Peek(combat, "series");
-            Call(combat, "Surges", series[3].blows[0], hero.forward);
-            yield return 0.15f;
-            ScreenCapture.CaptureScreenshot(Shots + "/6_wave_clean_1.png");
-            yield return 0.25f;
-            ScreenCapture.CaptureScreenshot(Shots + "/6_wave_clean_2.png");
-            yield return 1f;
-            List<EnemyBody> crowd;
-            foreach (float wait in Gather(hero, 45)) yield return wait;
-            Only(upgrades, UpgradeKind.Pins, 5);
-            var links = (System.Collections.IList)Peek(ram, "links");
-            // Самый тесный угол толпы: цепочке должно быть кого валить.
-            EnemyBody pin = null;
-            Vector3 outward = Vector3.forward;
-            int crowded = 0;
-            crowd = Alive();
-            foreach (EnemyBody enemy in crowd)
-            {
-                int near = 0;
-                Vector3 middle = Vector3.zero;
-                foreach (EnemyBody other in crowd)
-                {
-                    if (other == enemy || Flat(other.transform.position, enemy.transform.position) > 4f) continue;
-                    near++;
-                    middle += other.transform.position - enemy.transform.position;
-                }
-                if (near <= crowded) continue;
-                crowded = near;
-                pin = enemy;
-                outward = middle;
-            }
-            outward.y = 0f;
-            pin.TakeHit(outward.normalized, 1, 10f, 5f, 0f, HitBy.Body);
-            Call(ram, "Chain", pin, outward.normalized);
-            object chain = links[0];
-            yield return 2.5f;
-            int felled = ((HashSet<EnemyBody>)chain.GetType().GetField("Hit").GetValue(chain)).Count;
-            Is(felled == 6 && links.Count == 0, "кегли: один сбитый повалил ещё " + (felled - 1) + ", рядом стояло " + crowded);
-
-            // ───── Сквозняк ─────
-            var lengths = new float[2];
-            for (int k = 0; k < 2; k++)
-            {
-                map.Next();
-                Only(upgrades, UpgradeKind.Draft, k * 5);
-                input.Move = Vector2.up;
-                yield return 0.7f;
-                input.AttackPressed = true;
-                yield return 0f;
-                input.AttackPressed = false;
-                yield return 0f;
-                Vector3 from = hero.position;
-                float top = 0f;
-                while (combat.StrikeName == "Draft")
-                {
-                    top = Flat(hero.position, from);
-                    yield return 0f;
-                }
-                lengths[k] = top;
-                input.Move = Vector2.zero;
-                yield return 1f;
-            }
-            Is(Near(upgrades.DraftWide, 2f, 0.001f) && Near(upgrades.DraftLong, 1.5f, 0.001f), $"«Сквозняк»: длина {lengths[0]:0.0} и {lengths[1]:0.0} м, шире в {upgrades.DraftWide} раза");
-
-            // ───── Числа ─────
-            float plain = 0f, longest = 0f, slowPlain = 0f, slowLong = 0f;
-            Only(upgrades, UpgradeKind.Reach, 0);
-            foreach (float wait in Swing(combat, input, "7_reach_0", (reached, slow) => { plain = reached; slowPlain = slow; })) yield return wait;
-            Only(upgrades, UpgradeKind.Reach, 5);
-            foreach (float wait in Swing(combat, input, "8_reach_5", (reached, slow) => { longest = reached; slowLong = slow; })) yield return wait;
-            Is(longest > plain * 1.3f, $"«Размах»: серия достала до {plain:0.0} и {longest:0.0} м. Самый длинный кадр {slowPlain * 1000f:0} и {slowLong * 1000f:0} мс");
-
-            Only(upgrades, UpgradeKind.Double, 5);
-            foreach (float wait in Gather(hero, 45)) yield return wait;
-            int doubled = 0, tried = 0;
-            foreach (EnemyBody enemy in Alive())
-            {
-                if (enemy.Health != 2) continue;
-                tried++;
-                enemy.TakeHit(Vector3.forward, 1, 3f, 0f, 0f);
-                if (!enemy.IsAlive) doubled++;
-            }
-            Is(tried > 25 && doubled > tried * 0.32f && doubled < tried * 0.68f, $"«Двойной удар»: {doubled} из {tried}");
-
-            Only(upgrades, UpgradeKind.Refill, 5);
-            yield return 1.5f;
-            for (int i = 0; i < 6; i++)
-            {
-                charges.Press();
-                charges.Pay();
-            }
-            int empty = charges.Left;
-            float started = Time.time;
-            while (charges.Left < 1 && Time.time - started < 4f) yield return 0f;
-            float back = Time.time - started;
-            Is(empty == 0 && Near(back, 2f / 2.25f, 0.06f), $"«Быстрые руки»: заряд вернулся за {back:0.00} с");
-
-            Only(upgrades, UpgradeKind.Bond, 5);
-            foreach (float wait in Gather(hero, 1)) yield return wait;
-            vitals.Mortal = true;
-            vitals.Fall();
-            vitals.Fall();
-            vitals.Mortal = false;
-            matter = vitals.Materiality;
-            Alive()[0].TakeHit(Vector3.forward, 99, 5f, 3f, 0f);
-            Is(Near(vitals.Materiality - matter, 0.003f, 0.0001f), $"«Крепкая связь»: убийство вернуло {100f * (vitals.Materiality - matter):0.00}% материальности");
+            // ───── Список на F7 ─────
+            menu.List.Open();
+            yield return 0.2f;
+            PlayerUpgrades.Upgrade one = Of(PressKey.Dash, effects.All[0]), two = Of(PressKey.Jump, effects.All[kinds - 1]);
+            foreach (float wait in Click(menu.List.SquareOf(one, 4))) yield return wait;
+            foreach (float wait in Click(menu.List.SquareOf(two, 2))) yield return wait;
+            bool put = one.Level == 4 && two.Level == 2 && Time.timeScale == 0f;
+            yield return 0.2f;
+            ScreenCapture.CaptureScreenshot(Shots + "/3_list.png");
+            yield return 0.3f;
+            foreach (float wait in Click(menu.List.SquareOf(one, 4))) yield return wait;
+            put &= one.Level == 0;
+            menu.List.Close();
+            yield return 0.2f;
+            Is(put && Time.timeScale == 1f && !input.Paused, "F7: щелчок ставит уровень, второй снимает, время при закрытии пошло");
         }
 
-        /// <summary>Ждёт толпу вокруг и рубит полную серию. Сообщает, до кого самого дальнего достала, и самый длинный кадр.</summary>
-        private static IEnumerable<float> Swing(PlayerCombat combat, PlayerInputReader input, string shot, Action<float, float> done)
+        private static IEnumerable<float> Each(Effect effect)
         {
-            Transform hero = combat.transform;
-            for (float waited = 0f; waited < 30f; waited += 0.25f)
+            foreach (PressKey key in PressKeys.All)
             {
-                int close = 0;
-                foreach (EnemyBody enemy in EnemyBody.All)
-                    if (enemy.IsAlive && (enemy.transform.position - hero.position).sqrMagnitude < 36f) close++;
-                if (close >= 45) break;
-                yield return 0.25f;
+                int low = 0, high = 0, runs = 0;
+                foreach (float wait in Try(key, effect, 1, false, (amount, times, deaths) => { low = amount; runs = times; })) yield return wait;
+                PlayerUpgrades.Upgrade upgrade = Of(key, effect);
+                foreach (float wait in Try(key, effect, 5, true, (amount, times, deaths) => { high = amount; runs = Mathf.Max(runs, times); })) yield return wait;
+                int least = upgrade.CountAt(1), most = upgrade.CountAt(5);
+                Is(runs == 1 && low > 0 && low <= least && high <= most && high > least, $"{upgrade}: на 1-м уровне {low} из {least}, на 5-м {high} из {most}, сработал раз на нажатие");
             }
-            var list = (List<EnemyBody>)typeof(PlayerCombat).GetField("hurt", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(combat);
-            float far = 0f, slow = 0f;
-            int victims = 0, strikes = 0;
-            Action<string, int, int> look = (name, index, amount) =>
+        }
+
+        private static IEnumerable<float> Tricks()
+        {
+            Effect probe = Kind("Lightning");
+            // ───── Одно нажатие, одно срабатывание ─────
+            int fired = 0;
+            Action<PressKey, Effect, int> tell = (k, e, amount) => fired++;
+            foreach (float wait in Gather(40)) yield return wait;
+            Only(1, Of(PressKey.Shot, probe));
+            effects.Ended += tell;
+            for (int i = 0; i < 2; i++) // «Карусель»: два удара и выстрел
             {
-                if (!name.StartsWith("Katana_")) return;
-                strikes++;
-                victims += amount;
-                if (name == "Katana_4") return; // её трещина и так идёт на пять метров
-                foreach (EnemyBody enemy in list)
+                foreach (float wait in Press(PressKey.Attack)) yield return wait;
+                yield return 0.2f;
+            }
+            foreach (float wait in Press(PressKey.Shot)) yield return wait;
+            yield return 2f;
+            Is(fired == 1, "два удара и ПКМ: шесть пуль, эффект сработал раз: " + fired);
+            Only(1, Of(PressKey.Attack, probe));
+            for (int attempt = 0; attempt < 4; attempt++) // кулак врага может сорвать серию
+            {
+                fired = 0;
+                foreach (float wait in Gather(40)) yield return wait;
+                foreach (float wait in Press(PressKey.Attack)) yield return wait;
+                yield return 0.2f;
+                foreach (float wait in Press(PressKey.Attack)) yield return wait;
+                yield return 0.55f; // пауза
+                foreach (float wait in Press(PressKey.Attack)) yield return wait;
+                yield return 0.5f;
+                bool flurry = combat.StrikeName == "Katana_Flurry";
+                yield return 3f;
+                if (flurry) break;
+            }
+            Is(fired == 3, "два удара и «Сто порезов»: нажатий три, срабатываний " + fired);
+
+            // ───── Остальные приёмы: каждый запускает свою кнопку, и один раз ─────
+            effects.Ended -= tell;
+            const string a = "A", h = "H", g = "S", aim = "R", d = "D", j = "J", m = "M"; // удар, удар с удержанием, выстрел, прицел, перекат, прыжок, бег
+            foreach (float wait in Trick("«Подброс»", PressKey.Shot, 1, (0f, a), (0.35f, g))) yield return wait;
+            foreach (float wait in Trick("«В упор»", PressKey.Shot, 1, (0f, a), (0.35f, a), (0.7f, a), (1.4f, g))) yield return wait;
+            foreach (float wait in Trick("«Занавес»", PressKey.Shot, 1, (0f, a), (0.35f, a), (0.7f, a), (1.4f, a), (1.9f, g))) yield return wait;
+            foreach (float wait in Trick("выстрел из прицела", PressKey.Shot, 1, (0f, aim))) yield return wait;
+            foreach (float wait in Trick("«Дождь»", PressKey.Shot, 1, (0f, j), (0.45f, g))) yield return wait;
+            foreach (float wait in Trick("удар и «Бросок» с него", PressKey.Attack, 2, (0f, h))) yield return wait;
+            foreach (float wait in Trick("«Сквозняк»", PressKey.Attack, 1, (0f, m), (0.7f, a))) yield return wait;
+            foreach (float wait in Trick("«Взмыв» и два удара в воздухе", PressKey.Attack, 3, (0f, j), (0.05f, a), (0.5f, a), (1f, a))) yield return wait;
+            foreach (float wait in Trick("он же, но эффект на Пробеле", PressKey.Jump, 0, (0f, j), (0.05f, a), (0.5f, a), (1f, a))) yield return wait;
+            foreach (float wait in Trick("«Гвоздь»", PressKey.Dash, 1, (0f, j), (0.45f, d))) yield return wait;
+            foreach (float wait in Trick("он же, но эффект на Пробеле", PressKey.Jump, 0, (0f, j), (0.45f, d))) yield return wait;
+            effects.Ended += tell;
+
+            var map = UnityEngine.Object.FindFirstObjectByType<ShoreMap>();
+            // ───── Никого рядом — ничего ─────
+            map.Next();
+            yield return 0.1f;
+            fired = 0;
+            Only(5, Of(PressKey.Attack, probe), Of(PressKey.Shot, probe));
+            foreach (EnemyBody enemy in new List<EnemyBody>(EnemyBody.All)) // кто успел подойти, тех убираем
+                if (enemy.IsAlive && (enemy.transform.position - hero.position).sqrMagnitude < 64f) enemy.Shatter();
+            foreach (float wait in Press(PressKey.Attack)) yield return wait;
+            yield return 0.6f;
+            Is(fired == 0 && effects.Playing == 0, "ударила пустоту: эффекта нет");
+            effects.Ended -= tell;
+        }
+
+        /// <summary>Пары, которые по диздоку должны получиться сами.</summary>
+        private static IEnumerable<float> Pairs()
+        {
+            Effect vortex = Kind("Vortex"), ice = Kind("Ice"), bomb = Kind("Bomb"), ball = Kind("Cannonball");
+            var charges = upgrades.GetComponent<PlayerCharges>();
+            var amounts = new Dictionary<Effect, int>();
+            Action<PressKey, Effect, int> look = (k, e, amount) => amounts[e] = amount;
+            int deaths = 0;
+            Action<EnemyBody> count = enemy => deaths++;
+            effects.Ended += look;
+            EnemyBody.Killed += count;
+            // Воронка и то, что бьёт по куче: с воронкой должно доставать больше, чем без неё.
+            foreach (Effect second in new[] { bomb, ball })
+                foreach (PressKey key in new[] { PressKey.Attack, PressKey.Shot })
                 {
-                    Vector3 to = enemy.transform.position - hero.position;
-                    to.y = 0f;
-                    far = Mathf.Max(far, to.magnitude);
+                    int alone = 0, both = 0;
+                    for (int turn = 0; turn < 6; turn++)
+                    {
+                        foreach (float wait in Gather(40)) yield return wait;
+                        yield return 0.4f;
+                        if (turn % 2 == 0) Only(5, Of(key, second));
+                        else Only(5, Of(key, vortex), Of(key, second));
+                        amounts.Clear();
+                        foreach (float wait in Press(key)) yield return wait;
+                        for (float began = Time.time, shot = 0f; Time.time - began < 4f && !amounts.ContainsKey(second);)
+                        {
+                            if (turn == 1 && Time.time - began > shot * 0.13f + 0.35f && shot < 9f) ScreenCapture.CaptureScreenshot($"{Shots}/pair_{second.GetType().Name}_{key}_{shot++}.png");
+                            yield return 0f;
+                        }
+                        if (!amounts.TryGetValue(second, out int took)) continue;
+                        if (turn % 2 == 0) alone += took;
+                        else both += took;
+                    }
+                    Is(both >= alone && both > 0, $"воронка и {second.Name.ToLower()} на {key.Title()}: за три раза {both}, без воронки {alone}");
                 }
-            };
-            combat.Contacted += look;
-            var shown = new HashSet<string>();
-            double end = EditorApplication.timeSinceStartup + 2.6;
-            while (EditorApplication.timeSinceStartup < end)
+            // Воронка на Shift, потом «Сквозняк» по полосе.
+            int plain = 0, lined = 0;
+            for (int turn = 0; turn < 8; turn++)
             {
-                input.AttackPressed = Time.frameCount % 6 == 0;
-                slow = Mathf.Max(slow, Time.unscaledDeltaTime);
-                if (combat.IsCutting && strikes > shown.Count && shown.Add(combat.StrikeName)) ScreenCapture.CaptureScreenshot(Shots + "/" + shot + "_" + combat.StrikeName + ".png");
-                yield return 0f;
+                foreach (float wait in Gather(40)) yield return wait;
+                for (float waited = 0f; waited < 6f && charges.Left < 2; waited += 0.2f) yield return 0.2f;
+                Only(5, turn % 2 == 0 ? Array.Empty<PlayerUpgrades.Upgrade>() : new[] { Of(PressKey.Dash, vortex) });
+                input.Move = Vector2.up;
+                yield return 0.3f;
+                foreach (float wait in Press(PressKey.Dash)) yield return wait;
+                yield return 0.35f;
+                input.Move = Vector2.down; // назад по той же полосе
+                yield return 0.55f;
+                deaths = 0;
+                foreach (float wait in Press(PressKey.Attack)) yield return wait;
+                yield return 0.15f;
+                if (turn == 1) ScreenCapture.CaptureScreenshot(Shots + "/pair_strip.png");
+                yield return 0.55f;
+                input.Move = Vector2.zero;
+                if (turn % 2 == 0) plain += deaths;
+                else lined += deaths;
+                yield return 0.6f;
             }
-            input.AttackPressed = false;
-            combat.Contacted -= look;
-            report.AppendLine($"     серия: касаний {strikes}, задето {victims}, дальше всех {far:0.0} м");
-            done(far, slow);
+            report.AppendLine($"     воронка на Shift и удар назад по полосе: за четыре раза убито {lined}, без воронки {plain}");
+            // Лёд на Пробеле и выстрел: одной пулей всех.
+            int best = 0, iced = 0;
+            for (int turn = 0; turn < 4 && best < Of(PressKey.Jump, ice).CountAt(1); turn++)
+            {
+                foreach (float wait in Gather(40)) yield return wait;
+                for (float waited = 0f; waited < 6f && charges.Left < 2; waited += 0.2f) yield return 0.2f;
+                Only(1, Of(PressKey.Jump, ice));
+                foreach (float wait in Press(PressKey.Jump)) yield return wait;
+                for (float began = Time.time; Time.time - began < 3f && effects.Playing == 0;) yield return 0f;
+                yield return 0.5f;
+                iced = 0;
+                foreach (EnemyBody enemy in EnemyBody.All)
+                    if (enemy.IsIced) iced++;
+                deaths = 0;
+                foreach (float wait in Press(PressKey.Shot)) yield return wait;
+                for (int shot = 0; shot < 6; shot++)
+                {
+                    if (turn == 0) ScreenCapture.CaptureScreenshot($"{Shots}/pair_ice_{shot}.png");
+                    yield return 0.1f;
+                }
+                best = Mathf.Max(best, deaths);
+            }
+            Is(best >= Of(PressKey.Jump, ice).CountAt(1), $"лёд на Пробеле и выстрел: замёрзло {iced}, одним выстрелом убито {best}");
+            effects.Ended -= look;
+            EnemyBody.Killed -= count;
+            Only(0);
+        }
+
+        private static Effect Kind(string name)
+        {
+            foreach (Effect effect in effects.All)
+                if (effect.GetType().Name == name) return effect;
+            return null;
+        }
+
+        private static IEnumerable<float> Clean()
+        {
+            var menu = UnityEngine.Object.FindFirstObjectByType<UpgradeMenu>();
+            var map = UnityEngine.Object.FindFirstObjectByType<ShoreMap>();
+            // ───── Чистка ─────
+            foreach (float wait in Gather(40)) yield return wait;
+            var held2 = new List<PlayerUpgrades.Upgrade>();
+            foreach (Effect effect in effects.All)
+                if (held2.Count < upgrades.PerKey) held2.Insert(0, Of(PressKey.Attack, effect));
+            Only(5, held2.ToArray());
+            for (int i = 0; i < 5 && effects.Playing == 0; i++)
+            {
+                foreach (float wait in Press(PressKey.Attack)) yield return wait;
+                for (float began = Time.time; Time.time - began < 1f && effects.Playing == 0;) yield return 0f;
+            }
+            yield return 0.1f;
+            bool played = effects.Playing > 0;
+            // Пауза посреди эффекта: всё стоит.
+            menu.List.Open();
+            int playing = effects.Playing, alive = Alive().Count;
             yield return 1f;
+            bool froze = effects.Playing == playing && Alive().Count == alive;
+            menu.List.Close();
+            yield return 0f;
+            vitals.Begin();
+            bool clean = effects.Playing == 0 && Free();
+            yield return 0.5f;
+            Is(played && froze, "эффект на паузе стоит");
+            Is(clean && effects.Playing == 0 && Free(), "новая вылазка убрала начатое: никто не занят и не раздут");
+
+            var space = UnityEngine.Object.FindFirstObjectByType<ShoreSpace>();
+            var caught = space != null ? (Delegate)typeof(ShoreSpace).GetField("Caught", Hidden)?.GetValue(space) : null;
+            Is(caught != null && Array.Exists(caught.GetInvocationList(), c => ReferenceEquals(c.Target, effects)), "переход на другой кусок чистит эффекты: подписка на месте");
+            foreach (float wait in Gather(40)) yield return wait;
+            Only(5, held2.ToArray());
+            for (int i = 0; i < 5 && effects.Playing == 0; i++)
+            {
+                foreach (float wait in Press(PressKey.Attack)) yield return wait;
+                for (float began = Time.time; Time.time - began < 1f && effects.Playing == 0;) yield return 0f;
+            }
+            played = effects.Playing > 0;
+            vitals.Mortal = true;
+            for (int i = 0; i < 25 && !vitals.IsDead; i++) vitals.TakeBlow(false);
+            yield return 0f;
+            clean = effects.Playing == 0 && Free();
+            for (float dying = 0f; dying < 12f && vitals.IsDead; dying += 0.2f) yield return 0.2f;
+            vitals.Mortal = false;
+            Is(played && clean && !vitals.IsDead, "смерть посреди эффекта убрала начатое, потом началась новая вылазка");
+            yield return 1f;
+        }
+
+        private static IEnumerable<float> Fight()
+        {
+            var map = UnityEngine.Object.FindFirstObjectByType<ShoreMap>();
+            // ───── Минута драки ─────
+            float plain = 0f;
+            for (int first = -1; first < effects.All.Count; first += first < 0 ? 1 : 3)
+            {
+                bool full = first >= 0;
+                map.Next();
+                foreach (float wait in Gather(40)) yield return wait;
+                Only(0);
+                if (full)
+                    for (int i = 0; i < PressKeys.All.Length * upgrades.PerKey; i++) upgrades.Put(Of(PressKeys.All[i / upgrades.PerKey], effects.All[(i + first) % effects.All.Count]), 5);
+                int kills = 0, frames = 0, long16 = 0, live = 0;
+                Action<EnemyBody> fall = enemy => kills++;
+                EnemyBody.Killed += fall;
+                float total = 0f, slow = 0f, start = Time.time, length = full ? 60f : 25f, next = 0f;
+                int turn = 0;
+                while (Time.time - start < length)
+                {
+                    Rest();
+                    float now = Time.time - start;
+                    if (now >= next)
+                    {
+                        turn++;
+                        int act = turn % 8;
+                        if (act == 5) input.ShotPressed = true;
+                        else if (act == 6) input.DashPressed = true;
+                        else if (act == 7) input.JumpPressed = true;
+                        else input.AttackPressed = true;
+                        next = now + (act == 7 ? 1.5f : act == 6 ? 0.6f : 0.35f);
+                    }
+                    yield return 0f;
+                    float took = Time.unscaledDeltaTime * 1000f;
+                    frames++;
+                    total += took;
+                    slow = Mathf.Max(slow, took);
+                    if (took > 16.7f) long16++;
+                    live = Mathf.Max(live, EnemyBody.All.Count);
+                }
+                Rest();
+                EnemyBody.Killed -= fall;
+                report.AppendLine($"     {(full ? "полный билд с " + effects.All[first].Name : "без карточек")}: кадр в среднем {total / frames:0.0} мс, худший {slow:0}, длиннее 16,7 мс {100f * long16 / frames:0.0}% кадров, убийств в секунду {kills / length:0.0}, живых тел до {live}");
+                if (full) Is(total / frames < 16f, $"полный билд держит кадр: {total / frames:0.0} мс, без карточек {plain:0.0}");
+                else plain = total / frames;
+            }
+        }
+
+        /// <summary>Играет приём по секундам и считает, сколько раз сработала его кнопка. Кулак врага может сорвать приём, поэтому пробует до четырёх раз.</summary>
+        private static IEnumerable<float> Trick(string name, PressKey key, int expected, params (float at, string what)[] steps)
+        {
+            int runs = 0;
+            Action<PressKey, Effect, int> look = (k, e, amount) => runs++;
+            var charges = upgrades.GetComponent<PlayerCharges>();
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                foreach (float wait in Gather(40)) yield return wait;
+                for (float waited = 0f; waited < 6f && charges.Left < 2; waited += 0.2f) yield return 0.2f;
+                yield return 0.6f;
+                Only(1, Of(key, Kind("Lightning")));
+                runs = 0;
+                effects.Ended += look;
+                float began = Time.time;
+                int next = 0;
+                while (Time.time - began < steps[steps.Length - 1].at + 3.2f)
+                {
+                    input.AttackPressed = input.ShotPressed = input.DashPressed = input.JumpPressed = false;
+                    float now = Time.time - began;
+                    if (next < steps.Length && now >= steps[next].at)
+                    {
+                        string what = steps[next++].what;
+                        if (what == "A" || what == "H") input.AttackPressed = true;
+                        if (what == "S" || what == "R") input.ShotPressed = true;
+                        if (what == "D") input.DashPressed = true;
+                        if (what == "J") input.JumpPressed = true;
+                        if (what == "H") input.AttackHeld = true;
+                        if (what == "R") input.ShotHeld = true;
+                        if (what == "M") input.Move = Vector2.up;
+                    }
+                    if (now > 0.8f) input.ShotHeld = input.AttackHeld = false;
+                    if (now > 1.2f) input.Move = Vector2.zero;
+                    yield return 0f;
+                }
+                effects.Ended -= look;
+                Rest();
+                input.Move = Vector2.zero;
+                if (runs == expected) break;
+            }
+            Is(runs == expected, $"{name}: {key.Title()} сработал {runs} из {expected}");
+        }
+
+        private static IEnumerable<float> Click(RectTransform at)
+        {
+            input.Pointer = at.TransformPoint(at.rect.center);
+            input.Clicked = true;
+            yield return 0f;
+            input.Clicked = false;
+            yield return 0f;
+        }
+
+        /// <summary>Никто не занят эффектом и не раздут.</summary>
+        private static bool Free()
+        {
+            foreach (EnemyBody enemy in EnemyBody.All)
+                if (enemy.Claim != null || enemy.KeepsWhole || enemy.IsIced || !Mathf.Approximately(enemy.GetComponentInChildren<Animator>().transform.localScale.x, 1f)) return false;
+            return true;
+        }
+
+        /// <summary>Все на разные кнопки и с разными эффектами. Эффектов меньше трёх — хотя бы на разные кнопки.</summary>
+        private static bool Differ(IReadOnlyList<PlayerUpgrades.Card> cards, int kinds)
+        {
+            for (int i = 0; i < cards.Count; i++)
+                for (int k = 0; k < i; k++)
+                    if (cards[i].Upgrade.Key == cards[k].Upgrade.Key || (kinds >= 3 && cards[i].Upgrade.Effect == cards[k].Upgrade.Effect)) return false;
+            return true;
+        }
+
+        private static bool Raises(IReadOnlyList<PlayerUpgrades.Card> cards)
+        {
+            foreach (PlayerUpgrades.Card card in cards)
+                if (card.Upgrade.Level > 0) return true;
+            return false;
+        }
+
+        /// <summary>Есть что поднимать: стоит и не докачано.</summary>
+        private static bool Raisable()
+        {
+            foreach (PlayerUpgrades.Upgrade upgrade in upgrades.All)
+                if (upgrade.Level > 0 && upgrade.Level < upgrades.Most) return true;
+            return false;
+        }
+
+        /// <summary>Кроме этих есть ещё чем поднять стоящее.</summary>
+        private static bool Spare(List<PlayerUpgrades.Card> past)
+        {
+            foreach (PlayerUpgrades.Upgrade upgrade in upgrades.All)
+                if (upgrade.Level > 0 && upgrade.Level < upgrades.Most && !past.Exists(c => c.Upgrade == upgrade)) return true;
+            return false;
         }
     }
 }

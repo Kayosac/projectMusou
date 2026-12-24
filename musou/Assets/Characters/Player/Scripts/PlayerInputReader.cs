@@ -28,6 +28,10 @@ namespace Musou
 
         /// <summary>Tab: открыть выбор усиления или закрыть его.</summary>
         public bool UpgradePressed { get; set; }
+        /// <summary>Esc: открыть паузу или закрыть её.</summary>
+        public bool PausePressed { get; set; }
+        /// <summary>Шаг по списку в окне, W и S или стрелки: −1 вверх, 1 вниз.</summary>
+        public int StepPressed { get; set; }
         /// <summary>Нажатая цифра, от 1 до 4. 0 — никакая.</summary>
         public int NumberPressed { get; set; }
         /// <summary>Где курсор и нажата ли ЛКМ. Для окна, пока курсор свободен.</summary>
@@ -44,6 +48,8 @@ namespace Musou
         private void Update()
         {
             UpgradePressed = Input.GetKeyDown(KeyCode.Tab);
+            PausePressed = Input.GetKeyDown(KeyCode.Escape);
+            StepPressed = (Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow) ? 1 : 0) - (Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow) ? 1 : 0);
             NumberPressed = Number();
             Pointer = Input.mousePosition;
             Clicked = Input.GetMouseButtonDown(0);

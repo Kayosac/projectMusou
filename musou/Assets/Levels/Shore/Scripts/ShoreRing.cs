@@ -109,7 +109,7 @@ namespace Musou
             Joints.Add(new Joint { A = a.node, Exit = a.way.@out, B = b.node, Entry = b.way.@in, Bend = bends[1] });
             Joints.Add(new Joint { A = b.node, Exit = b.way.@out, B = c.node, Entry = c.way.@in, Bend = bends[2] });
             Joints.Add(new Joint { A = vault, Exit = west, B = c.node, Entry = c.way.@out, Bend = bends[3] });
-            return true;
+            return Joints.TrueForAll(joint => ShoreDrift.Suits(joint.A.Piece, joint.Exit, joint.B.Piece) && ShoreDrift.Suits(joint.B.Piece, joint.Entry, joint.A.Piece));
         }
 
         private static Vector3 Flat(Vector2 p) => new Vector3(p.x, 0f, p.y);

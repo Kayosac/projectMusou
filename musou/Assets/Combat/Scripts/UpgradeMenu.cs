@@ -9,10 +9,10 @@ namespace Musou
     /// Уровни на экране. Тонкая линия по нижнему краю это опыт до следующего уровня. Есть что потратить — над ней появляется плашка с кнопкой.
     /// Tab разрубает экран (CutScreen) и открывает выбор: время стоит, материальность не тает. Выбирают мышью или цифрой, снова Tab закрывает, уровень остаётся.
     /// Крупная карточка это та, которую возьмёт щелчок: сперва самая редкая, а как только мышь двинулась, та, на которую навели. Взятую рубит пополам.
-    /// 4 или мышь по плашке под карточками это переброс: все карточки меняются на новые.
+    /// 4 или мышь по плашке под карточками это переброс: все карточки меняются на новые. Там же четыре кнопки и что на них уже стоит (UiBuild).
     /// Первые мгновения выбор не принимается, чтобы серия ударов не взяла случайную карточку. В это время окно как раз раскрывается.
     /// Тем же окном выбирают робота за испытание: оно открывается само, когда волна всех раскидала. Закрыл не выбрав — плашка напомнит.
-    /// F4 даёт уровень сразу, F5 награду за испытание, для проб. Ставить в сцену ничего не нужно: появляется сам там, где есть PlayerUpgrades.
+    /// Для проб: F4 даёт уровень сразу, F5 награду за испытание, F7 открывает список всех карточек (EffectList). Ставить в сцену ничего не нужно: появляется сам там, где есть PlayerUpgrades.
     /// </summary>
     [DefaultExecutionOrder(30)]
     public sealed class UpgradeMenu : MonoBehaviour
@@ -21,6 +21,7 @@ namespace Musou
         private const float Line = 9f, PlateLow = 200f, PlateTall = 54f; // плашка под ногами героини: туда игрок и так смотрит
         private const float First = 992f, Band = 1222f, Between = 16f;   // где на бумаге начинается ряд карточек, сколько под него места и просвет
         private const float TagLeft = 1470f, TagTop = 602f, TagTall = 52f, Slant = 16f; // плашки под бумагой: ниже самой крупной карточки и правее слова
+        private const float BuildTop = 676f;                 // под ними кнопки с эффектами
         private const float Guard = 0.45f, GuardNext = 0.2f; // столько не принимает выбор: сразу после открытия и между карточками подряд
         private const float GuardGift = 0.8f;                // окно с роботами открылось само, посреди боя: не слушаем дольше
         private const float Strike = 0.05f;                  // столько взятая ещё дорастает, потом её рубит
@@ -32,6 +33,9 @@ namespace Musou
         private readonly Stack<UpgradeCard> spare = new Stack<UpgradeCard>();
         private readonly CardCut[] cuts = new CardCut[2]; // две: следующую берут, пока половины прежней ещё летят
         private IReadOnlyList<PlayerUpgrades.Card> offer;
+        private readonly List<PlayerRobots.Gift> gifts = new List<PlayerRobots.Gift>();
+        private UiBuild build;
+        private EffectList list;
         private PlayerUpgrades upgrades;
         private PlayerVitals vitals;
         private PlayerInputReader input;
@@ -56,6 +60,8 @@ namespace Musou
         /// <summary>Где на экране карточка и плашка переброса: для проверок без рук.</summary>
         public RectTransform CardAt(int place) => cards[place].Box;
         public RectTransform Swap => swap.rectTransform;
+        /// <summary>Список всех карточек на F7.</summary>
+        public EffectList List => list;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Prepare()
@@ -111,6 +117,8 @@ namespace Musou
             swap = Tag(under, "Переброс", UiPalette.Cream, UiPalette.Black, 27f, out swapText);
             later = Tag(under, "Потом", UiPalette.Black, UiPalette.Cream, 27f, out laterText);
             laterText.text = "<b>Tab</b>  потом";
+            build = new UiBuild(under, upgrades, TagLeft, BuildTop);
+            list = EffectList.Make(transform, upgrades, input);
             for (int i = 0; i < cuts.Length; i++) cuts[i] = new CardCut(cut.Debris);
             for (int i = 0; i < 7; i++) spare.Push(new UpgradeCard(cut.Row, upgrades.Most)); // заранее, чтобы окно открылось без рывка
             cut.Hide();
@@ -152,7 +160,7 @@ namespace Musou
         private void OnGained() => pop = 1f;
 
         /// <summary>Последний робот прилетает без выбора: скажем о нём плашкой.</summary>
-        private void OnJoined(PlayerUpgrades.Upgrade robot, bool alone)
+        private void OnJoined(PlayerRobots.Gift robot, bool alone)
         {
             if (!alone) return;
             news = NewsTime;
@@ -164,6 +172,7 @@ namespace Musou
         private void OnBegan()
         {
             if (IsOpen) Close();
+            list.Close();
             shown = pop = news = 0f;
             told = -1;
         }
@@ -176,7 +185,18 @@ namespace Musou
             if (upgrades == null || input == null) return;
             if (Input.GetKeyDown(KeyCode.F4)) upgrades.Gain();
             if (Input.GetKeyDown(KeyCode.F5) && robots != null) robots.Earn();
-            if (IsOpen) Choose();
+            if (IsOpen)
+            {
+                Choose();
+                return;
+            }
+            if (Input.GetKeyDown(KeyCode.F7))
+            {
+                if (list.IsOpen) list.Close();
+                else list.Open();
+                return;
+            }
+            if (list.IsOpen) list.Listen();
             else if (vitals != null && vitals.IsDead) return;
             else if (input.UpgradePressed && (upgrades.Pending > 0 || HasGift)) Open(true);
             else if (robots != null && robots.Calls) Open(false);
@@ -236,22 +256,32 @@ namespace Musou
         private void Deal(float wait, float lag)
         {
             gift = HasGift;
-            offer = gift ? Gifts() : upgrades.Offer();
+            gifts.Clear();
+            if (gift) gifts.AddRange(robots.Choice);
+            offer = upgrades.Offer();
             age = leaving = 0f;
             guard = wait;
             taken = -1;
             struck = moved = false;
             resting = input.Pointer;
             on = 0;
-            for (int i = 0; i < offer.Count; i++)
+            int count = gift ? gifts.Count : offer.Count;
+            for (int i = 0; i < count; i++)
             {
                 UpgradeCard card = Rent();
-                card.Fill(i + 1, offer[i], gift);
+                Fill(card, i);
                 card.Come(lag + Stagger * i);
                 cards.Add(card);
                 if (card.Kind > cards[on].Kind) on = i;
             }
+            build.Show();
             Label();
+        }
+
+        private void Fill(UpgradeCard card, int index)
+        {
+            if (gift) card.Fill(index + 1, gifts[index]);
+            else card.Fill(index + 1, offer[index]);
         }
 
         private void Label()
@@ -273,14 +303,6 @@ namespace Musou
             tag.rectTransform.sizeDelta = new Vector2(wide, TagTall);
             tag.rectTransform.anchoredPosition = new Vector2(from + wide * 0.5f, -TagTop - TagTall * 0.5f);
             return from + wide;
-        }
-
-        /// <summary>Роботы, из которых выбирают за испытание, в виде обычных карточек.</summary>
-        private IReadOnlyList<PlayerUpgrades.Card> Gifts()
-        {
-            var gifts = new List<PlayerUpgrades.Card>();
-            foreach (PlayerUpgrades.Upgrade robot in robots.Choice) gifts.Add(new PlayerUpgrades.Card(robot, UpgradeRarity.Common));
-            return gifts;
         }
 
         private void Choose()
@@ -308,8 +330,15 @@ namespace Musou
             }
             else if (input.UpgradePressed) Shut();
             else Listen();
+            if (!shutting) Feel();
             Draw(dt);
         }
+
+        private static readonly string[] Tastes = { "карточки", "редкая", "легендарная" };
+
+        /// <summary>Героиня отвечает на крупную карточку, чем реже, тем сильнее. Сцены в Resources/HeroMoods.txt.</summary>
+        private void Feel() =>
+            cut.Mood(taken >= 0 || cards.Count == 0 || age < guard ? "карточки" : overSwap ? "думает" : Tastes[Mathf.Clamp(cards[on].Kind, 0, Tastes.Length - 1)]);
 
         private void Listen()
         {
@@ -327,6 +356,7 @@ namespace Musou
                 gone.AddRange(cards);
                 cards.Clear();
                 Deal(GuardNext, 0.07f);
+                cut.Play("переброс");
                 return;
             }
             if (input.Clicked && Under(later.rectTransform))
@@ -345,9 +375,10 @@ namespace Musou
         {
             taken = on = pick;
             twin = Rent();
-            twin.Fill(pick + 1, offer[pick], gift); // до того, как уровень вырос: на половинах те же числа
-            if (gift) robots.Take(offer[pick].Upgrade);
+            Fill(twin, pick); // до того, как уровень вырос: на половинах те же числа
+            if (gift) robots.Take(gifts[pick]);
             else upgrades.Take(offer[pick]); // список после этого пуст, всё нужное карточки держат сами
+            build.Show();
         }
 
         /// <summary>Взмах: взятую пополам, остальные прочь.</summary>
@@ -406,7 +437,8 @@ namespace Musou
             if (upgrades == null) return;
             // На паузе аниматор каждый кадр возвращал бы голую позу клипа, без взгляда, стоп и прицела: те на стоящем времени молчат.
             // Поэтому выключаем его, когда кадр уже дорисован: героиня стоит ровно в той позе, в которой её застали.
-            if (body != null && body.enabled == IsOpen) body.enabled = !IsOpen;
+            bool still = IsOpen || list.IsOpen;
+            if (body != null && body.enabled == still) body.enabled = !still;
             float dt = Time.unscaledDeltaTime;
             bool dead = vitals != null && vitals.IsDead;
             hud.alpha = IsOpen ? 0f : Mathf.MoveTowards(hud.alpha, dead ? 0f : 1f, dt / 0.15f);

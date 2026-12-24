@@ -49,7 +49,7 @@ namespace Musou
         private float angle, time, length, clock, rest = 0.6f, seekIn, reach;
         private bool nexts;
 
-        public RobotSaw(PlayerRobots owner, Transform body) : base(owner, UpgradeKind.RobotSaw, body)
+        public RobotSaw(PlayerRobots owner, Transform body) : base(owner, RobotKind.Saw, body)
         {
             disc = RobotShape.Find(body, RobotShape.Disc);
             tail = body.GetComponentInChildren<TrailRenderer>();
@@ -62,7 +62,7 @@ namespace Musou
         /// <summary>Радиус круга, м.</summary>
         public float Ring => Owner.Blade + R.beyond;
         /// <summary>За сколько секунд ныряет и поднимается. С прокачкой быстрее, иначе не успевала бы за своим темпом.</summary>
-        private Vector2 Dip => R.dive / Mathf.Sqrt(Speed);
+        private Vector2 Dip => R.dive;
         /// <summary>Летит на ПКМ.</summary>
         public bool IsFlying => state == State.Out || state == State.Hang || state == State.Back;
 
@@ -77,7 +77,7 @@ namespace Musou
                 nexts = false;
                 if (state == State.Dive) Enter(State.Rise, Dip.y);
             }
-            if (!IsFlying) angle = Mathf.Repeat(angle + R.turn * Speed * dt, 360f);
+            if (!IsFlying) angle = Mathf.Repeat(angle + R.turn * dt, 360f);
             Vector3 from = point, ring = RingAt(angle);
             switch (state)
             {
@@ -130,7 +130,7 @@ namespace Musou
                     {
                         // Возвращается той же дорогой: кого ранила по пути туда, того добивает.
                         angle = Quaternion.LookRotation(way).eulerAngles.y;
-                        Enter(State.Back, R.flight.z / Mathf.Sqrt(Speed));
+                        Enter(State.Back, R.flight.z);
                     }
                     break;
                 case State.Back:
@@ -185,7 +185,7 @@ namespace Musou
         private void Seek()
         {
             if (Time.time < seekIn) return;
-            float lead = angle + R.turn * Speed * Dip.x;
+            float lead = angle + R.turn * Dip.x;
             Vector3 under = RingAt(lead);
             under.y = centre.y;
             Camera eye = Camera.main;
@@ -215,12 +215,12 @@ namespace Musou
             to.y = 0f;
             // Летит от героини, как и её пуля. Сама пила в этот миг может быть где угодно на круге.
             Vector3 ahead = to.sqrMagnitude > 0.25f ? to.normalized : Owner.Ahead;
-            float far = Mathf.Clamp(to.magnitude + R.past, R.range.x, R.range.y) * Owner.Reach;
+            float far = Mathf.Clamp(to.magnitude + R.past, R.range.x, R.range.y);
             Vector3 from = feet + Vector3.up * Low;
             if (Physics.Raycast(from, ahead, out RaycastHit wall, far + 0.6f, 1, QueryTriggerInteraction.Ignore) && !wall.collider.CompareTag("Player")) far = Mathf.Max(wall.distance - 0.6f, 0.5f);
             Vector3 goal = from + ahead * far, path = goal - point;
             path.y = 0f;
-            Enter(State.Out, R.flight.x / Mathf.Sqrt(Speed));
+            Enter(State.Out, R.flight.x);
             reach = path.magnitude;
             way = reach > 0.01f ? path / reach : ahead;
         }
@@ -237,7 +237,7 @@ namespace Musou
         /// <summary>Пилит всех вдоль пройденного за кадр отрезка.</summary>
         private void Slash(Vector3 from, bool outward)
         {
-            float wide = R.wide * Owner.Reach + EnemyBody.Radius;
+            float wide = R.wide + EnemyBody.Radius;
             Vector3 low = Vector3.down * Low;
             Owner.Wake(from + low, point + low, wide);
             Vector3 path = point - from;

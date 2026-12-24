@@ -51,6 +51,8 @@ namespace Musou
 
         /// <summary>Есть только у висящего столба: к какому куску ведёт его дуга.</summary>
         public ShoreDrift.Node Arc;
+        /// <summary>Как это тело бьётся о другие.</summary>
+        public ShoreLump Lump;
         /// <summary>Какую долю обычного населения держит кусок: на маленьком всем не поместиться.</summary>
         public float Share = 1f;
 
@@ -145,6 +147,8 @@ namespace Musou
         public float Voyage { get; private set; }
         /// <summary>Рвёт и стягивает мир. Двигается раньше, чем куски встанут по местам.</summary>
         public ShoreTide Tide { get; set; }
+        /// <summary>Столкновения: кого сбило с пути и куда летят обломки.</summary>
+        public ShoreClash Clash { get; set; }
         /// <summary>Гравитация сменилась: с какого тела и на какое.</summary>
         public event Action<ShoreBody, ShoreBody> Caught;
 
@@ -169,6 +173,7 @@ namespace Musou
             Creases.Clear();
             Scenery.Clear();
             Tide = null;
+            Clash = null;
             Current = null;
             player.FloorHold = 0f;
             if (herds != null) herds.Close();
@@ -179,6 +184,7 @@ namespace Musou
             float dt = Time.deltaTime;
             if (Current == null || dt <= 0f) return;
             Tide?.Step(dt);
+            Clash?.Step(dt, feel.orbit, World.Unpoint(player.transform.position));
             time += dt * feel.drift;
             spun += dt * feel.orbit;
             Voyage += dt * Cruise;
@@ -192,7 +198,7 @@ namespace Musou
         /// <summary>Расставляет всё вокруг нынешнего куска.</summary>
         private void Place()
         {
-            foreach (ShoreBody body in Bodies) body.Now = body.Path(time);
+            foreach (ShoreBody body in Bodies) body.Now = body.Lump != null ? body.Lump.Push(body.Path(time)) : body.Path(time);
             World = frame * Current.Now.Inverse;
             foreach (ShoreBody body in Bodies)
             {

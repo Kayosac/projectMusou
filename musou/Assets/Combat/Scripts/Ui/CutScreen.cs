@@ -6,9 +6,13 @@ using UnityEngine.UI;
 
 namespace Musou
 {
+    /// <summary>Как разрублен экран: вдоль, и половины расходятся вверх и вниз, или сверху вниз, и правая улетает совсем.</summary>
+    public enum CutWay { Across, Down }
+
     /// <summary>
-    /// «Разрез»: экран разрублен катаной. Застывший кадр расходится двумя половинами, между ними бумага, из щели встаёт Цубаки.
-    /// Что лежит на бумаге, решает хозяин окна: кладёт своё в Row, он уже наклонён вдоль разреза. Время здесь своё, игровое в окне стоит.
+    /// «Разрез»: экран разрублен катаной. Застывший кадр расходится двумя половинами, под ним бумага, на ней живая героиня (HeroStage).
+    /// Что лежит на бумаге, решает хозяин окна. В разрезе вдоль кладёт своё в Row, он уже наклонён; в разрезе сверху вниз — в Under (под героиню) и Front (поверх всего).
+    /// Время здесь своё, игровое в окне стоит.
     /// Вся раскладка в точках экрана 1920 × 1080, считая от середины. На узком экране сцена ужимается, на широком половины просто длиннее.
     /// </summary>
     [DefaultExecutionOrder(31)] // после хозяина окна
@@ -16,13 +20,39 @@ namespace Musou
     {
         public const float Angle = 9f;                        // под этим углом разрублено всё, градусы
         private const float Seam = 45f;                       // насколько выше середины проходит разрез
-        private const float Drift = 113f, Gape = 266f;        // на сколько половины расходятся вбок и вверх-вниз
         private const float Near = 0.14f;                     // на столько за это время приближается кадр: иначе у края экрана видно, где он кончился
         private const float ShutTime = 0.13f;                 // за столько половины захлопываются
         private const float Frame = 0.034f;                   // длиннее этого шаг не бывает: первый кадр окна тяжёлый, и без предела он съел бы начало
-        private static readonly Vector2 HeroHome = new Vector2(-988f, 496f), HeroSize = new Vector2(1050f, 1260f), HeroHide = new Vector2(-90f, -980f);
-        private static readonly Vector2 WordHome = new Vector2(-893f, -494f);
-        private static readonly Vector2 Along = new Vector2(Mathf.Cos(Angle * Mathf.Deg2Rad), Mathf.Sin(Angle * Mathf.Deg2Rad));
+        private const float Edge = 23f;                       // толщина красной кромки
+        private static readonly Vector2 Along = Way(Angle);
+
+        /// <summary>Всё, чем отличаются два разреза. Места в точках от середины экрана, у героини это левый верхний угол картинки.</summary>
+        private sealed class Plan
+        {
+            public Vector2 Through, First, Second;            // через что проходит разрез и куда уходят половины: та, что выше или левее, и другая
+            public float Angle;
+            public Vector2 HeroHome, HeroSize, HeroHide, WordHome;
+            public HeroStage.View View;
+            public Vector2 Face;                              // где на экране её лицо
+        }
+
+        private static readonly Plan[] Plans =
+        {
+            new Plan
+            {
+                Through = new Vector2(0f, Seam), Angle = Angle, First = new Vector2(-113f, 266f), Second = new Vector2(113f, -266f),
+                HeroHome = new Vector2(-1092f, 520f), HeroSize = new Vector2(1050f, 1260f), HeroHide = new Vector2(-90f, -980f), WordHome = new Vector2(-893f, -494f),
+                View = new HeroStage.View { Pose = "Idle", Mood = "карточки", Entry = "влетела", Turn = 25f, Tall = 0.89f, Middle = new Vector2(-0.06f, 1.37f), Neck = new Vector2(-0.8f, 0.12f) },
+                Face = new Vector2(-520f, 150f),
+            },
+            new Plan
+            {
+                Through = new Vector2(-360f, 0f), Angle = Angle + 90f, First = new Vector2(-60f, -20f), Second = new Vector2(1720f, 180f),
+                HeroHome = new Vector2(-750f, 540f), HeroSize = new Vector2(1000f, 1080f), HeroHide = new Vector2(1250f, 0f), WordHome = new Vector2(-898f, -494f),
+                View = new HeroStage.View { Pose = "Idle", Mood = "пауза", Entry = "застали", Turn = 25f, Tall = 1.15f, Middle = new Vector2(0f, 1.25f), Neck = new Vector2(-0.6f, 0.12f) },
+                Face = new Vector2(-290f, 300f),
+            },
+        };
 
         private sealed class Stroke
         {
@@ -48,13 +78,15 @@ namespace Musou
         private readonly List<Petal> petals = new List<Petal>();
         private Canvas canvas;
         private RectTransform stage, over, heroBox, wordBox;
-        private UiShape top, bottom, lip, paper;
+        private UiShape top, bottom, lip, paper;          // top — та половина, на которой кромка: верхняя или левая
         private RawImage hero;
+        private HeroStage heroine;
+        private Plan plan;
         private TextMeshProUGUI word;
         private RenderTexture shot;
         private Material look;
         private Coroutine freezing;
-        private bool shutting;
+        private bool shutting, lit;                       // закрывается; героиня сейчас стоит у этого окна, а не у соседнего
         private int waited;
         private float clock, shake, shakeTime;
         private float apart, dark, rise, slide;           // где сейчас: половины, цвет кадра, героиня, слово
@@ -64,6 +96,11 @@ namespace Musou
         public RectTransform Row { get; private set; }
         /// <summary>То же место, но поверх: для обломков.</summary>
         public RectTransform Debris { get; private set; }
+        /// <summary>Вся сцена, 1920 × 1080 от середины: на бумаге под героиней и поверх всего.</summary>
+        public RectTransform Under { get; private set; }
+        public RectTransform Front { get; private set; }
+        /// <summary>Насколько окно раскрыто: от 0 до 1, на закрытии обратно. По нему хозяин убирает своё.</summary>
+        public float Shown => slide;
         /// <summary>Кадр снят, окно на экране.</summary>
         public bool IsReady { get; private set; }
         /// <summary>Половины захлопнулись, можно пускать игру.</summary>
@@ -74,9 +111,10 @@ namespace Musou
         public static float Step => Mathf.Min(Time.unscaledDeltaTime, Frame);
 
         /// <summary>Сцена остаётся включённой, чтобы хозяин собрал на ней своё: TextMeshPro просыпается только на включённой. Потом позвать Hide.</summary>
-        public static CutScreen Make(string title, Transform parent)
+        public static CutScreen Make(string title, Transform parent, CutWay way = CutWay.Across)
         {
             var cut = UiKit.Box(title, parent).gameObject.AddComponent<CutScreen>();
+            cut.plan = Plans[(int)way];
             UiKit.Stretch((RectTransform)cut.transform);
             cut.Build();
             return cut;
@@ -91,20 +129,23 @@ namespace Musou
 
             stage = Centred("Сцена", transform);
             paper = UiShape.Make("Бумага", stage, UiPalette.Cream);
-            top = Half("Верхняя половина");
+            Under = Centred("Под героиней", stage);
+            bool down = plan == Plans[(int)CutWay.Down];
+            top = Half("Половина с кромкой");
             lip = UiShape.Make("Кромка", top.transform, UiPalette.Red);
-            lip.rectTransform.anchoredPosition = new Vector2(0f, Seam + 11.5f / Along.x);
-            lip.rectTransform.localRotation = Quaternion.Euler(0f, 0f, Angle);
+            lip.rectTransform.anchoredPosition = plan.Through + Side(plan.Angle) * (Edge * 0.5f);
+            lip.rectTransform.localRotation = Quaternion.Euler(0f, 0f, plan.Angle);
+            if (down) bottom = Half("Вторая половина"); // улетает раньше, чем героиня встаёт на место, и её не закрывает
 
-            heroBox = Centred("Цубаки", stage);
+            heroBox = Centred("Героиня", stage);
             heroBox.pivot = Vector2.up;
-            heroBox.sizeDelta = HeroSize;
+            heroBox.sizeDelta = plan.HeroSize;
             hero = heroBox.gameObject.AddComponent<RawImage>();
-            hero.texture = Resources.Load<Texture2D>("Tsubaki");
-            hero.enabled = hero.texture != null;
-            hero.raycastTarget = false;
+            heroine = HeroStage.Get();
+            if (heroine != null) heroine.Hang(hero);
+            else hero.enabled = false;
 
-            bottom = Half("Нижняя половина");
+            if (!down) bottom = Half("Вторая половина"); // героиня встаёт из-за неё
             word = UiKit.Text(stage, 140f, UiPalette.Cream, TextAlignmentOptions.BaselineLeft, true);
             wordBox = word.rectTransform;
             wordBox.pivot = new Vector2(0f, 0.5f);
@@ -112,9 +153,15 @@ namespace Musou
             wordBox.localRotation = Quaternion.Euler(0f, 0f, Angle);
 
             Row = Band("Ряд");
+            Front = Centred("Поверх героини", stage);
             Debris = Band("Обломки");
             over = Centred("Поверх", transform); // не в сцене: последний взмах догорает, когда окна уже нет
         }
+
+        private static Vector2 Way(float angle) => new Vector2(Mathf.Cos(angle * Mathf.Deg2Rad), Mathf.Sin(angle * Mathf.Deg2Rad));
+
+        /// <summary>В какую сторону от разреза лежит половина с кромкой.</summary>
+        private static Vector2 Side(float angle) => new Vector2(-Mathf.Sin(angle * Mathf.Deg2Rad), Mathf.Cos(angle * Mathf.Deg2Rad));
 
         private static RectTransform Centred(string title, Transform parent)
         {
@@ -191,6 +238,8 @@ namespace Musou
             IsReady = IsShut = shutting = false;
             clock = apart = dark = rise = slide = shakeTime = 0f;
             if (stage != null) stage.gameObject.SetActive(false);
+            if (heroine != null && lit) heroine.Live(false);
+            lit = false;
         }
 
         private IEnumerator Freeze()
@@ -217,8 +266,14 @@ namespace Musou
             stage.gameObject.SetActive(true);
             IsReady = true;
             clock = 0f;
+            if (heroine != null)
+            {
+                lit = true;
+                heroine.Show(plan.View, plan.HeroSize * (canvas.scaleFactor * stage.localScale.x));
+                hero.texture = heroine.Picture;
+            }
             Pose();
-            Slash(new Vector2(0f, Seam), 2300f, Angle, 0.06f, 10f);
+            Slash(plan.Through, 2300f, plan.Angle, 0.06f, 10f);
         }
 
         /// <summary>Раскладывает под нынешний размер экрана.</summary>
@@ -227,14 +282,15 @@ namespace Musou
             Rect screen = ((RectTransform)canvas.transform).rect;
             float scale = Mathf.Min(1f, screen.width / 1920f);
             stage.localScale = over.localScale = Vector3.one * scale;
-            float wide = screen.width / scale, tall = screen.height / scale, far = wide * 0.5f + 220f, high = tall * 0.5f + 340f, slope = far * Along.y / Along.x;
+            float wide = screen.width / scale, tall = screen.height / scale, far = new Vector2(wide, tall).magnitude * 0.5f + 640f;
             var place = new Rect(-wide * 0.5f, -tall * 0.5f, wide, tall);
             paper.rectTransform.sizeDelta = new Vector2(wide + 40f, tall + 40f);
-            top.Outline(new Vector2(-far, Seam - slope), new Vector2(-far, high), new Vector2(far, high), new Vector2(far, Seam + slope));
-            bottom.Outline(new Vector2(-far, Seam - slope), new Vector2(far, Seam + slope), new Vector2(far, -high), new Vector2(-far, -high));
+            Vector2 along = Way(plan.Angle) * far, aside = Side(plan.Angle) * far * 1.2f;
+            top.Outline(plan.Through - along, plan.Through + along, plan.Through + along + aside, plan.Through - along + aside);
+            bottom.Outline(plan.Through - along, plan.Through + along, plan.Through + along - aside, plan.Through - along - aside);
             top.Show(shot, place);
             bottom.Show(shot, place);
-            lip.rectTransform.sizeDelta = new Vector2(far * 2.1f, 23f);
+            lip.rectTransform.sizeDelta = new Vector2(far * 2.1f, Edge);
             if (look != null) look.SetFloat("_Flip", SystemInfo.graphicsUVStartsAtTop ? 1f : 0f);
         }
 
@@ -253,9 +309,10 @@ namespace Musou
             clock += dt;
             shakeTime -= dt;
             Pose();
+            Glance();
             if (!shutting || clock < ShutTime) return;
             IsShut = true;
-            Slash(new Vector2(0f, Seam), 2300f, Angle, 0.05f, 7f);
+            Slash(plan.Through, 2300f, plan.Angle, 0.05f, 7f);
         }
 
         private void Pose()
@@ -279,18 +336,44 @@ namespace Musou
             // Тряска: два коротких рывка и на место.
             float jolt = shakeTime > 0f ? shake * Mathf.Sin(shakeTime * 75f) * (shakeTime / 0.11f) : 0f;
             stage.anchoredPosition = new Vector2(jolt, jolt * 0.8f);
-            top.rectTransform.anchoredPosition = new Vector2(-Drift, Gape) * apart;
-            bottom.rectTransform.anchoredPosition = new Vector2(Drift, -Gape) * apart;
+            top.rectTransform.anchoredPosition = plan.First * apart;
+            bottom.rectTransform.anchoredPosition = plan.Second * apart;
             lip.enabled = apart > 0.001f;
-            heroBox.anchoredPosition = HeroHome + HeroHide * (1f - rise);
-            wordBox.anchoredPosition = WordHome - Along * (1150f * (1f - slide));
+            heroBox.anchoredPosition = plan.HeroHome + plan.HeroHide * (1f - rise);
+            wordBox.anchoredPosition = plan.WordHome - Along * (1150f * (1f - slide));
             if (look == null) return;
             look.SetFloat("_Dark", dark);
             look.SetFloat("_Zoom", 1f + Near * apart);
         }
 
+        /// <summary>Героиня поглядывает на мышь.</summary>
+        private void Glance()
+        {
+            if (heroine == null || !RectTransformUtility.ScreenPointToLocalPointInRectangle(stage, Input.mousePosition, null, out Vector2 at)) return;
+            Vector2 way = (at - plan.Face) / 700f;
+            heroine.LookAt(new Vector2(way.x, way.y * 0.8f));
+        }
+
+        /// <summary>Настроение героини, пока ничего не происходит. Имена сцен в HeroMoods.txt.</summary>
+        public void Mood(string scene)
+        {
+            if (heroine != null && lit) heroine.Mood(scene);
+        }
+
+        /// <summary>Ответ героини на то, что случилось: доиграет и вернётся к настроению.</summary>
+        public void Play(string scene)
+        {
+            if (heroine != null && lit) heroine.Play(scene);
+        }
+
+        /// <summary>Рывок экрана от удара. Героиня в этот миг рубит.</summary>
         public void Shake(float strength)
         {
+            if (heroine != null && lit)
+            {
+                heroine.Strike("Katana_1", 0.13f, 0.03f, 0.55f);
+                heroine.Play("взяла");
+            }
             shake = strength;
             shakeTime = 0.11f;
         }

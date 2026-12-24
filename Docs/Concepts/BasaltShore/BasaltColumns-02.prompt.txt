@@ -1,0 +1,23 @@
+ImageGen · Musou · Базальтовый берег · Столбы, вариант 02 · Ракурс 3/4
+
+Референсы
+1. ExposedSeabed-Wide.png — геометрия берега
+2. ExposedSeabed.png — палитра и свет
+
+Use case: stylized-concept
+Create a production 3D asset lineup extracted from the BASALT ROCKS in this game's environment. Image 1: design reference for the stylized polygonal basalt in the bottom left foreground and the tiered cliffs on the right. Image 2: reference for the color palette and wet material lighting ONLY, particularly the charcoal, gunmetal, smoky grey, muted green-brown seaweed and pale silver highlights. Isolate the rock kit. Remove the entire scene, all humans, sky, ships, water and scenery.
+
+PRIMARY ART DIRECTION: unmistakably HoYoverse, like a finished set of stylized 3D environment assets in Genshin Impact and Zenless Zone Zero, mixed with the striking angular cuts and bold graphic values of Astral Chain. The shape design and textures should be VERY stylized, the lighting realistic. Imagine the rock sculptor and texture artist for a AAA anime action game intentionally designing each individual facet. Make a striking, polished 3D model showcase. NOT generic realistic stone. No photogrammetry. No concrete cylinders or identical fenceposts. Absolutely no grainy rough greyscale surfaces, noisy pores, or generic grunge.
+
+One very clean wide frame showing SIX separate dark volcanic basalt columns for modular level design, in a single evenly spaced horizontal lineup on a pale neutral grey studio floor with no horizon. Consistent orthographic THREE-QUARTER view looking DOWN 30 degrees, top planes and two main sides clearly visible. One common baseline, shared scale, no overlap, generous silhouettes, use the full frame. Distinctly chunky, weighty, faceted volcanic rock formations. Irregular roughly octagonal cross section, dominant wide vertical planes, flat bases so they fit together, bold chipped outlines. Deliberately asymmetrical broken rhythms, shifting facet widths, slanted edge breaks, weight toward the foot. The main planes are broad, simple and QUIET; a few sharply drawn long tapered split lines, big bright wedge-shaped chips and biting slashes of deep shadow do the work.
+
+Six unmistakable silhouettes left to right:
+1. Wide medium-height solid graphite column, very legible broad flat octagonal playable top, chunky beveled corner chips and one long dark zigzag fissure on the front shoulder.
+2. A tall narrow nearly black tilted prism with a great diagonal slice sheared down one side of its crown, long pale planar break running down the edge like a lightning strike.
+3. A squat wide warm smoke-grey chunk, less than half the height of #2, top broken into two big stepped ledges. A few stylized dark olive kelp ribbons clinging over one edge just like the shoreline reference.
+4. A massive tall polygonal column with an aggressively chipped waist on one side. A deep angular bite undercuts its projecting broad flat cap, strong contrasting fan-shaped break planes and a pitch dark recess.
+5. A medium slim pillar with its entire top broken away on a very steep diagonal. Two or three graphic slivers of stone still attached to the ridge. Faint warm rust-colored mineral streak down the edge.
+6. A heavy medium-high wide basalt chunk with two uneven prongs created by a dramatic deep angular cleft from the top, a single joined base. A small sparse cluster of ivory stylized barnacles near the damp foot.
+
+Surface design specific to HoYoverse: hand-authored angular color patches following the rock planes, clean sculpted chisel faces, selectively simplified edges, broad subtle vertical gradients from light upper stone to deep near-black damp foot, clusters of angular lighter edge wear, a few flat slashes of mineral color. Distinct charcoal neutrals, subtle warm mushroom-grey and desaturated green-slate variations, no saturated blue cast. Strong value grouping, gorgeous silver-lit upper facets distinct from the dark upright planes.
+Real-time Unity 3D finish: a strong directional key from upper left, gradients of bounced light on real bevels, subtle glossy grazing reflections on wet vertical strips, dry matte interior breaks, convincing ambient occlusion in crevices, soft grounded grey cast shadows. The bevels catch the light as solid 3D geometry. No flat illustration, no loose brushwork, no heavy ink outlines. No grass, crystals, glowing effects, fantasy ornaments, tech, plinths, surrounding rubble, labels, captions, logos, text, UI, borders or characters. Landscape 16:9.

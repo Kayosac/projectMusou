@@ -13,10 +13,10 @@ MonoBehaviour:
   m_Name: EnemyFlesh
   m_EditorClassIdentifier: 
   rim: {r: 1, g: 0.978, b: 0.964, a: 1}
-  rimPower: 2.2
-  rimWidth: 1.6
-  rimSide: -0.35
-  rimAbove: 0.75
+  rimPower: 0.69
+  rimWidth: 1.14
+  rimSide: 0.497
+  rimAbove: 0.694
   rimGap: 0.25
   top: {r: 0.965, g: 0.968, b: 1, a: 1}
   topPower: 2.8

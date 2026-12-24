@@ -4,8 +4,8 @@ using UnityEngine;
 
 namespace Musou
 {
-    /// <summary>Чем врага задели: оружием, телом героини на «Пуле» или другим врагом, которого она сбила (карточка «Кегли»).</summary>
-    public enum HitBy { Weapon, Body, Pin }
+    /// <summary>Чем врага задели: оружием (роботы и эффекты с карточек тоже) или телом героини на «Пуле».</summary>
+    public enum HitBy { Weapon, Body }
 
     /// <summary>
     /// Простой враг толпы: идёт на героиню, получает удары, летит, падает, умирает и через пару секунд возвращается.
@@ -17,14 +17,16 @@ namespace Musou
     [DefaultExecutionOrder(5)]
     public sealed class EnemyBody : MonoBehaviour
     {
-        private enum State { Stand, Stagger, Air, Down, Dead, Gone, Swing }
+        private enum State { Stand, Stagger, Air, Down, Dead, Gone, Swing, Obey }
 
         public const float Radius = 0.35f;
         private const float BigFrom = 1.25f; // с такого роста враг считается крупным
         private const float RunClipSpeed = 2.05f; // под этот шаг сделан клип Run
         private const float Gravity = 28f;
         private const float FallSeconds = 1.2f, GetUpSeconds = 3.6f; // длина клипов Fall и GetUp
+        private const float DeathSeconds = 2.1f; // клип Death и ещё немного лежит
         private const float SinkSeconds = 0.45f;
+        private const float PunchRest = 0.3f; // столько после касания мятежник ещё стоит в позе удара
 
         // В клипе Attack: с какой секунды начинаем (до неё он только приседает), когда попадает и когда уже уходит в айдл.
         private const float ClipFrom = 0.3f, ClipContact = 1.5f, ClipSwing = 3.05f;
@@ -70,12 +72,14 @@ namespace Musou
         private static readonly int AirId = Animator.StringToHash("Air");
         private static readonly int AirborneId = Animator.StringToHash("Airborne");
         private static readonly int DeadId = Animator.StringToHash("Dead");
+        private static readonly int DeathId = Animator.StringToHash("Death"); // состояние
+        private static readonly int IdleId = Animator.StringToHash("Idle"), RunId = Animator.StringToHash("Run"); // состояния
 
         private Animator animator;
         private Transform model;
         private Transform hero;
         private PlayerController heroine;
-        private Vector3 home, modelRest, scale;
+        private Vector3 home, modelRest, modelSize, scale;
         private Vector3 velocity;
         private EnemyFrames frames;
         private State state;
@@ -86,6 +90,12 @@ namespace Musou
         private float pull; // с каким ускорением падает, пока его не сбили
         private float climb, hang; // взлетает рывком: чем тормозит вместо тяжести, м/с², и сколько потом висит, с
         private System.Action<EnemyBody> slam; // вбит в землю: кого позвать, когда долетит
+        private System.Action<EnemyBody> crack; // во льду: кого позвать, когда по нему попадут
+        private Vector3 order; // куда велел бежать эффект, длина это скорость
+        private float aim; // куда велел смотреть, градусы
+        private float punch, gait; // сколько ещё занят ударом, с; под какую скорость включён клип, меньше нуля — никакой
+        private SkinnedMeshRenderer[] skins;
+        private Material[][] own; // свои материалы, пока он одет в чужой
 
         public bool IsAlive => left > 0 && state != State.Gone && !Buried;
         /// <summary>Тело ещё можно подбить, пока оно в воздухе, даже если враг уже мёртв.</summary>
@@ -94,8 +104,8 @@ namespace Musou
         /// <summary>Врага ведёт толпа: пока он не под ударом, она сама ставит его на место и крутит ноги.</summary>
         public bool Led { get; private set; }
         /// <summary>Удар ещё не отпустил. Толпа в это время врага не трогает.</summary>
-        public bool IsBusy => state != State.Stand || frozen > 0f;
-        public bool IsOnFeet => state == State.Stand || state == State.Stagger || state == State.Swing;
+        public bool IsBusy => state != State.Stand || frozen > 0f || crack != null;
+        public bool IsOnFeet => state == State.Stand || state == State.Stagger || state == State.Swing || state == State.Obey;
         /// <summary>В воздухе: подброшен, падает или висит.</summary>
         public bool IsAloft => state == State.Air;
         public bool IsGone => state == State.Gone;
@@ -143,13 +153,26 @@ namespace Musou
         public HitBy KilledBy { get; private set; }
         /// <summary>Кого-то убили. Приходит сразу после удара, тело ещё на месте.</summary>
         public static event System.Action<EnemyBody> Killed;
-        /// <summary>Шанс, что удар снимет вдвое больше: карточка «Двойной удар». Общий для героини и роботов, ставит PlayerUpgrades.</summary>
-        public static float DoubleChance { get; set; }
+        /// <summary>
+        /// Какой эффект с карточки его занял: бомба, горящий и прочие. Пусто — свободен. Занятого другие эффекты не берут.
+        /// Тело ушло в запас или в землю — отметка снимается сама.
+        /// </summary>
+        public object Claim { get; set; }
+        /// <summary>Удар его не разрубает: тело ещё нужно эффекту.</summary>
+        public bool KeepsWhole { get; set; }
+        /// <summary>Застыл во льду: любой удар его расколет.</summary>
+        public bool IsIced => crack != null;
+        /// <summary>Его тащат: воронка или клинок.</summary>
+        public bool IsDragged => dragged && state == State.Stagger;
+        /// <summary>Бежал, куда велел эффект, и упёрся.</summary>
+        public bool IsStuck { get; private set; }
+        /// <summary>Раздувает тело, во столько раз. Рост врага от этого не меняется, крупным он не станет.</summary>
+        public void Swell(float times) => model.localScale = modelSize * times;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void Forget()
         {
-            nextSwing = DoubleChance = 0f;
+            nextSwing = 0f;
             Killed = null;
             spotFrame = swingFrame = -1;
             System.Array.Clear(standing, 0, standing.Length);
@@ -168,6 +191,18 @@ namespace Musou
             resting = Random.Range(0.3f, rest.y);
             model.localPosition = modelRest;
             transform.localScale = size;
+            Loose();
+        }
+
+        /// <summary>Эффектам он больше не нужен.</summary>
+        private void Loose()
+        {
+            Claim = null;
+            KeepsWhole = false;
+            crack = null;
+            punch = 0f;
+            Swell(1f);
+            Coat(null);
         }
 
         private void Awake()
@@ -176,6 +211,7 @@ namespace Musou
             model = animator.transform;
             frames = new EnemyFrames(animator);
             modelRest = model.localPosition;
+            modelSize = model.localScale;
             home = transform.position;
             scale = transform.localScale;
             left = MaxHealth;
@@ -201,9 +237,15 @@ namespace Musou
         private void OnDisable() => all.Remove(this);
 
         /// <param name="way">Куда сносит, по земле, длина 1.</param>
-        public void TakeHit(Vector3 way, int damage, float push, float lift, float freeze, HitBy by = HitBy.Weapon)
+        /// <param name="still">Если это его убьёт, падает там, где стоял, и никуда не летит.</param>
+        public void TakeHit(Vector3 way, int damage, float push, float lift, float freeze, HitBy by = HitBy.Weapon, bool still = false)
         {
-            if (damage > 0 && DoubleChance > 0f && Random.value < DoubleChance) damage *= 2;
+            if (crack != null && damage > 0)
+            {
+                System.Action<EnemyBody> tell = crack;
+                Thaw();
+                tell(this);
+            }
             bool wasAlive = left > 0;
             dragged = Diving = false;
             climb = hang = 0f;
@@ -212,6 +254,7 @@ namespace Musou
             bool early = state == State.Swing && timer > windup - SwingBlend - 0.05f;
             left -= damage;
             bool dying = wasAlive && left <= 0;
+            still &= dying && IsOnFeet && !Emerging;
             if (dying)
             {
                 KilledBy = by;
@@ -227,7 +270,14 @@ namespace Musou
             }
 
             transform.rotation = Quaternion.LookRotation(-way);
-            if (lift > 0f || state == State.Air)
+            if (still)
+            {
+                velocity = Vector3.zero;
+                animator.CrossFadeInFixedTime(DeathId, 0.06f, 0, 0f);
+                state = State.Dead;
+                timer = DeathSeconds;
+            }
+            else if (lift > 0f || state == State.Air)
             {
                 if (state == State.Air) animator.SetTrigger(HitId);
                 velocity = way * push + Vector3.up * Mathf.Max(lift, 2f);
@@ -335,6 +385,157 @@ namespace Musou
             transform.position = at;
         }
 
+        // ───────── Чем пользуются эффекты ─────────
+
+        /// <summary>Застывает в той позе, в которой был, где угодно, хоть в воздухе. Первый же удар снимает лёд и зовёт cracked.</summary>
+        public void Freeze(System.Action<EnemyBody> cracked)
+        {
+            if (!IsAlive) return;
+            crack = cracked;
+            frames.Hold();
+        }
+
+        /// <summary>Оттаял и продолжает с того же места. Кто замахивался, опускает руки.</summary>
+        public void Thaw()
+        {
+            if (crack == null) return;
+            crack = null;
+            Coat(null);
+            if (state == State.Swing)
+            {
+                state = State.Stagger;
+                timer = 0.3f;
+                animator.CrossFadeInFixedTime(IdleId, 0.2f, 0, 0f);
+            }
+            frames.Snap(false);
+        }
+
+        /// <summary>
+        /// Тянет к этому месту: стоящий едет по земле, упавшего и летящего подвигает. На стены не лезет и с обрывов не сходит.
+        /// Звать каждый кадр. Перестали — ещё seconds стоит оглушённый, где оставили.
+        /// </summary>
+        public void Pull(Vector3 at, float seconds)
+        {
+            if (state == State.Gone) return;
+            Vector3 move = at - transform.position;
+            move.y = 0f;
+            if (IsOnFeet)
+            {
+                if (!IsDragged && crack == null) animator.SetTrigger(HitId);
+                state = State.Stagger;
+                timer = seconds;
+                velocity = Vector3.zero;
+                dragged = true;
+            }
+            else velocity.x = velocity.z = 0f;
+            if (state != State.Air) Step(move);
+            else if (!Blocked(move)) transform.position += move;
+        }
+
+        /// <summary>Летит там, где велит эффект, даже мёртвый. Звать каждый кадр, перестали — падает.</summary>
+        public void Carry(Vector3 at, Quaternion turn)
+        {
+            if (state == State.Gone) return;
+            if (state != State.Air)
+            {
+                state = State.Air;
+                animator.SetBool(AirborneId, true);
+                animator.CrossFadeInFixedTime(AirId, 0.05f, 0, 0f);
+                frames.Snap(false);
+            }
+            Emerging = Diving = dragged = false;
+            transform.SetPositionAndRotation(at, turn);
+            velocity = Vector3.zero;
+            slam = null;
+            climb = frozen = 0f;
+            hang = 0.1f;
+            model.localPosition = modelRest;
+        }
+
+        /// <summary>
+        /// Слушается эффекта: бежит вдоль way, а при speed 0 стоит к ней лицом. Звать каждый кадр, перестали — через миг снова сам по себе.
+        /// Сквозь своих проходит. Крупный не бежит.
+        /// </summary>
+        public void Obey(Vector3 way, float speed)
+        {
+            if (!IsOnFeet || crack != null) return;
+            if (IsBig) speed = 0f;
+            bool fresh = state != State.Obey;
+            if (fresh) punch = 0f;
+            if (fresh) gait = -1f;
+            order = way * speed;
+            if (way.sqrMagnitude > 0.0001f) aim = Mathf.Atan2(way.x, way.z) * Mathf.Rad2Deg;
+            timer = 0.2f;
+            state = State.Obey;
+            velocity = Vector3.zero;
+            dragged = Emerging = false;
+            if (punch > 0f || (gait >= 0f && gait > 0.1f == speed > 0.1f)) return;
+            gait = speed;
+            animator.CrossFadeInFixedTime(speed > 0.1f ? RunId : IdleId, 0.12f, 0, fresh ? Random.value * 0.5f : 0f);
+            frames.Snap(false);
+        }
+
+        /// <summary>Бьёт туда, куда смотрит: кулак приходит через seconds. Урон наносит сам эффект. Звать вместе с Obey, один раз на удар.</summary>
+        public void Punch(float seconds)
+        {
+            if (state != State.Obey) return;
+            punch = seconds + PunchRest;
+            gait = -1f;
+            animator.SetFloat(AttackRateId, (ClipContact - ClipFrom) / Mathf.Max(seconds, 0.1f));
+            animator.CrossFadeInFixedTime(AttackId, Mathf.Min(SwingBlend, seconds * 0.4f), 0, ClipFrom);
+            frames.Snap(false);
+        }
+
+        /// <summary>Одевает всего врага в один материал. Пусто — возвращает свои.</summary>
+        public void Coat(Material material)
+        {
+            if (own != null)
+            {
+                for (int i = 0; i < skins.Length; i++)
+                    if (skins[i] != null) skins[i].sharedMaterials = own[i];
+                own = null;
+            }
+            if (material == null) return;
+            // Объединённую модель толпа вешает на врага уже после Awake.
+            if (skins == null || skins.Length == 0) skins = GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            own = new Material[skins.Length][];
+            for (int i = 0; i < skins.Length; i++)
+            {
+                own[i] = skins[i].sharedMaterials;
+                var coat = new Material[own[i].Length];
+                for (int k = 0; k < coat.Length; k++) coat[k] = material;
+                skins[i].sharedMaterials = coat;
+            }
+        }
+
+        private void Follow(float dt)
+        {
+            if (punch > 0f)
+            {
+                bool before = punch > PunchRest;
+                punch -= dt;
+                if (before && punch <= PunchRest)
+                {
+                    animator.SetFloat(AttackRateId, 1f);
+                    frames.Snap(false); // поза касания обязана попасть на экран
+                }
+            }
+            timer -= dt;
+            if (timer <= 0f)
+            {
+                state = State.Stand;
+                animator.SetFloat(SpeedId, 0f);
+                animator.CrossFadeInFixedTime(IdleId, 0.15f, 0, 0f);
+                return;
+            }
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.Euler(0f, aim, 0f), 720f * dt);
+            float speed = punch > 0f ? 0f : order.magnitude;
+            animator.SetFloat(SpeedId, speed); // каждый кадр: толпа ставит занятым ноль
+            animator.SetFloat(RunRateId, Mathf.Max(speed / RunClipSpeed, 0.4f));
+            if (speed > 0f && frames.Due) IsStuck = !Step(order * Mathf.Min(frames.Passed, 0.15f)); // шагает в такт с позой
+            Crowd(false);
+        }
+
         private void Update()
         {
             if (Time.deltaTime <= 0f) return; // пауза: в хитстопе он дрожал бы, пока открыто окно
@@ -352,6 +553,11 @@ namespace Musou
                 model.localPosition = modelRest;
                 frames.Snap(true);
             }
+            if (crack != null)
+            {
+                frames.Hold();
+                return;
+            }
             frames.Begin(dt);
 
             switch (state)
@@ -361,6 +567,7 @@ namespace Musou
                     Itch(dt);
                     break;
                 case State.Swing: Swing(dt); break;
+                case State.Obey: Follow(dt); break;
                 case State.Stagger:
                     Skid(8f, dt);
                     if (!dragged) Crowd();
@@ -687,6 +894,7 @@ namespace Musou
 
         private void Vanish()
         {
+            Loose();
             model.localPosition = modelRest;
             state = State.Gone;
             slam = null;

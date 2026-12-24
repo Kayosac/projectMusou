@@ -2,6 +2,7 @@
   "dependencies": {
     "com.unity.cinemachine": "6.7.0",
     "com.unity.feature.development": "1.0.2",
+    "com.unity.recorder": "5.1.8",
     "com.unity.render-pipelines.universal": "17.7.0",
     "com.unity.timeline": "6.7.0",
     "com.unity.ugui": "2.7.0",

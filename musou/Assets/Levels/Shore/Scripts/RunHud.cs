@@ -8,14 +8,15 @@ namespace Musou
     /// <summary>
     /// Куда бежать и сколько осталось. У каждого испытания свой значок: кольцо, которое заполняется вместе с кругом. Вдали он висит над местом
     /// или прилипает к краю экрана, под ним расстояние. Внутри круга встаёт вверху посередине, и в нём видно, сколько осталось убить.
-    /// Когда открылся выход, остаётся один его значок. Ставит ShoreRun.
+    /// Когда открылся выход, остаётся один его значок. Над всем этим, вверху посередине, таймер вылазки. Ставит ShoreRun.
     /// </summary>
     [DefaultExecutionOrder(1200)] // после камеры
     public sealed class RunHud : MonoBehaviour
     {
         // Точки экрана высотой 1080.
-        private const float Size = 46f, Big = 92f, Top = 92f, PlateTall = 28f;
-        private static readonly Vector4 Edges = new Vector4(70f, 70f, 90f, 215f); // поля слева, справа, сверху и снизу: внизу плашка уровней
+        private const float Size = 46f, Big = 92f, Top = 126f, PlateTall = 28f;
+        private const float ClockTop = 44f, ClockSize = 44f;
+        private static readonly Vector4 Edges = new Vector4(70f, 70f, 104f, 215f); // поля слева, справа, сверху и снизу: внизу плашка уровней
         private static readonly Color Disc = UiPalette.Clear(UiPalette.Graphite, 0.72f), Track = UiPalette.Clear(UiPalette.Cream, 0.22f);
 
         private sealed class Mark
@@ -32,6 +33,8 @@ namespace Musou
         private readonly List<Mark> marks = new List<Mark>();
         private ShoreRun run;
         private Mark exit;
+        private TextMeshProUGUI clock;
+        private int shownLeft = -1;
         private RectTransform sheet;
         private Texture2D disc, ring;
         private Sprite discLook, ringLook;
@@ -57,6 +60,11 @@ namespace Musou
             discLook = Round(0f, out disc);
             ringLook = Round(0.76f, out ring);
             exit = Make("Выход", UiPalette.Cream, UiPalette.Graphite);
+            clock = UiKit.Text(transform, ClockSize, UiPalette.Cream, TextAlignmentOptions.Center, true);
+            clock.name = "Таймер";
+            clock.rectTransform.anchorMin = clock.rectTransform.anchorMax = new Vector2(0.5f, 1f);
+            clock.rectTransform.sizeDelta = new Vector2(300f, ClockSize * 1.4f);
+            clock.rectTransform.anchoredPosition = new Vector2(0f, -ClockTop);
         }
 
         private void OnDestroy()
@@ -144,8 +152,10 @@ namespace Musou
 
         private void LateUpdate()
         {
+            if (run == null) return;
+            Tick();
             Camera eye = Camera.main;
-            if (run == null || eye == null) return;
+            if (eye == null) return;
             float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
             while (marks.Count < run.Trials.Count) marks.Add(Make("Испытание", UiPalette.Cream, UiPalette.Graphite));
             for (int i = 0; i < marks.Count; i++)
@@ -159,6 +169,16 @@ namespace Musou
             // Вблизи ворота видно и так, а значок закрывал бы их.
             float near = Mathf.InverseLerp(10f, 22f, Vector3.Distance(run.Hero, run.ExitAt));
             Show(exit, eye, run.ExitAt, false, run.IsOpen && !run.IsWon ? near : 0f, 1f, "", dt);
+        }
+
+        /// <summary>Сколько осталось до конца вылазки. Ноль появляется ровно тогда, когда она кончилась.</summary>
+        private void Tick()
+        {
+            clock.enabled = run.Limit > 0f;
+            int left = Mathf.CeilToInt(run.TimeLeft);
+            if (left == shownLeft) return;
+            shownLeft = left;
+            clock.text = $"<mspace=0.6em>{left / 60}</mspace>:<mspace=0.6em>{left % 60:00}</mspace>"; // цифры одной ширины, иначе строка дрожит
         }
 
         private void Show(Mark mark, Camera eye, Vector3 at, bool here, float shown, float share, string left, float dt)

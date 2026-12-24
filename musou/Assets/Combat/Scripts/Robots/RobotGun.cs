@@ -20,7 +20,7 @@ namespace Musou
             [Tooltip("Охотнее всего берёт тех, кто на таком расстоянии от героини, м")] public float likes;
             [Tooltip("Пуль в своей очереди. Урона в ней ровно на одного базового врага, сколько бы их ни было")] public int rounds;
             [Tooltip("Секунд между пулями")] public float beat;
-            [Tooltip("Пуль в очереди на ПКМ. С прокачкой их больше")] public int volley;
+            [Tooltip("Пуль в очереди на ПКМ")] public int volley;
             [Tooltip("За сколько секунд она вылетает")] public float volleyTime;
             [Tooltip("Урон каждой пули на ПКМ")] public int volleyDamage;
             [Tooltip("Цель упала, а очередь не кончилась: ищет следующую не дальше стольких метров от неё")] public float spill;
@@ -62,7 +62,7 @@ namespace Musou
         private float rest = 0.6f, recoil, bob, sinceShot = 9f;
         private int found;
 
-        public RobotGun(PlayerRobots owner, Transform body) : base(owner, UpgradeKind.RobotGun, body)
+        public RobotGun(PlayerRobots owner, Transform body) : base(owner, RobotKind.Gun, body)
         {
             barrel = RobotShape.Find(body, RobotShape.Barrel);
             muzzle = RobotShape.Find(body, RobotShape.Muzzle);
@@ -108,7 +108,7 @@ namespace Musou
 
         public override void Volley(EnemyBody mark, Vector3 at)
         {
-            int rounds = Mathf.Max(Mathf.RoundToInt(R.volley * Speed), 1);
+            int rounds = Mathf.Max(R.volley, 1);
             var burst = new Burst { Mark = mark, At = at, Total = rounds, Harm = rounds * R.volleyDamage, Beat = R.volleyTime / rounds, Due = 0.03f, IsVolley = true };
             bursts.Add(burst);
             aim = at - Body.position;
@@ -187,7 +187,7 @@ namespace Musou
             ahead = Owner.Ahead;
             gaze = Owner.View * Vector3.forward;
             blade = Owner.Blade;
-            far = R.range * Owner.Reach;
+            far = R.range;
             for (int i = 0; i < EnemyBody.All.Count; i++)
             {
                 EnemyBody enemy = EnemyBody.All[i];

@@ -43,6 +43,7 @@ namespace Musou
         [Header("Цвета")]
         [ColorUsage(false), Tooltip("Середина вспышки")] public Color white = Color.white;
         [ColorUsage(false), Tooltip("Весь остальной огонь: один цвет, без переходов")] public Color fire = new Color(1f, 0.36f, 0.07f);
+        [ColorUsage(false), Tooltip("Молния: края разрядов и ток по телу. Середина у неё та же белая")] public Color volt = new Color(0.1f, 0.42f, 1f);
         [ColorUsage(false), Tooltip("Клубы взрыва на свету. Как у пыли из-под ног")] public Color smokeLight = Color.white;
         [ColorUsage(false), Tooltip("Клубы взрыва в тени. Как у пыли из-под ног")] public Color smokeDark = new Color(0.43f, 0.51f, 0.66f);
 
@@ -55,10 +56,12 @@ namespace Musou
         [Range(0f, 4f), Tooltip("Вспышки освещают уровень и врагов по-настоящему. 0 — выключить")] public float light = 1f;
         [Tooltip("Тени от взрыва и сильных выстрелов. Самое дорогое в этом эффекте: выключить, если он роняет кадры")] public bool shadows = true;
         [ColorUsage(false)] public Color lightColor = new Color(1f, 0.55f, 0.22f);
+        [ColorUsage(false), Tooltip("Свет молнии")] public Color voltLight = new Color(0.45f, 0.68f, 1f);
+        [Range(0f, 3f), Tooltip("Насколько вспышки освещают толпу. Свет сцены на врагов не действует, поэтому это рисует их шейдер. 0 — не освещают")] public float crowd = 1f;
 
         [Header("Служебное")]
         [Tooltip("Ближе первого числа к камере дыма нет, дальше второго он целый, м")] public Vector2 near = new Vector2(0.9f, 2.3f);
-        [Tooltip("Мазков одновременно")] public int maxBits = 900;
+        [Tooltip("Мазков одновременно")] public int maxBits = 1800;
         public Shader shader;
 
         public GunShotLook Find(string strike)

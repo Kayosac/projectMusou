@@ -213,7 +213,7 @@ namespace Musou
         /// <returns>На чём теперь рана и следы крови. Пусто, если враг остался цел.</returns>
         public static Transform Cut(EnemyBody enemy, string move, int blow, Vector3 way, float push, float lift, float freeze)
         {
-            if (!Get() || !instance.book.on || !instance.book.Find(move, out EnemyCuts.Strike strike)) return null;
+            if (enemy.KeepsWhole || !Get() || !instance.book.on || !instance.book.Find(move, out EnemyCuts.Strike strike)) return null;
             using ProfilerMarker.AutoScope time = CutTime.Auto();
             Rig rig = instance.Of(enemy);
             if (rig == null || rig.Cut) return null;

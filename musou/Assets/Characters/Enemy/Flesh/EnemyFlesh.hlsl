@@ -23,7 +23,15 @@ CBUFFER_START(UnityPerMaterial)
 float4 _BaseColor;
 float4 _BaseColorMap_ST;
 float _Seed;
+float4 _Shock; // молния и бомба на этом теле: x ток, y жар изнутри, z побелело, w номер рисунка. Ставит GunFx.Paint, у остальных ноль
 CBUFFER_END
+
+// Вспышки огня и молний, самые яркие. Свет сцены на врагов не действует, поэтому они приходят сюда сами из GunSystem.ShineCrowd.
+#define FLESH_LAMPS 4
+float4 _FleshLamps[FLESH_LAMPS]; // xyz где, w как далеко светит
+float4 _FleshLampGlows[FLESH_LAMPS];
+float _FleshLampCount;
+float4 _FleshShockWhite, _FleshShockVolt, _FleshShockFire; // те же цвета, что у огня
 
 float4 _FleshClock; // x время мира, с; y сколько раз в секунду меняется рисунок, 0 плавно
 
@@ -180,6 +188,13 @@ float4 FleshFrag(FleshOut i) : SV_Target0
     float toRim = dot(lean2 / max(length(lean2), 0.0001), from);
     float3 color = FleshColor(cloth, skin, place, seed, bumped.y, dot(bumped, V), toRim);
     color = lerp(color, _FleshRim.rgb, FleshEdge(i.world, normal, V, i.clipAt.w, from) * _FleshRim.w);
+    UNITY_LOOP for (int n = 0; n < (int)_FleshLampCount; n++)
+    {
+        float3 to = _FleshLamps[n].xyz - i.world;
+        float far = length(to), fall = saturate(1.0 - far / _FleshLamps[n].w);
+        color += _FleshLampGlows[n].rgb * (cloth + 0.06) * (fall * fall * saturate(dot(bumped, to / max(far, 0.01)) * 0.75 + 0.25));
+    }
+    FLESH_BRANCH if (_Shock.x + _Shock.y > 0.0) color = FleshShock(color, _Shock, place, seed, dot(bumped, V), _FleshShockWhite.rgb, _FleshShockVolt.rgb, _FleshShockFire.rgb);
     return float4(min(color, 60000.0), 1.0);
 }
 #elif FLESH_PASS == 1

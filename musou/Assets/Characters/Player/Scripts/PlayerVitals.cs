@@ -17,7 +17,7 @@ namespace Musou
         [Header("Материальность, доли от полной")]
         [SerializeField, Tooltip("За сколько секунд тает целиком: в начале вылазки и потом")] private Vector2 fadeTime = new Vector2(60f, 25f);
         [SerializeField, Tooltip("К какой минуте вылазки доходит до второго числа")] private float fadeMinutes = 15f;
-        [SerializeField, Range(0f, 1f), Tooltip("Возвращает убийство базового врага. За снесённых телом не возвращается, а за тех, кого они сбили по цепочке, да")] private float perKill = 0.0015f;
+        [SerializeField, Range(0f, 1f), Tooltip("Возвращает убийство базового врага. За снесённых телом не возвращается")] private float perKill = 0.0015f;
         [SerializeField, Range(0f, 1f), Tooltip("Возвращает убийство крупного врага")] private float perBig = 0.15f;
         [SerializeField, Range(0f, 1f), Tooltip("Возвращает уклонение «Сквозь»")] private float perSlip = 0.1f;
         [SerializeField, Range(0f, 1f), Tooltip("Отнимает падение в разрыв")] private float perFall = 0.2f;
@@ -33,7 +33,6 @@ namespace Musou
         private PlayerCombat combat;
         private PlayerDash dash;
         private PlayerCharges charges;
-        private PlayerUpgrades upgrades;
         private Vector3 home;
         private Quaternion facing;
         private bool ended;
@@ -46,7 +45,7 @@ namespace Musou
         /// <summary>Сколько секунд идёт вылазка.</summary>
         public float RunTime { get; private set; }
         public bool Mortal { get => mortal; set => mortal = value; }
-        /// <summary>Какую долю материальности возвращает убийство базового врага, без усилений.</summary>
+        /// <summary>Какую долю материальности возвращает убийство базового врага.</summary>
         public float PerKill => perKill;
 
         /// <summary>Здоровье кончилось. Дальше PlayerReel играет смерть и зовёт End.</summary>
@@ -61,7 +60,6 @@ namespace Musou
             combat = GetComponent<PlayerCombat>();
             dash = GetComponent<PlayerDash>();
             charges = GetComponent<PlayerCharges>();
-            upgrades = GetComponent<PlayerUpgrades>();
         }
 
         private void Start()
@@ -104,7 +102,7 @@ namespace Musou
         private void OnKill(EnemyBody enemy)
         {
             if (enemy.IsBig) Heal.Drop(enemy.transform.position);
-            if (enemy.KilledBy != HitBy.Body) Restore((enemy.IsBig ? perBig : perKill) * (upgrades != null ? upgrades.Bond : 1f)); // «Крепкая связь»
+            if (enemy.KilledBy != HitBy.Body) Restore(enemy.IsBig ? perBig : perKill);
         }
 
         private void OnSlip(EnemyBody enemy) => Restore(perSlip);

@@ -48,10 +48,11 @@ namespace Musou
 
         private const float Apart = 26f, StoneStep = 13f, LastStep = 7f;
 
-        private static ShorePiece[] Pieces() => new ShorePiece[] { new ShoreVault(), new ShorePlateau(), new ShoreGorge(), new ShoreRoad() };
+        private readonly ShoreIsle focus;
 
-        public ShoreLayout(int seed)
+        public ShoreLayout(int seed, ShoreIsle focus = ShoreIsle.Any)
         {
+            this.focus = focus;
             for (int attempt = 0; attempt < 400; attempt++)
                 if (Try(new Random(seed * 7919 + attempt), seed)) return;
             throw new InvalidOperationException("Берег не сложился, число " + seed);
@@ -61,11 +62,9 @@ namespace Musou
         {
             Spots.Clear();
             Bridges.Clear();
-            var pieces = new List<ShorePiece>(Pieces());
+            List<ShorePiece> pieces = ShoreIsles.Draw(random, focus, seed);
             var links = new List<ShoreLink> { ShoreLink.Splice, ShoreLink.Stones, ShoreLink.Pipes };
-            Shuffle(pieces, random);
             Shuffle(links, random);
-            for (int i = 0; i < pieces.Count; i++) pieces[i].Seed = seed * 101 + pieces[i].Name.Length * 7;
             Spots.Add(new Spot { Piece = pieces[0], Turn = random.Next(4) });
             for (int i = 1; i < pieces.Count; i++)
             {

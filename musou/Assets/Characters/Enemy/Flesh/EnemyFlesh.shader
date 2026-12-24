@@ -7,6 +7,7 @@ Shader "Musou/Enemy Flesh"
         [MainColor] _BaseColor("Цвет одежды", Color) = (1, 1, 1, 1)
         [MainTexture] _BaseColorMap("Текстура", 2D) = "white" {}
         _Seed("Личное число врага", Range(0, 1)) = 0.37
+        [HideInInspector] _Shock("Ток и жар: ставит GunFx", Vector) = (0, 0, 0, 0)
     }
 
     SubShader

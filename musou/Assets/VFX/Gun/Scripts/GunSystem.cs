@@ -15,10 +15,12 @@ namespace Musou
     public sealed class GunSystem : IDisposable
     {
         private const int Lamps = 6;
+        private const int CrowdLamps = 4; // столько же в EnemyFlesh.hlsl
         private const float LampReach = 2.2f; // сила 1 на полутора метрах светит как солнце
 
         private static readonly int BitsId = Shader.PropertyToID("_Bits"), SunId = Shader.PropertyToID("_GunSun"), NearId = Shader.PropertyToID("_GunNear"), BeamId = Shader.PropertyToID("_GunBeam"), SkyId = Shader.PropertyToID("_GunSky"), ShapeId = Shader.PropertyToID("_GunShape");
-        private static readonly int WhiteId = Shader.PropertyToID("_GunWhite"), FireId = Shader.PropertyToID("_GunFire");
+        private static readonly int WhiteId = Shader.PropertyToID("_GunWhite"), FireId = Shader.PropertyToID("_GunFire"), VoltId = Shader.PropertyToID("_GunVolt");
+        private static readonly int FleshWhiteId = Shader.PropertyToID("_FleshShockWhite"), FleshVoltId = Shader.PropertyToID("_FleshShockVolt"), FleshFireId = Shader.PropertyToID("_FleshShockFire"), FleshLampsId = Shader.PropertyToID("_FleshLamps"), FleshGlowsId = Shader.PropertyToID("_FleshLampGlows"), FleshCountId = Shader.PropertyToID("_FleshLampCount");
         private static readonly int SmokeLightId = Shader.PropertyToID("_GunSmokeLight"), SmokeDarkId = Shader.PropertyToID("_GunSmokeDark");
 
         private readonly GunLook look;
@@ -27,6 +29,7 @@ namespace Musou
         private readonly Material material;
         private readonly Light[] lamps = new Light[Lamps];
         private readonly GunSim.Flash[] best = new GunSim.Flash[Lamps];
+        private readonly Vector4[] crowdLamps = new Vector4[CrowdLamps], crowdGlows = new Vector4[CrowdLamps];
         private Light sun;
         private int sunCheck, shown, filmed = -1;
 
@@ -34,6 +37,9 @@ namespace Musou
 
         /// <summary>Съёмка в редакторе, см. DustSystem.Filming.</summary>
         public bool Filming;
+
+        /// <summary>Где героиня. То, что рисуется ближе своего места, её всё равно не закрывает.</summary>
+        public Vector3? Hero;
 
         public GunSystem(GunLook look, Transform parent)
         {
@@ -61,6 +67,7 @@ namespace Musou
         public void Dispose()
         {
             buffer.Release();
+            Shader.SetGlobalFloat(FleshCountId, 0f);
             CoreUtils.Destroy(material);
             foreach (Light lamp in lamps) if (lamp != null) CoreUtils.Destroy(lamp.gameObject);
         }
@@ -105,13 +112,14 @@ namespace Musou
             material.SetBuffer(BitsId, buffer);
             material.SetVector(WhiteId, look.white.linear * (look.glow * 2f));
             material.SetVector(FireId, look.fire.linear * look.glow);
+            material.SetVector(VoltId, look.volt.linear * look.glow);
             material.SetVector(SmokeLightId, look.smokeLight.linear);
             material.SetVector(SmokeDarkId, look.smokeDark.linear);
             material.SetVector(ShapeId, new Vector4(look.depth, look.halo, 0f, 0f));
             material.SetVector(SunId, way);
             material.SetVector(BeamId, beam);
             material.SetVector(SkyId, sky);
-            material.SetVector(NearId, new Vector4(look.near.x, Mathf.Max(look.near.y, look.near.x + 0.01f), 0f, 0f));
+            material.SetVector(NearId, new Vector4(look.near.x, Mathf.Max(look.near.y, look.near.x + 0.01f), Hero.HasValue ? Vector3.Distance(eye, Hero.Value) : 0f, 0f));
             if (Filming)
             {
                 if (filmed == Time.renderedFrameCount) return;
@@ -135,6 +143,7 @@ namespace Musou
                 }
                 for (int i = 0; i < Sim.HeldCount; i++) count = Offer(count, Sim.Held[i], Sim.Held[i].power);
             }
+            ShineCrowd(count);
             bool shaded = false;
             for (int i = 0; i < Lamps; i++)
             {
@@ -143,7 +152,7 @@ namespace Musou
                 if (light.enabled != on) light.enabled = on;
                 if (!on) continue;
                 light.transform.position = best[i].at;
-                light.color = look.lightColor;
+                light.color = best[i].cold ? look.voltLight : look.lightColor;
                 light.range = best[i].range;
                 light.intensity = best[i].power * look.light * day * LampReach; // кандел
                 // Тени только у одной, самой яркой из сильных: шесть граней карты теней стоят дорого.
@@ -152,6 +161,25 @@ namespace Musou
                 LightShadows kind = casts ? LightShadows.Soft : LightShadows.None;
                 if (light.shadows != kind) light.shadows = kind;
             }
+        }
+
+        /// <summary>Враги нарисованы без освещения. Чтобы вспышки было видно и на толпе, самые яркие уходят прямо в их шейдер.</summary>
+        private void ShineCrowd(int count)
+        {
+            count = look.crowd > 0f ? Mathf.Min(count, CrowdLamps) : 0;
+            Shader.SetGlobalVector(FleshWhiteId, look.white.linear * (look.glow * 1.6f));
+            Shader.SetGlobalVector(FleshVoltId, look.volt.linear * look.glow);
+            Shader.SetGlobalVector(FleshFireId, look.fire.linear * look.glow);
+            Shader.SetGlobalFloat(FleshCountId, count);
+            if (count == 0) return;
+            for (int i = 0; i < count; i++)
+            {
+                GunSim.Flash flash = best[i];
+                crowdLamps[i] = new Vector4(flash.at.x, flash.at.y, flash.at.z, flash.range);
+                crowdGlows[i] = (flash.cold ? look.voltLight : look.lightColor).linear * (look.crowd * 2.4f * flash.power / (flash.power + 1.6f));
+            }
+            Shader.SetGlobalVectorArray(FleshLampsId, crowdLamps);
+            Shader.SetGlobalVectorArray(FleshGlowsId, crowdGlows);
         }
 
         /// <summary>Держит best упорядоченным: самые яркие впереди, лишние выпадают.</summary>

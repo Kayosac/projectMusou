@@ -34,7 +34,6 @@ namespace Musou
         [SerializeField, Tooltip("Скорость, м/с: до первой щупает землю под каждой стопой, после второй бежит по общей плоскости")] private Vector2 speeds = new Vector2(1f, 4f);
 
         private const float ProbeAbove = 0.6f; // луч начинаем выше ступеньки, но ниже пояса
-        private const float BentKnee = 35f;    // с такого сгиба в клипе колену уже можно верить, градусы
         private const float SteepestY = 0.6f;  // круче этого (около 53°) не пол, а стена
 
         private sealed class Leg
@@ -179,49 +178,13 @@ namespace Musou
 
             // Поднятая нога едет вместе с тазом, опорная идёт к земле.
             Vector3 target = Vector3.Lerp(leg.place + lower, leg.place + Vector3.up * leg.shift, hold);
-            Bend(leg, target);
+            LimbIk.Bend(leg.thigh, leg.shin, leg.foot, leg.toes, target, transform.right);
 
             // Подошва по поверхности: поворот стопы из клипа считаем от пола, а не от наклонённой модели.
             Quaternion flat = transform.rotation * (Quaternion.Inverse(model.rotation) * leg.turn);
             Quaternion laid = Quaternion.FromToRotation(Vector3.up, leg.normal) * flat;
             leg.foot.rotation = Quaternion.Slerp(leg.turn, Quaternion.RotateTowards(leg.turn, laid, ankle), hold);
         }
-
-        /// <summary>
-        /// Сгибает ногу так, чтобы лодыжка пришла в точку. Согнутое колено смотрит туда же, куда в клипе.
-        /// У почти прямой ноги направление колена случайное, поэтому, сгибаясь сильнее клипа, она ведёт колено за носком.
-        /// </summary>
-        private void Bend(Leg leg, Vector3 target)
-        {
-            Vector3 hip = leg.thigh.position, knee = leg.shin.position, foot = leg.foot.position;
-            float upper = (knee - hip).magnitude, under = (foot - knee).magnitude;
-            float now = (foot - hip).magnitude;
-            Vector3 want = target - hip;
-            float reach = Mathf.Clamp(want.magnitude, Mathf.Abs(upper - under) + 0.02f, (upper + under) * 0.999f);
-            if (upper < 0.01f || under < 0.01f || now < 0.01f || want.sqrMagnitude < 0.0001f) return;
-
-            // Ось сгиба из клипа. Нога прямая как палка — берём ось так, чтобы колено ушло вперёд, а не вбок.
-            Vector3 axis = Vector3.Cross(knee - hip, foot - knee);
-            axis = axis.sqrMagnitude > 0.00001f * upper * under ? axis.normalized : transform.right;
-            float bent = Corner(now, upper, under), wanted = Corner(reach, upper, under);
-            leg.shin.rotation = Quaternion.AngleAxis((bent - wanted) * Mathf.Rad2Deg, axis) * leg.shin.rotation;
-            Quaternion aim = Quaternion.FromToRotation(leg.foot.position - hip, want);
-            leg.thigh.rotation = aim * leg.thigh.rotation;
-
-            if (leg.toes == null) return;
-            float straight = 1f - Mathf.Clamp01((180f - bent * Mathf.Rad2Deg) / BentKnee), extra = Mathf.Clamp01((bent - wanted) * Mathf.Rad2Deg / 25f);
-            if (straight * extra < 0.01f) return;
-            Vector3 along = want.normalized, side = aim * axis, forward = Vector3.Cross(leg.toes.position - leg.foot.position, along);
-            side -= along * Vector3.Dot(side, along);
-            forward -= along * Vector3.Dot(forward, along);
-            if (side.sqrMagnitude < 0.0001f || forward.sqrMagnitude < 0.0001f) return;
-            float swing = Vector3.Angle(side, forward) * Mathf.Sign(Vector3.Dot(Vector3.Cross(side, forward), along));
-            leg.thigh.rotation = Quaternion.AngleAxis(swing * straight * extra, along) * leg.thigh.rotation;
-        }
-
-        /// <summary>Угол в колене, радианы, если от бедра до лодыжки столько-то.</summary>
-        private static float Corner(float reach, float upper, float under) =>
-            Mathf.Acos(Mathf.Clamp((upper * upper + under * under - reach * reach) / (2f * upper * under), -1f, 1f));
 
         /// <summary>Пол рядом с высотой героини. Стены, крутые бока и слишком далёкая земля не в счёт.</summary>
         private bool Probe(Vector3 at, out Vector3 point, out Vector3 normal)

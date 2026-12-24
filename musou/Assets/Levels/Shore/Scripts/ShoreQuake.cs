@@ -67,7 +67,7 @@ namespace Musou
         {
             crumbs.Clear();
             next = 0;
-            for (int i = 0; i < 90; i++)
+            for (int i = 0; i < 170; i++)
             {
                 kit.Parent = root;
                 float size = Mathf.Lerp(0.16f, 0.95f, Mathf.Pow(ShoreNoise.Hash(i, 3, 71), 2f));
@@ -93,6 +93,25 @@ namespace Musou
                 crumb.Speed = way * Random.Range(0.6f, 4.5f) + Vector3.up * Random.Range(1f, 8f) + along * Random.Range(-1.5f, 1.5f);
                 crumb.Axis = Random.onUnitSphere;
                 crumb.Spin = Random.Range(60f, 340f);
+                crumb.Left = 4.5f;
+            }
+        }
+
+        /// <summary>Выбивает осколки из места удара. Место и сторона, куда летят, в координатах куска.</summary>
+        public void Burst(Transform piece, Vector3 at, Vector3 way, int count, float power)
+        {
+            if (crumbs.Count == 0) return;
+            for (int i = 0; i < count; i++)
+            {
+                Crumb crumb = crumbs[next++ % crumbs.Count];
+                crumb.Home.gameObject.SetActive(true);
+                crumb.Home.SetParent(piece, false);
+                Vector3 side = Vector3.ProjectOnPlane(Random.onUnitSphere, way).normalized;
+                crumb.Home.localPosition = at + side * Random.Range(0f, 5f + 6f * power);
+                crumb.Home.localRotation = Random.rotationUniform;
+                crumb.Speed = side * Random.Range(4f, 16f + 12f * power) + way * Random.Range(2f, 14f);
+                crumb.Axis = Random.onUnitSphere;
+                crumb.Spin = Random.Range(60f, 420f);
                 crumb.Left = 4.5f;
             }
         }

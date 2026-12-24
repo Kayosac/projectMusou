@@ -2,24 +2,27 @@ using UnityEngine;
 
 namespace Musou
 {
+    public enum RobotKind { Gun, Saw }
+
     /// <summary>
     /// Парящий робот с одной пушкой. Держит его PlayerRobots: зовёт Tick каждый кадр и Volley на каждый выстрел героини по ПКМ.
     /// Живёт в её времени, а не во времени мира: когда враги вязнут, он нет.
     /// Убитые им считаются как её собственные: он бьёт тем же EnemyBody.TakeHit, оттуда же приходят опыт и материальность.
-    /// Новый робот: наследник, значение в UpgradeKind, строка в PlayerUpgrades.Awake и строка в PlayerRobots.Make.
+    /// Своих карточек у роботов нет: качает их то, что стоит на ПКМ.
+    /// Новый робот: наследник, значение в RobotKind, строка в PlayerRobots.Known и строка в PlayerRobots.Make.
     /// </summary>
     public abstract class Robot
     {
         protected readonly PlayerRobots Owner;
 
-        public readonly UpgradeKind Kind;
+        public readonly RobotKind Kind;
         /// <summary>Сам робот на сцене. Коллайдеров у него нет: ни камере, ни врагам он не мешает.</summary>
         public readonly Transform Body;
         /// <summary>Скольких убил сам и скольких залпом на ПКМ.</summary>
         public int OwnKills { get; private set; }
         public int VolleyKills { get; private set; }
 
-        protected Robot(PlayerRobots owner, UpgradeKind kind, Transform body)
+        protected Robot(PlayerRobots owner, RobotKind kind, Transform body)
         {
             Owner = owner;
             Kind = kind;
@@ -27,10 +30,8 @@ namespace Musou
             body.position = owner.Feet + Vector3.up * 7f; // прилетает сверху
         }
 
-        /// <summary>Во сколько раз он быстрее только что полученного.</summary>
-        protected float Speed => Owner.SpeedOf(Kind);
         /// <summary>Через сколько секунд он убивает очередного базового врага сам.</summary>
-        protected float Every => Owner.Every / Speed;
+        protected float Every => Owner.Every;
 
         /// <param name="dt">Время героини.</param>
         /// <param name="fights">Можно ли бить самому. Летает он всегда.</param>

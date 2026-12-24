@@ -57,6 +57,7 @@ namespace Musou.EditorTools
                 report.AppendLine("aim: " + Add<PlayerAim>(PlayerPath, null));
                 report.AppendLine("vitals: " + Add<PlayerVitals>(PlayerPath, null));
                 report.AppendLine("charges: " + Add<PlayerCharges>(PlayerPath, null));
+                report.AppendLine("effects: " + Add<PlayerEffects>(PlayerPath, null));
                 report.AppendLine("upgrades: " + Add<PlayerUpgrades>(PlayerPath, null));
                 report.AppendLine("robots: " + Add<PlayerRobots>(PlayerPath, null));
                 report.AppendLine("reel: " + Add<PlayerReel>(PlayerPath, null));

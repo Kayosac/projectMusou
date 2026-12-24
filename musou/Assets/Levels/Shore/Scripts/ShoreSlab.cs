@@ -49,7 +49,8 @@ namespace Musou
         /// <summary>Середина столба относительно середины куска.</summary>
         public Vector3 Center(int x, int z) => new Vector3((x + 0.5f - Width * 0.5f) * Pitch, Solid(x, z) ? height[z * Width + x] : 0f, (z + 0.5f - Depth * 0.5f) * Pitch);
         private float Tone(int x, int z) => tone[z * Width + x];
-        private float Bottom(int x, int z) => bottom[z * Width + x];
+        /// <summary>Где столб кончается снизу.</summary>
+        public float Bottom(int x, int z) => bottom[z * Width + x];
 
         private bool OnEdge(int x, int z)
         {

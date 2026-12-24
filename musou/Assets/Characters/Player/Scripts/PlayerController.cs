@@ -111,6 +111,8 @@ namespace Musou
         private Vector3 airForce;
         private float bullet; // насколько бег уже лёг в позу «Пули», от 0 до 1
         private float gearTime, sinceSharp = 99f, sinceSteer = 99f, blocked;
+        private bool leapt; // в воздухе потому, что прыгнула по Пробелу
+        private Vector3 stood;
 
         /// <summary>В воздухе: после отрыва в прыжке или после схода с края.</summary>
         public bool IsAirborne => IsJumping || sinceGrounded > coyoteTime;
@@ -138,6 +140,10 @@ namespace Musou
         public float FloorHold { get; set; }
         /// <summary>Прибавка к обзору камеры на этой передаче, градусы.</summary>
         public float GearView => Gear > 0 ? boosts[Gear - 1].view : 0f;
+        /// <summary>
+        /// Приземлилась после прыжка по Пробелу: место под стопами. Шаг с края и удар в воздухе, который сам довёл её до земли, прыжком не считаются.
+        /// </summary>
+        public event Action<Vector3> Landed;
         /// <summary>По героине попали: куда толкнуло.</summary>
         public event Action<Vector3> Struck;
         /// <summary>Передача сменилась: какая была и какая стала.</summary>
@@ -173,8 +179,15 @@ namespace Musou
             float dt = Time.deltaTime;
             if (dt <= 0f) return; // пауза: время стоит, сглаживание на нуле делит на ноль
             bool onGround = body.isGrounded && vertical <= 0f;
+            if ((transform.position - stood).sqrMagnitude > 25f) leapt = false; // её перенесло
             if (onGround)
             {
+                bool landed = leapt && sinceGrounded > 0.05f; // стопы отрываются не в тот же кадр
+                if (landed)
+                {
+                    leapt = false;
+                    if (!Floats) Landed?.Invoke(transform.position);
+                }
                 sinceGrounded = 0f;
                 IsJumping = false;
                 vertical = -2f - FloorHold; // прижимаем к земле, чтобы isGrounded не мигал
@@ -201,6 +214,7 @@ namespace Musou
             CollisionFlags hit = body.Move((planar + Vector3.up * ((before + vertical) * 0.5f)) * dt);
             if ((hit & CollisionFlags.Above) != 0 && vertical > 0f) vertical = 0f;
             FeelWall(transform.position - from, dt);
+            stood = transform.position;
 
             TimeToGround = IsAirborne ? PredictLanding() : 0f;
             animator.SetBool(GroundedId, !IsAirborne && windupLeft < 0f);
@@ -503,9 +517,12 @@ namespace Musou
             windupLeft -= dt;
             if (windupLeft >= 0f) return;
             windupLeft = -1f;
-            IsJumping = true;
+            IsJumping = leapt = true;
             vertical = TakeoffSpeed;
         }
+
+        /// <summary>Прыжок по Пробелу, в который её уносит сам приём: приземление после него считается.</summary>
+        public void Vault() => leapt = true;
 
         /// <summary>Присед отменён: с земли её уносит сам удар.</summary>
         public void Uncrouch()
@@ -521,7 +538,7 @@ namespace Musou
             sinceJumpAsked = 99f;
             windupLeft = -1f;
             planar = velocity;
-            IsJumping = true;
+            IsJumping = leapt = true;
             vertical = TakeoffSpeed;
         }
 

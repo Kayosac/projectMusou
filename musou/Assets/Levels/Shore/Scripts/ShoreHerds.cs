@@ -225,6 +225,30 @@ namespace Musou
             return flung.Count;
         }
 
+        /// <summary>В кусок врезались: кто бегал рядом с этим местом, того стряхивает. Место в координатах куска.</summary>
+        /// <returns>Скольких стряхнуло.</returns>
+        public int Spill(ShoreBody body, Vector3 at, float radius, Vector3 away, int most)
+        {
+            EnemyCrowdHerd herd = Ready ? Away(body) : null;
+            if (herd == null || herd.Count == 0) return 0;
+            herd.Finish();
+            most = Mathf.Min(most, MostFliers - swarm.Count);
+            int done = 0;
+            for (int i = herd.Count - 1; i >= 0 && done < most; i--)
+            {
+                CrowdAgent who = herd[i];
+                Vector3 local = (Vector3)who.Pos - body.Offset, off = local - at;
+                if (who.Birth != 0 || off.x * off.x + off.z * off.z > radius * radius) continue;
+                herd.RemoveAt(i);
+                off.y = 0f;
+                ShorePose pose = body.Now;
+                Vector3 speed = pose.Turn * (off.normalized * Random.Range(4f, 11f) + Vector3.up * Random.Range(10f, 20f)) + away * Random.Range(2f, 6f);
+                swarm.Throw(who, pose.Point(local), pose.Turn * Quaternion.Euler(0f, who.Yaw * Mathf.Rad2Deg, 0f), speed);
+                done++;
+            }
+            return done;
+        }
+
         // ───────── Через сгиб ─────────
 
         /// <summary>Добежавшие до сгиба переходят на кусок героини.</summary>

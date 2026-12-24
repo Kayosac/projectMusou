@@ -128,6 +128,7 @@ namespace Musou
             foreach (EnemyBody enemy in popped) enemy.Await(loftWait);
             player.Uncrouch();
             BeginAloft(gunJump);
+            player.Vault();
             airStep = 0;
             return true;
         }
@@ -195,6 +196,7 @@ namespace Musou
             Rise = fall;
             Velocity = drift;
             strike = next;
+            sparked = false;
             IsAttacking = true;
             time = sinceBegan = 0f;
             sincePress = sinceShot = 99f;
@@ -395,7 +397,8 @@ namespace Musou
         /// <summary>«Взмыв» и «Воздух 1»: вспарывает снизу, и все, кого достала, взлетают вместе с ней.</summary>
         private void Scoop(Blow blow)
         {
-            Reach(blow, transform.forward, blow.reach * Blade, target != null && !target.IsAloft && strike == airSeries[0] ? 2.8f : 2.2f);
+            Reach(blow, transform.forward, target != null && !target.IsAloft && strike == airSeries[0] ? 2.8f : 2.2f);
+            Spark(PressKey.Attack, Closest(transform.position), transform.forward);
             foreach (EnemyBody enemy in hurt)
             {
                 bool runs = strike == launchRun;
@@ -411,9 +414,10 @@ namespace Musou
         /// <summary>«Воздух 2»: пила. Кого везёт, того режет все четыре раза, остальных по пути.</summary>
         private void Saw(Blow blow, bool last)
         {
-            Reach(blow, transform.forward, blow.reach * Blade, 1.6f);
+            Reach(blow, transform.forward, 1.6f);
             foreach (EnemyBody rider in riders)
                 if (rider != null && rider.CanBeHit && !hurt.Contains(rider)) hurt.Add(rider);
+            Spark(PressKey.Attack, Closest(transform.position), transform.forward);
             foreach (EnemyBody enemy in hurt)
             {
                 bool rides = riders.Contains(enemy);
@@ -432,8 +436,9 @@ namespace Musou
         /// <summary>«Воздух 3», клинок: цепляет врага сверху и тянет вниз вместе с собой.</summary>
         private void Pluck(Blow blow)
         {
-            Reach(blow, transform.forward, blow.reach * Blade, 2.6f);
+            Reach(blow, transform.forward, 2.6f);
             hurt.RemoveAll(e => !e.IsAloft && !riders.Contains(e));
+            Spark(PressKey.Attack, Closest(transform.position), transform.forward);
             foreach (EnemyBody enemy in hurt)
             {
                 if (!riders.Contains(enemy) && riders.Count < airRiders)
@@ -452,7 +457,8 @@ namespace Musou
             foreach (EnemyBody rider in riders)
                 if (rider != null && rider.CanBeHit && rider.IsAloft) hurt.Add(rider);
             int thrown = hurt.Count;
-            Reach(blow, transform.forward, blow.reach, 1.6f); // пятке «Длинный клинок» не помогает
+            Reach(blow, transform.forward, 1.6f);
+            Spark(PressKey.Attack, Closest(transform.position), transform.forward);
             for (int i = 0; i < hurt.Count; i++)
             {
                 EnemyBody enemy = hurt[i];
@@ -470,7 +476,7 @@ namespace Musou
         /// <summary>Волна по толпе от того места, куда вбили врага.</summary>
         private void Wave(Vector3 at)
         {
-            float wide = slamWave.reach * Blade;
+            float wide = slamWave.reach;
             if (crowd != null) crowd.Wake(at - transform.forward * 0.5f, at + transform.forward * 0.5f, wide);
             int victims = 0;
             for (int i = EnemyBody.All.Count - 1; i >= 0; i--)
@@ -559,6 +565,7 @@ namespace Musou
                 swept.Add(best);
                 bool alive = best.IsAlive;
                 Vector3 way = Away(best);
+                Spark(PressKey.Shot, best, way);
                 best.TakeHit(way, blow.damage, blow.push, blow.lift, blow.freeze);
                 BloodFx.Wound(rain.name, 0, best.transform, way, alive && !best.IsAlive, blow.freeze);
                 landed++;

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using UnityEngine;
 
 namespace Musou
@@ -20,21 +19,6 @@ namespace Musou
         [SerializeField, Tooltip("Вверх, м/с")] private float lift = 5f;
         [SerializeField, Tooltip("В сторону от линии бега, градусы: кого задела серединой и кого краем")] private Vector2 spread = new Vector2(30f, 70f);
 
-        [Header("Карточка «Кегли»: сбитый валит следующего")]
-        [SerializeField, Tooltip("Как близко должен пролететь, м")] private float chainReach = 2.6f;
-        [SerializeField, Tooltip("Секунды мира: сколько летит до следующего самое меньшее и после скольких уже никого не собьёт")] private Vector2 chainTime = new Vector2(0.06f, 0.6f);
-
-        private sealed class Link
-        {
-            public readonly HashSet<EnemyBody> Hit = new HashSet<EnemyBody>();
-            public EnemyBody Body;
-            public Vector3 Last, Way;
-            public int Left;
-            public float Age;
-        }
-
-        private readonly List<Link> links = new List<Link>();
-        private PlayerUpgrades upgrades;
         private PlayerController player;
         private PlayerCombat combat;
         private PlayerDash dash;
@@ -49,7 +33,6 @@ namespace Musou
             player = GetComponent<PlayerController>();
             combat = GetComponent<PlayerCombat>();
             dash = GetComponent<PlayerDash>();
-            upgrades = GetComponent<PlayerUpgrades>();
         }
 
         private void Start()
@@ -60,7 +43,6 @@ namespace Musou
 
         private void Update()
         {
-            Topple(WorldTime.DeltaTime);
             Vector3 from = last, to = transform.position;
             last = to;
             Vector3 run = player.PlanarVelocity;
@@ -87,67 +69,9 @@ namespace Musou
                 float angle = Mathf.Lerp(spread.x, spread.y, Mathf.Abs(side) / reach) + UnityEngine.Random.Range(-8f, 8f);
                 Vector3 way = Quaternion.AngleAxis(side < 0f ? -angle : angle, Vector3.up) * run;
                 enemy.TakeHit(way, damage, push, lift, 0f, HitBy.Body);
-                Chain(enemy, way);
                 victims++;
             }
             if (victims > 0) Hit?.Invoke(victims);
-        }
-
-        /// <summary>Сбитый телом полетел: собьёт того, на кого налетит, тот следующего, и так сколько даёт карточка.</summary>
-        private void Chain(EnemyBody enemy, Vector3 way)
-        {
-            int count = upgrades != null ? upgrades.Chain : 0;
-            if (count <= 0) return;
-            var link = new Link { Body = enemy, Last = enemy.transform.position, Way = way, Left = count };
-            link.Hit.Add(enemy);
-            links.Add(link);
-            if (crowd != null) crowd.Wake(link.Last, link.Last + way * 2f, chainReach);
-        }
-
-        private void Topple(float dt)
-        {
-            if (dt <= 0f) return;
-            for (int i = links.Count - 1; i >= 0; i--)
-            {
-                Link link = links[i];
-                link.Age += dt;
-                Vector3 at = link.Body.transform.position, moved = at - link.Last;
-                moved.y = 0f;
-                if (moved.sqrMagnitude > 0.0001f) link.Way = moved.normalized;
-                link.Last = at;
-                EnemyBody next = link.Age >= chainTime.x ? Neighbour(link, at) : null;
-                if (next == null)
-                {
-                    if (link.Age > chainTime.y) links.RemoveAt(i);
-                    continue;
-                }
-                next.TakeHit(link.Way, damage, push, lift, 0f, HitBy.Pin);
-                link.Hit.Add(next);
-                link.Body = next;
-                link.Last = next.transform.position;
-                link.Age = 0f;
-                if (--link.Left <= 0) links.RemoveAt(i);
-                else if (crowd != null) crowd.Wake(link.Last, link.Last + link.Way * 2f, chainReach);
-            }
-        }
-
-        /// <summary>Ближайший, кто ещё на ногах и стоит не позади летящего.</summary>
-        private EnemyBody Neighbour(Link link, Vector3 at)
-        {
-            EnemyBody best = null;
-            float nearest = chainReach;
-            foreach (EnemyBody enemy in EnemyBody.All)
-            {
-                if (!enemy.IsAlive || !enemy.IsOnFeet || link.Hit.Contains(enemy)) continue;
-                Vector3 to = enemy.transform.position - at;
-                if (Mathf.Abs(to.y) > 2f) continue;
-                to.y = 0f;
-                float distance = to.magnitude;
-                if (distance >= nearest || Vector3.Dot(to, link.Way) < -0.3f) continue;
-                nearest = distance;
-                best = enemy;
-            }
-            return best;
         }
 
         /// <summary>Ближайшая к точке at точка отрезка, если смотреть сверху.</summary>

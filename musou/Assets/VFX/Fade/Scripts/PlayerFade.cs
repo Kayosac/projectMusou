@@ -10,6 +10,7 @@ namespace Musou
     /// остаётся плоский силуэт с тонким белым контуром, а с границы черноты слетают лепестки: Цубаки по-японски камелия.
     /// Чем меньше материальности, тем выше чернота и гуще лепестки. На смерти она вся осыпается, от правой кисти и стоп к лицу.
     /// Черноту и распад рисует материал Musou/Fade Lit: на старте всё, что под героиней на Musou/HD Lit, переезжает на него со всеми настройками.
+    /// Скины на Musou/Hero Anime умеют это сами и остаются на своём.
     /// Контур — HeroLinesPass, лепестки — HeroPetals.
     /// </summary>
     [DefaultExecutionOrder(45)] // после всех, кто двигает кости и катану
@@ -125,6 +126,7 @@ namespace Musou
             before = transform.position;
             bool swaps = shader != null && shader.isSupported;
             if (!swaps) Debug.LogWarning("[Fade] Нет шейдера Musou/Fade Lit, черноты и распада на смерти не будет: меню Musou → Combat → Повесить бой на префабы", this);
+            HeroForms.Dress(gameObject); // героиня могла появиться уже после загрузки сцены
             foreach (Renderer part in GetComponentsInChildren<Renderer>(true))
             {
                 if (swaps) Swap(part, shader, made);
@@ -169,10 +171,12 @@ namespace Musou
         private static void Swap(Renderer part, Shader shader, List<Material> made)
         {
             Material[] own = part.sharedMaterials;
-            bool changed = false;
+            bool changed = false, able = false;
             for (int i = 0; i < own.Length; i++)
             {
-                if (own[i] == null || own[i].shader == null || own[i].shader.name != "Musou/HD Lit") continue;
+                if (own[i] == null || own[i].shader == null) continue;
+                able |= own[i].shader.name == HeroForms.ShaderName; // аниме-шейдер чернеет и распадается сам
+                if (own[i].shader.name != "Musou/HD Lit") continue;
                 int queue = own[i].renderQueue;
                 var copy = new Material(own[i]) { name = own[i].name + " (Fade)" };
                 copy.shader = shader;
@@ -182,7 +186,7 @@ namespace Musou
                 changed = true;
             }
             if (changed) part.sharedMaterials = own;
-            else if (part is SkinnedMeshRenderer) Debug.LogWarning($"[Fade] «{part.name}» не на HD Lit: контур на нём будет, черноты и распада нет", part);
+            else if (!able && part is SkinnedMeshRenderer) Debug.LogWarning($"[Fade] «{part.name}» не на HD Lit: контур на нём будет, черноты и распада нет", part);
         }
 
         private void OnEnable() => vitals.Began += Restore;

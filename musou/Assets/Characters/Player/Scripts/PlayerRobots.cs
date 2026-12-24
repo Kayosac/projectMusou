@@ -7,18 +7,41 @@ namespace Musou
     /// <summary>
     /// Роботы героини: кто уже летает рядом, чья очередь за награду и всё, что им нужно знать о бое. Диздок, раздел «Роботы».
     /// Даёт их пройденное испытание (ShoreRun.Passed): пока не хватает двоих, игрок выбирает в окне UpgradeMenu, последний прилетает сам.
-    /// Уровни их качают: PlayerUpgrades подмешивает карточки только тех, кто уже есть. Новая вылазка — снова без роботов.
+    /// Своих карточек у них нет. Новая вылазка — снова без роботов.
     /// Роботы общие для всех персонажей, поэтому о самой героине отсюда знают только её клинок и выстрел на ПКМ.
     /// </summary>
     [DefaultExecutionOrder(15)] // после героини и врагов этого кадра, до шага толпы
-    [RequireComponent(typeof(PlayerCombat), typeof(PlayerUpgrades))]
+    [RequireComponent(typeof(PlayerCombat))]
     public sealed class PlayerRobots : MonoBehaviour
     {
+        /// <summary>Что написано о роботе в окне, когда его выбирают за испытание.</summary>
+        public sealed class Gift
+        {
+            public readonly RobotKind Kind;
+            public readonly string Name;
+            /// <summary>Что он делает: сам и на ПКМ.</summary>
+            public readonly string Alone, Volley;
+
+            internal Gift(RobotKind kind, string title, string alone, string volley)
+            {
+                Kind = kind;
+                Name = title;
+                Alone = alone;
+                Volley = volley;
+            }
+        }
+
+        private static readonly Gift[] Known =
+        {
+            new Gift(RobotKind.Gun, "Пулемёт", "Косит дальних очередями", "Вся очередь в твою цель"),
+            new Gift(RobotKind.Saw, "Пила", "Кружит чуть дальше клинка", "Летит вперёд и возвращается"),
+        };
+
         [Header("Награда")]
         [SerializeField, Tooltip("Через сколько секунд после испытания открывается выбор: волна успевает всех раскидать")] private float showAfter = 1.4f;
 
         [Header("Темп")]
-        [SerializeField, Tooltip("Раз в сколько секунд только что полученный робот сам убивает одного базового врага. Прокачка ускоряет, см. PlayerUpgrades")] private float every = 1f;
+        [SerializeField, Tooltip("Раз в сколько секунд робот сам убивает одного базового врага")] private float every = 1f;
 
         [Header("Пулемёт")]
         [SerializeField] private RobotGun.Rules gun = RobotGun.Rules.Default;
@@ -32,10 +55,9 @@ namespace Musou
 
         private readonly List<Robot> flying = new List<Robot>();
         private readonly List<float> since = new List<float>(); // сколько секунд он уже здесь
-        private readonly List<PlayerUpgrades.Upgrade> choice = new List<PlayerUpgrades.Upgrade>();
+        private readonly List<Gift> choice = new List<Gift>();
         private RobotShape shape;
         private PlayerCombat combat;
-        private PlayerUpgrades upgrades;
         private PlayerVitals vitals;
         private PlayerCamera eye;
         private ShoreRun run;
@@ -45,11 +67,11 @@ namespace Musou
 
         public IReadOnlyList<Robot> Flying => flying;
         /// <summary>Из кого выбирать за награду. Пусто — выбирать не за что или не из кого.</summary>
-        public IReadOnlyList<PlayerUpgrades.Upgrade> Choice => choice;
+        public IReadOnlyList<Gift> Choice => choice;
         /// <summary>Пора открыть окно. Зовёт один раз: закрыли не выбрав — дальше его открывает сам игрок.</summary>
         public bool Calls { get; private set; }
         /// <summary>Прилетел новый. true — сам, без выбора.</summary>
-        public event Action<PlayerUpgrades.Upgrade, bool> Joined;
+        public event Action<Gift, bool> Joined;
 
         // ───────── Что знают роботы ─────────
 
@@ -62,13 +84,10 @@ namespace Musou
         public Vector3 Ahead => transform.forward;
         /// <summary>Куда смотрит игрок, по земле.</summary>
         public Quaternion View => Quaternion.Euler(0f, eye != null ? eye.Yaw : transform.eulerAngles.y, 0f);
-        /// <summary>«Размах».</summary>
-        public float Reach => upgrades.Reach;
         /// <summary>Докуда достаёт её клинок, м.</summary>
         public float Blade => combat.BladeReach;
-        public float SpeedOf(UpgradeKind kind) => upgrades.RobotSpeed(kind);
         /// <summary>Уже прилетел и держится рядом, а не догоняет издалека.</summary>
-        public bool Settled(UpgradeKind kind)
+        public bool Settled(RobotKind kind)
         {
             for (int i = 0; i < flying.Count; i++)
                 if (flying[i].Kind == kind) return since[i] > 1f;
@@ -145,7 +164,6 @@ namespace Musou
         private void Awake()
         {
             combat = GetComponent<PlayerCombat>();
-            upgrades = GetComponent<PlayerUpgrades>();
             vitals = GetComponent<PlayerVitals>();
             shape = new RobotShape();
         }
@@ -223,7 +241,7 @@ namespace Musou
         }
 
         /// <summary>Игрок выбрал.</summary>
-        public void Take(PlayerUpgrades.Upgrade robot)
+        public void Take(Gift robot)
         {
             if (owed <= 0 || !choice.Contains(robot)) return;
             owed--;
@@ -238,8 +256,8 @@ namespace Musou
         private void Settle()
         {
             choice.Clear();
-            foreach (PlayerUpgrades.Upgrade upgrade in upgrades.All)
-                if (upgrade.IsRobot && !upgrade.IsFound) choice.Add(upgrade);
+            foreach (Gift gift in Known)
+                if (!flying.Exists(r => r.Kind == gift.Kind)) choice.Add(gift);
             if (owed > 0 && choice.Count == 1)
             {
                 owed--;
@@ -251,16 +269,14 @@ namespace Musou
             callIn = -1f;
         }
 
-        private void Give(PlayerUpgrades.Upgrade upgrade, bool alone)
+        private void Give(Gift gift, bool alone)
         {
-            if (upgrade.IsFound) return;
-            upgrades.Find(upgrade.Kind);
-            flying.Add(Make(upgrade.Kind));
+            flying.Add(Make(gift.Kind));
             since.Add(0f);
-            Joined?.Invoke(upgrade, alone);
+            Joined?.Invoke(gift, alone);
         }
 
-        private Robot Make(UpgradeKind kind) => kind == UpgradeKind.RobotSaw ? new RobotSaw(this, shape.Saw(sawModel)) : (Robot)new RobotGun(this, shape.Gun(gunModel));
+        private Robot Make(RobotKind kind) => kind == RobotKind.Saw ? new RobotSaw(this, shape.Saw(sawModel)) : (Robot)new RobotGun(this, shape.Gun(gunModel));
 
         /// <summary>Новая вылазка: все улетели.</summary>
         private void Forget()

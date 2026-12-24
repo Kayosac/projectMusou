@@ -95,7 +95,7 @@ namespace Musou
         public static List<ShoreOrbit> Chart(List<ShoreDrift.Node> nodes, ShoreStand[] stands, ShoreDrift.Node start, int seed)
         {
             var random = new Random(seed * 3571 + 5);
-            var strays = new List<ShorePiece> { new ShoreBeacon(), new ShoreScrap(), new ShoreOrgan(), new ShoreDepot() };
+            List<ShorePiece> strays = ShoreIsles.Wandering();
             ShoreLayout.Shuffle(strays, random);
             var free = new List<(ShoreDrift.Node node, ShorePort port)>();
             foreach (ShoreDrift.Node node in nodes)
@@ -267,7 +267,7 @@ namespace Musou
                     ShorePose pose = Pose(time, stand.Where);
                     if (Hits(Piece, pose, stand, leaves ? last.At : comes ? next.At : null, 12f, false)) return false;
                     foreach (ShoreOrbit other in others)
-                        if (ShoreBox.Meet(new ShoreBox(Piece, pose), new ShoreBox(other.Piece, other.Pose(time, stand.Where)), 16f)) return false;
+                        if (ShoreBox.Meet(new ShoreBox(Piece, pose), new ShoreBox(other.Piece, other.Pose(time, stand.Where)), -24f)) return false;
                 }
             }
             return true;

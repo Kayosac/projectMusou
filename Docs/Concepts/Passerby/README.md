@@ -6,6 +6,8 @@
 
 [Ещё четыре горожанина в Т-позе](Variants/README.md)
 
+[Лабораторная смена · шесть сотрудников в Т-позе](Laboratory/README.md)
+
 ## Что взято из лора
 
 В [«musou: мир и лор»](https://claude.ai/artifact/6h3jnAnauMHi2iztCzs6Ns#6e0a4c4a-827d) пандемия застала в резерве уже опустошённые тела. Причина болезни неизвестна. В раскадровке парень в жёлтом дождевике узнаётся и [на переходе](kayospace://board/musou-lore-video?element=01MAGEVAV0S6W7J0VJ2NEEDD8N), и [у ворот резерва](kayospace://board/musou-lore-video?element=01MAGF6Z9KZS7MDCCG2SG9R6HY). Дождевик и белый браслет связывают эти два кадра.

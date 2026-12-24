@@ -10,7 +10,7 @@ namespace Musou
     /// Код боя зовёт его через StrikeLines (Shot, Burn, Blast). Поджечь что угодно: GunFx.Ignite(объект, секунды).
     /// </summary>
     [DefaultExecutionOrder(110)] // после PlayerWeapons и PlayerFeet: пистолет уже стоит там, где будет на экране
-    public sealed class GunFx : MonoBehaviour
+    public sealed partial class GunFx : MonoBehaviour
     {
         private const float HeldStill = 0.12f; // на хитстопе огонь не замирает совсем, а ползёт: так держится первый, самый сильный рисунок
 
@@ -155,6 +155,12 @@ namespace Musou
             if (instance != null && body != null) instance.Light(body, seconds);
         }
 
+        /// <summary>Тушит: объект больше не горит.</summary>
+        public static void Douse(Transform body)
+        {
+            if (instance != null) instance.torches.RemoveAll(t => t.body == body);
+        }
+
         /// <summary>
         /// Враг замахнулся: у головы рождается искра и разгорается в тонкую звезду.
         /// Горит, пока ещё можно увернуться: удар дошёл до героини — её уже нет, мимо — вспышка. Звать один раз.
@@ -186,9 +192,11 @@ namespace Musou
             booms.Clear();
             Signs(slow);
             Torches(slow);
+            Bodies(slow);
             tipWas = tip;
 
             Camera eye = Camera.main;
+            system.Hero = combat != null ? combat.transform.position + Vector3.up : (Vector3?)null;
             system.Draw(eye != null ? eye.transform.position : transform.position, warm < 3);
             if (warm < 3) warm++;
         }

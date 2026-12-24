@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using Random = System.Random;
@@ -5,7 +6,7 @@ using Random = System.Random;
 namespace Musou
 {
     /// <summary>
-    /// Прототип базальтового берега: на старте собирает карту из четырёх кусков, ставит героиню и отдаёт карту толпе.
+    /// Прототип базальтового берега: на старте собирает карту из хранилища и ещё трёх островов, ставит героиню и отдаёт карту толпе.
     /// Когда героиня погибла, вылазка начинается заново на новой карте. R — новая карта, T — живое пространство или ровное, для сравнения. Число карты видно на экране, его же можно вписать в Seed.
     /// Форма кусков в ShorePieces, столбы в ShoreSlab, материалы и детали в ShoreKit. Раскладка ровного мира в ShoreLayout, живого в ShoreDrift.
     /// Дрейф и гравитация живого в ShoreSpace. Испытания, выход и экран в конце ведёт ShoreRun.
@@ -14,13 +15,16 @@ namespace Musou
     public sealed class ShoreMap : MonoBehaviour
     {
         [SerializeField, Tooltip("Число карты. Одно и то же число всегда даёт одну и ту же карту")] private int seed = 1;
+        [SerializeField, Tooltip("Остров, над которым сейчас работаем: он есть на каждой карте, и вылазка начинается с него")] private ShoreIsle focus = ShoreIsle.Seabed;
         [SerializeField, Tooltip("Куски дрейфуют, стоят под углом друг к другу, и у каждого своя гравитация")] private bool living = true;
         [SerializeField, Tooltip("Как живёт пространство. Можно крутить прямо в игре")] private ShoreSpace.Feel feel = ShoreSpace.Feel.Default;
         [SerializeField, Tooltip("Толпа на соседних кусках. Можно крутить прямо в игре")] private ShoreHerds.Life life = ShoreHerds.Life.Default;
         [SerializeField, Range(0, 4), Tooltip("Сколько бродячих кусков ходит вокруг. Меняется с новой картой")] private int strays = 4;
         [SerializeField, Range(0f, 3f), Tooltip("Во сколько раз быстрее они ходят. 0 — стоят где застало")] private float cruise = 1f;
         [SerializeField, Tooltip("Время растаскивает мир, испытания стягивают")] private ShoreTide.Pace pace = ShoreTide.Pace.Default;
+        [SerializeField, Tooltip("Как бьются друг об друга летучие куски. Можно крутить прямо в игре")] private ShoreClash.Feel clash = ShoreClash.Feel.Default;
         [SerializeField, Tooltip("Удержание, напор толпы и волна. Можно крутить прямо в игре")] private ShoreRun.Rules runRules = ShoreRun.Rules.Default;
+        [SerializeField, Min(0f), Tooltip("Жёсткий предел вылазки, минут. Время вышло — она кончается удачно, даже если не пройдена до конца. 0 — без предела")] private float runMinutes = 15f;
         [SerializeField, Range(-70f, 0f), Tooltip("Насколько высоко можно задрать взгляд, градусы: соседние куски висят над головой")] private float lookUp = -42f;
         [SerializeField, Tooltip("Любой материал HDRP/Lit, от него делаются все остальные")] private Material source;
         [SerializeField] private EnemyCrowd crowd;
@@ -47,6 +51,8 @@ namespace Musou
         private Transform root;
         private Bounds bounds;
         private ShoreQuake quake;
+        private ShoreBoom boom;
+        private readonly List<ShoreHull> hulls = new List<ShoreHull>(); // чью форму ещё не посчитали
         private float flow;
 
         /// <summary>Раскладка ровного мира. В живом её нет.</summary>
@@ -55,6 +61,8 @@ namespace Musou
         public ShoreSpace Space { get; private set; }
         public ShoreDrift Drift { get; private set; }
         public ShoreHerds Herds { get; private set; }
+        /// <summary>Столкновения летучих кусков.</summary>
+        public ShoreClash Clash { get; private set; }
         /// <summary>Рвёт и стягивает живое пространство.</summary>
         public ShoreTide Tide { get; private set; }
         /// <summary>Испытания, выход и итог вылазки.</summary>
@@ -89,6 +97,7 @@ namespace Musou
         {
             if (Run == null) return;
             Run.Settings = runRules;
+            Run.Limit = runMinutes * 60f;
             Run.Open(arenas, living ? Drift.Start.Piece : Layout.Start.Piece, pace.trials, seed);
         }
 
@@ -118,13 +127,19 @@ namespace Musou
             if (Input.GetKeyDown(KeyCode.R)) Next();
             if (Input.GetKeyDown(KeyCode.T)) Toggle();
             if (Input.GetKeyDown(KeyCode.G) && Run != null) Run.Skip(); // для проб: ближайшее испытание сразу пройдено
-            if (Run != null) Run.Settings = runRules;
+            if (Input.GetKeyDown(KeyCode.F6) && Run != null) Run.Hurry(10f); // для проб: на таймере остаётся десять секунд
+            if (Run != null)
+            {
+                Run.Settings = runRules;
+                Run.Limit = runMinutes * 60f;
+            }
             if (eye != null) eye.Skyward = living ? lookUp : 0f;
             if (living)
             {
                 Space.Settings = feel;
                 Space.Cruise = cruise;
                 Tide.Settings = pace;
+                Clash.Settings = clash;
                 Herds.Settings = life;
             }
             flow = Mathf.Repeat(flow + Time.deltaTime * 0.55f, 1f);
@@ -200,7 +215,7 @@ namespace Musou
         private void BuildLiving()
         {
             Layout = null;
-            Drift = new ShoreDrift(seed);
+            Drift = new ShoreDrift(seed, focus);
             if (Space == null)
             {
                 Space = GetComponent<ShoreSpace>();
@@ -211,6 +226,7 @@ namespace Musou
                 Herds = GetComponent<ShoreHerds>();
                 if (Herds == null) Herds = gameObject.AddComponent<ShoreHerds>();
             }
+            if (boom == null) boom = gameObject.AddComponent<ShoreBoom>();
 
             var body = player.GetComponent<CharacterController>();
             body.enabled = false; // чтобы карта толпы не приняла героиню за столб
@@ -251,7 +267,11 @@ namespace Musou
             foreach (ShoreDrift.Node node in Drift.Nodes)
                 for (int i = 0; i < node.Leans.Count; i++) Stepping(node, i);
 
+            Clash = new ShoreClash(bounds.center) { Settings = clash };
+            foreach (ShoreBody each in Space.Bodies) Tie(each);
             Orbits();
+            System.Threading.Tasks.Parallel.ForEach(hulls, hull => hull.Cook());
+            hulls.Clear();
             Sea();
             if (quake != null)
             {
@@ -260,18 +280,35 @@ namespace Musou
             }
             Tide.Jolted += OnJolt;
             Tide.Landed += OnLanded;
+            Tide.Knocked += OnKnocked;
+            Tide.Closed += () => Clash.Closer = 0.62f;
+            Clash.Struck += OnStruck;
+            boom.Bind(Space, Herds, quake);
             Space.Settings = feel;
             Space.Tide = Tide;
             Space.Open(player, eye, crowd, Herds, made[Drift.Start]);
+            Space.Clash = Clash;
+            Clash.Scatter(new Random(seed * 13 + 7));
             body.enabled = true;
             ShoreDrift.Node first = Drift.Start, next = Drift.Nodes.Find(n => n.Parent == first);
             ShorePort ahead = first.Parent != null ? first.Entry : next.Exit;
-            Land(new Vector3(first.Piece.Start.x, 0f, first.Piece.Start.y), new Vector3(ahead.At.x, 0f, ahead.At.y));
+            Vector2 look = first.Piece.Face ?? ahead.At;
+            Land(new Vector3(first.Piece.Start.x, 0f, first.Piece.Start.y), new Vector3(look.x, 0f, look.y));
         }
 
         /// <summary>Мир разошёлся ещё немного: трясёт, с краёв сыплется.</summary>
         private void OnJolt()
         {
+            Clash.Shove(Space.Bodies[0].Now.At, 11f, 520f);
+            foreach (ShoreDrift.Node node in Drift.Nodes)
+            {
+                if (node.Parent == null || Tide.IsHeld(node)) continue;
+                // Кусок отбрасывает от соседа, дальний край подкидывает.
+                ShoreBody mine = Space.Bodies[Drift.Nodes.IndexOf(node)];
+                Vector2 flat = ShoreLayout.Out(node.Entry.Side);
+                Vector3 back = mine.Now.Turn * new Vector3(-flat.x, 0f, -flat.y), hinge = mine.Now.Turn * new Vector3(-flat.y, 0f, flat.x);
+                mine.Lump.Kick(back * 2.6f, hinge * ((Tide.Jolts & 1) == 0 ? 0.075f : -0.075f));
+            }
             if (quake == null) return;
             quake.Jolt(1f);
             foreach (ShoreDrift.Node node in Drift.Nodes)
@@ -288,11 +325,68 @@ namespace Musou
             if (quake == null) return;
             quake.Jolt(2.2f);
             ShoreBody a = Space.Bodies[Drift.Nodes.IndexOf(joint.A)];
+            Knock(joint, 1f);
             quake.Shed(a.Home, joint.Exit, 30, 34f);
             if (a != Space.Current && Space.Bodies[Drift.Nodes.IndexOf(joint.B)] != Space.Current) return;
             Vector2 flat = ShoreLayout.Out(joint.Exit.Side);
             var along = new Vector3(-flat.y, 0f, flat.x);
             for (int i = -4; i <= 4; i++) DustFx.Ring(a.Home.TransformPoint(new Vector3(joint.Exit.At.x, 0.2f, joint.Exit.At.y) + along * (i * 6f)), Vector3.zero, 1.6f);
+        }
+
+        /// <summary>Отскочил и стукнулся снова, уже слабее.</summary>
+        private void OnKnocked(ShoreRing.Joint joint, float share)
+        {
+            if (quake != null) quake.Jolt(1.5f * share);
+            Knock(joint, share);
+        }
+
+        /// <summary>Удар по всему стыку: пыль, осколки, толпу у края подбрасывает, обломки вокруг сносит.</summary>
+        private void Knock(ShoreRing.Joint joint, float share)
+        {
+            ShoreBody a = Space.Bodies[Drift.Nodes.IndexOf(joint.A)];
+            Vector2 flat = ShoreLayout.Out(joint.Exit.Side);
+            var edge = new Vector3(joint.Exit.At.x, 0f, joint.Exit.At.y);
+            Clash.Shove(a.Now.Point(edge), 16f * share, 260f);
+            boom.Edge(a, edge, new Vector3(-flat.y, 0f, flat.x), new Vector3(flat.x, 0f, flat.y), 42f, share);
+        }
+
+        private void OnStruck(ShoreClash.Hit hit) => boom.Strike(hit);
+
+        /// <summary>Чем кусок держится за своё место: от этого зависит, как он качнётся от удара.</summary>
+        private void Tie(ShoreBody body)
+        {
+            ShoreLump lump = body.Lump;
+            lump.Body = body;
+            if (body.Orbit != null)
+            {
+                lump.Held = ShoreLump.Hold.Hung;
+                lump.Pivot = new Vector3(0f, -8f, 0f);
+                (lump.Spring, lump.Damp, lump.Most, lump.MostLean) = (0.6f, 0.4f, 42f, 32f);
+            }
+            else if (body.Piece == null)
+            {
+                lump.Held = ShoreLump.Hold.Hung;
+                lump.Pivot = new Vector3(0f, -8f, 0f);
+                (lump.Spring, lump.Damp, lump.Most, lump.MostLean) = (2.4f, 0.2f, 4.5f, 24f);
+            }
+            else if (body == Space.Bodies[0]) lump.Held = ShoreLump.Hold.Firm; // на хранилище держится всё остальное
+            else
+            {
+                ShoreDrift.Node node = Drift.Nodes[Space.Bodies.IndexOf(body)];
+                Vector2 flat = ShoreLayout.Out(node.Entry.Side);
+                lump.Held = node.Link == ShoreDrift.Link.Fold ? ShoreLump.Hold.Hinged : ShoreLump.Hold.Hung;
+                lump.Axis = new Vector3(-flat.y, 0f, flat.x);
+                lump.Pivot = node.Link == ShoreDrift.Link.Arc ? new Vector3(0f, -8f, 0f) : new Vector3(node.Entry.At.x, 0f, node.Entry.At.y);
+                (lump.Spring, lump.Damp, lump.Most, lump.MostLean) = node.Link == ShoreDrift.Link.Arc ? (1.3f, 0.16f, 6f, 7f) : (1.6f, 0.16f, 3f, 5f);
+            }
+            Clash.Add(lump);
+        }
+
+        private ShoreHull Hull(ShoreSlab slab, Func<int, int, float> roof, int coarse, int skin)
+        {
+            var hull = new ShoreHull(slab, roof, coarse, skin);
+            hulls.Add(hull);
+            return hull;
         }
 
         /// <summary>Что сейчас с миром, для подписи на экране.</summary>
@@ -318,6 +412,11 @@ namespace Musou
                 Ground = crowd != null ? crowd.Survey(box, spot.World(piece.Start)) : null,
             };
             Rigid(body.Home);
+            // Крыши и скалы тоже твёрдые: щупаем лучами сверху, пока кусок стоит ровно.
+            Transform home = body.Home;
+            float Roof(int x, int z) => Physics.Raycast(home.TransformPoint(slab.Center(x, z) + Vector3.up * 40f), Vector3.down, out RaycastHit hit, 44f, 1, QueryTriggerInteraction.Ignore) ? 40f - hit.distance + slab.Height(x, z) : slab.Height(x, z);
+            bool small = piece is ShoreStray;
+            body.Lump = new ShoreLump(Hull(slab, Roof, small ? 1 : 2, small ? 110 : 0));
             return body;
         }
 
@@ -348,15 +447,16 @@ namespace Musou
         private void Stepping(ShoreDrift.Node node, int i)
         {
             Transform home = Loose("Висящий столб", new Vector3(-900f - i * 40f, 0f, 0f), Quaternion.identity);
-            Pour(StoneSlab(seed * 17 + i), home, true);
+            ShoreSlab slab = StoneSlab(seed * 17 + i);
+            Pour(slab, home, true);
             Rigid(home);
             int own = seed * 53 + i;
-            var stone = new ShoreBody { Name = "Столб " + (i + 1), Home = home, Half = new Vector2(3f, 3f), Reach = 10f, Near = 6.5f, Arc = node };
+            var stone = new ShoreBody { Name = "Столб " + (i + 1), Home = home, Half = new Vector2(3f, 3f), Reach = 10f, Near = 6.5f, Arc = node, Lump = new ShoreLump(Hull(slab, null, 1, 30)) };
             stone.Path = time => Tide.Stone(node, i, stone) * ShoreDrift.Sway(time * 1.6f, own, 0.5f, new Vector3(5f, 3f, 5f), Vector3.zero);
             Space.Bodies.Add(stone);
         }
 
-        /// <summary>Обломки кружат вокруг кусков, каждый по своей орбите. До них не добраться.</summary>
+        /// <summary>Обломки летают вокруг кусков и бьются обо всё, что встретят. До них не добраться.</summary>
         private void Orbits()
         {
             var random = new Random(seed * 13);
@@ -366,12 +466,12 @@ namespace Musou
             {
                 int own = seed * 29 + i, size = random.Next(4, i < 6 ? 17 : 10);
                 Transform home = Loose("Обломок", Vector3.zero, Quaternion.identity);
-                Pour(ShardSlab(own, size), home, false);
+                ShoreSlab slab = ShardSlab(own, size);
+                Pour(slab, home, false);
                 if (random.NextDouble() < 0.35) kit.Car(new Vector3(0f, 3f, 0f), Between(0f, 360f), i);
-                float far = Between(0.7f, 1.25f) * reach, start = Between(0f, 360f), speed = Between(1.2f, 4.5f) * (random.NextDouble() < 0.5 ? -1f : 1f), spin = Between(-9f, 9f);
-                Quaternion plane = Quaternion.Euler(Between(-75f, 75f), Between(0f, 360f), 0f), lie = Quaternion.Euler(Between(0f, 360f), Between(0f, 360f), 0f);
-                Vector3 middle = bounds.center, axis = lie * Vector3.up;
-                Space.Scenery.Add((home, time => new ShorePose(middle + plane * Quaternion.Euler(0f, start + speed * time, 0f) * Vector3.forward * far, Quaternion.AngleAxis(spin * time, axis) * lie)));
+                var lump = new ShoreLump(Hull(slab, null, 1, 30 + size * 3)) { Held = ShoreLump.Hold.Free, Orbit = Between(0.5f, 1.05f) * reach, Cruise = Between(8f, 19f) };
+                Clash.Add(lump);
+                Space.Scenery.Add((home, _ => lump.Now));
             }
         }
 
@@ -380,7 +480,7 @@ namespace Musou
         private void BuildFlat()
         {
             Drift = null;
-            Layout = new ShoreLayout(seed);
+            Layout = new ShoreLayout(seed, focus);
             bool any = false;
             for (int i = 0; i < Layout.Spots.Count; i++)
             {
@@ -433,12 +533,7 @@ namespace Musou
             return slab;
         }
 
-        private void Pour(ShoreSlab slab, Transform home, bool solid)
-        {
-            kit.Parent = home;
-            foreach (ShoreMesh block in slab.Look()) kit.Shape("Столбы", block, kit.Rock);
-            if (solid) home.gameObject.AddComponent<MeshCollider>().sharedMesh = kit.Bake(slab.Body(), "Столбы, коллайдер");
-        }
+        private void Pour(ShoreSlab slab, Transform home, bool solid) => kit.Pour(slab, home, solid);
 
         /// <summary>Перекидывает между кусками столбы или трубы.</summary>
         private void Join(ShoreLayout.Bridge bridge)

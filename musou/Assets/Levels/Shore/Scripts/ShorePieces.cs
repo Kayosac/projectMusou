@@ -24,6 +24,12 @@ namespace Musou
         public abstract ShorePort[] Ports { get; }
         /// <summary>Где появляется игрок, если вылазка началась здесь.</summary>
         public abstract Vector2 Start { get; }
+        /// <summary>Главный выход, номер стороны: у него сосед есть всегда. -1 — такого нет.</summary>
+        public virtual int Lead => -1;
+        /// <summary>По краям низко. У кого там скалы, тот на сгибе наваливается ими на соседа, и к главному выходу такого не ставят.</summary>
+        public virtual bool Low => true;
+        /// <summary>На что она при этом смотрит. Пусто — на дорогу к соседу.</summary>
+        public virtual Vector2? Face => null;
 
         /// <summary>Насколько торчит вверх и вниз от земли, м. По этой коробке куски расходятся в пространстве.</summary>
         public virtual float Tall => 22f;
@@ -139,6 +145,7 @@ namespace Musou
         public override Vector2Int Columns => new Vector2Int(52, 76);
         public override ShorePort[] Ports => new[] { Port(1, Middle(114f), 114f), Port(3, Middle(-114f), -114f) };
         public override Vector2 Start => new Vector2(Middle(0f), 0f);
+        public override bool Low => false;
 
         private const float FallsAt = 34f;
 
@@ -189,6 +196,7 @@ namespace Musou
         public override Vector2Int Columns => new Vector2Int(26, 104);
         public override ShorePort[] Ports => new[] { Port(1, Middle, 156f), Port(3, Middle, -156f), Port(0, 39f, -6f) };
         public override Vector2 Start => new Vector2(Middle, -130f);
+        public override bool Low => false;
 
         protected override float Ground(float x, float z)
         {

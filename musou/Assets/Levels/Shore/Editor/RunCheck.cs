@@ -10,7 +10,7 @@ namespace Musou.EditorTools
 {
     /// <summary>
     /// Проверка вылазки без рук, на открытом «Береге»: где встали испытания, сколько минут рубить круг, пустеет ли он, раскидывает ли волна,
-    /// открывается ли выход и что бывает после экрана с итогом. Итог в Logs/RunCheck.log, кадры в Logs/Run.
+    /// открывается ли выход, что бывает после экрана с итогом и когда вышло время. Итог в Logs/RunCheck.log, кадры в Logs/Run.
     /// Запуск: меню Musou/Shore. Или положить рядом run.pending.txt, тогда запустится сама, как только редактор освободится.
     /// </summary>
     public static class RunCheck
@@ -379,6 +379,39 @@ namespace Musou.EditorTools
             yield return 0.3f;
             vitals.Mortal = false;
             Is(map.Seed == seed + 1 && run.Seconds < 2f && !run.Trials[0].IsOver && !run.Trials[1].IsOver, "смерть начала новую вылазку, испытания целы");
+
+            // ───────── Время вышло ─────────
+            Is(run.Limit == 900f && run.TimeLeft > 890f, $"таймер на {run.Limit / 60f:0} минут, осталось {run.TimeLeft:0} с");
+            Put(run.Trials[0].Home, run.Trials[0].At, Vector3.forward);
+            yield return 2f;
+            Shot("time_0_inside");
+            yield return 0.3f;
+            run.Skip();
+            yield return 4f;
+            run.Hurry(3f);
+            yield return 1f;
+            Shot("time_1_last");
+            seed = map.Seed;
+            for (float waited = 0f; waited < 8f && !run.IsWon; waited += 0.02f) yield return 0.02f;
+            Is(run.IsWon && run.ByTime && !vitals.IsDead && Time.timeScale == 0f && run.TimeLeft == 0f, "время вышло: вылазка удалась, время стоит");
+            input.Clicked = true; // хвост серии ударов
+            for (int i = 0; i < 12; i++)
+            {
+                Shot($"time_2_glitch_{i:00}");
+                yield return 0.12f;
+            }
+            yield return 2.5f;
+            Shot("time_3_page");
+            Is(map.Seed == seed && run.IsWon, "ранний клик ничего не пропустил");
+            yield return 0.3f;
+            input.Clicked = true;
+            yield return 0f;
+            yield return 0f;
+            yield return 0f;
+            Is(map.Seed == seed + 1 && Time.timeScale == 1f && !input.Paused && !run.IsWon && !run.ByTime && run.TimeLeft > 895f, $"новая вылазка, на таймере снова {run.TimeLeft:0} с");
+            yield return 2f;
+            Shot("time_4_new");
+            Is(hero.GetComponentInChildren<Animator>().enabled && UnityEngine.Object.FindFirstObjectByType<VitalsHud>() != null && UnityEngine.Object.FindFirstObjectByType<UpgradeMenu>() != null, "аниматор, шкалы и уровни на месте");
 
             // ───────── Ровный мир ─────────
             map.Toggle();

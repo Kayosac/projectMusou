@@ -11,7 +11,7 @@ namespace Musou.EditorTools
 {
     /// <summary>
     /// Проверка берега в Play без рук: сама бежит, прыгает, падает и снимает кадры в Logs/Shore. Итог в Logs/ShoreCheck.log.
-    /// Запуск: меню Musou/Shore. Или положить рядом check.pending.txt со словом living, strays, tide, torn или flat, тогда запустится сама, как только редактор освободится.
+    /// Запуск: меню Musou/Shore. Или положить рядом check.pending.txt со словом living, strays, tide, torn, clash или flat, тогда запустится сама, как только редактор освободится.
     /// </summary>
     public static class ShoreCheck
     {
@@ -28,7 +28,7 @@ namespace Musou.EditorTools
         private static CharacterController body;
         private static int quiet, stage, frames, lastFrame, jumps, fallsBefore;
         private static float since, frameSum, worst, started, landed;
-        private static bool flat, flew, tour, tide, torn; // tour — только бродячие, трижды подряд; tide — толчки, испытания и кольцо; torn — только прыжки по растащенному миру, карта за картой
+        private static bool flat, flew, tour, tide, torn, bump; // tour — только бродячие, трижды подряд; tide — толчки, испытания и кольцо; torn — только прыжки по растащенному миру, карта за картой; bump — столкновения
         private static int rides, seenJolts, lane, whole;
         private static float laneSince, joltSince;
         private static ShoreBody saw;
@@ -49,10 +49,13 @@ namespace Musou.EditorTools
         [MenuItem("Musou/Shore/Проверка без рук, растащенный мир")]
         private static void BeginTorn() => Begin(false, false, true, true);
 
+        [MenuItem("Musou/Shore/Проверка без рук, столкновения")]
+        private static void BeginClash() => Begin(false, false, true, false, true);
+
         [MenuItem("Musou/Shore/Проверка без рук, ровный мир")]
         private static void BeginFlat() => Begin(true);
 
-        private static void Begin(bool even, bool strays = false, bool pull = false, bool gaps = false)
+        private static void Begin(bool even, bool strays = false, bool pull = false, bool gaps = false, bool hits = false)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode || SceneManager.GetActiveScene().path != ScenePath) { Debug.LogWarning("[Shore] Откройте Shore.unity"); return; }
             SessionState.SetBool(Flag, true);
@@ -60,6 +63,7 @@ namespace Musou.EditorTools
             SessionState.SetBool(Flag + ".strays", strays);
             SessionState.SetBool(Flag + ".tide", pull);
             SessionState.SetBool(Flag + ".torn", gaps);
+            SessionState.SetBool(Flag + ".clash", hits);
             EditorApplication.EnterPlaymode();
         }
 
@@ -75,7 +79,7 @@ namespace Musou.EditorTools
             string what = File.ReadAllText(Pending).Trim();
             if (!AssetDatabase.DeleteAsset(Pending)) File.Delete(Pending);
             if (SceneManager.GetActiveScene().path != ScenePath) { File.WriteAllText(LogPath, "Открыт не «Берег», проверка не запускалась\n"); return; }
-            Begin(what == "flat", what == "strays", what == "tide" || what == "torn", what == "torn");
+            Begin(what == "flat", what == "strays", what == "tide" || what == "torn" || what == "clash", what == "torn", what == "clash");
         }
 
         [InitializeOnLoadMethod]
@@ -95,7 +99,8 @@ namespace Musou.EditorTools
                 tour = SessionState.GetBool(Flag + ".strays", false); rides = 0;
                 tide = SessionState.GetBool(Flag + ".tide", false); seenJolts = lane = whole = 0; laneSince = joltSince = 0f;
                 torn = SessionState.GetBool(Flag + ".torn", false);
-                stage = torn ? 30 : tide ? 20 : 0; since = 0f; frames = 0; lastFrame = -1; started = Time.realtimeSinceStartup;
+                bump = SessionState.GetBool(Flag + ".clash", false); hits.Clear();
+                stage = bump ? 40 : torn ? 30 : tide ? 20 : 0; since = 0f; frames = 0; lastFrame = -1; started = Time.realtimeSinceStartup;
                 Application.logMessageReceived += Note;
                 EditorApplication.update += Tick;
             };
@@ -312,6 +317,7 @@ namespace Musou.EditorTools
 
         private static void StepTide()
         {
+            if (bump) { StepClash(); return; }
             if (torn) { StepTorn(); return; }
             ShoreTide tideNow = map.Tide;
             bool Passed(float t) => since >= t && since - Time.deltaTime < t;
@@ -373,6 +379,119 @@ namespace Musou.EditorTools
             }
 
             ShoreSpace space() => map.Space;
+        }
+
+        // ───────── Столкновения ─────────
+
+        private static readonly List<ShoreClash.Hit> hits = new List<ShoreClash.Hit>();
+        private static ShoreLump rock;
+        private static ShoreClash heard;
+        private static float shotAt;
+
+        /// <summary>Берёт самый большой обломок и пускает его в этот кусок. aim в координатах куска, way — откуда летит, в пространстве.</summary>
+        private static void Hurl(ShoreBody target, Vector3 aim, Vector3 way, float speed)
+        {
+            rock = null;
+            foreach (ShoreLump lump in map.Clash.Lumps)
+                if (lump.Held == ShoreLump.Hold.Free && (rock == null || lump.Hull.Volume > rock.Hull.Volume)) rock = lump;
+            Vector3 at = target.Now.Point(aim);
+            way.Normalize();
+            rock.Set(new ShorePose(at + way * (rock.Hull.Reach + speed * 1.6f), Quaternion.Euler(20f, 40f, 10f)), way * -speed + target.Lump.Speed, new Vector3(0.2f, 0.3f, 0.1f)); // кусок сам плывёт, целимся с поправкой
+        }
+
+        /// <summary>Стоит, смотрит, как обломок бьёт в кусок, и снимает миг удара и что после.</summary>
+        private static bool Watch(string name, ShoreBody target)
+        {
+            if (since < 1f) return false;
+            Vector3 middle = map.Space.World.Point(rock.Middle);
+            if (since < 6.5f) LookAt(middle);
+            if (hits.Count > 0 && whole == 0)
+            {
+                foreach (ShoreClash.Hit hit in hits)
+                    if (hit.A == rock || hit.B == rock)
+                    {
+                        whole = 1;
+                        laneSince = since;
+                        report.AppendLine($"     {name}: удар на {since:0.0} с, {hit.Speed:0} м/с, сила {hit.Power:0.00}, в {(hit.B.Body != null ? hit.B.Body.Name : "обломок")}");
+                    }
+                hits.Clear();
+            }
+            float after = whole == 0 ? -1f : since - laneSince;
+            if (after >= 0f && since - shotAt >= 0.28f && after < 2.6f) { shotAt = since; Shot($"{name}_{(int)(after * 100f):000}"); }
+            if (whole == 1) worstLean = Mathf.Max(worstLean, target.Lump.Lean);
+            if (since < 9f) return false;
+            report.AppendLine($"     {name}: кусок качнуло на {worstLean:0.0}°, обломок теперь летит {rock.Speed.magnitude:0} м/с{(whole == 0 ? "; УДАРА НЕ БЫЛО" : "")}");
+            worstLean = 0f; whole = 0; shotAt = 0f; hits.Clear();
+            return true;
+        }
+
+        private static float worstLean;
+
+        private static void StepClash()
+        {
+            ShoreSpace space = map.Space;
+            if (heard != map.Clash) { heard = map.Clash; heard.Struck += hits.Add; }
+            input.Move = Vector2.zero;
+            ShoreBody near = Body(Link(ShoreDrift.Link.Wall));
+            switch (stage)
+            {
+                case 40:
+                    // Просто стоит и смотрит по сторонам: как часто и как громко бьются сами.
+                    if (frames == 1) Every(1000f);
+                    eye.Yaw += 9f * Time.deltaTime;
+                    eye.Pitch = Mathf.MoveTowards(eye.Pitch, -14f, 14f * Time.deltaTime);
+                    if (hits.Count > 0)
+                    {
+                        ShoreClash.Hit last = hits[hits.Count - 1];
+                        Vector3 at = space.World.Point(last.At), view = Camera.main.WorldToViewportPoint(at);
+                        if (view.z > 0f && view.x > 0.1f && view.x < 0.9f && view.y > 0.1f && view.y < 0.95f && since - shotAt > 0.5f) { shotAt = since; Shot($"L40_{(int)since:00}_{last.Power * 100f:0}"); }
+                        seenJolts += hits.Count;
+                        hits.Clear();
+                    }
+                    if (since < 45f) break;
+                    var boom = map.GetComponent<ShoreBoom>();
+                    Next($"сами: ударов {boom.Strikes}, по её куску {boom.Own}. {Tilt()}");
+                    shotAt = 0f;
+                    break;
+                case 41:
+                    if (frames == 1) { Before(Link(ShoreDrift.Link.Wall), 26f); Hurl(near, new Vector3(0f, 0f, 0f), near.Now.Turn * new Vector3(0.5f, 0.8f, 0.3f), 24f); hits.Clear(); }
+                    if (Watch("L41_near", near)) Next($"в соседний кусок. {Tilt()}");
+                    break;
+                case 42:
+                    if (frames == 1)
+                    {
+                        space.Jump(near);
+                        Put(near.Home.TransformPoint(new Vector3(near.Piece.Start.x, 0.3f, near.Piece.Start.y)), near.Home.forward);
+                        Hurl(near, new Vector3(near.Piece.Start.x, 0f, near.Piece.Start.y) * 0.2f + new Vector3(12f, 0f, 48f), new Vector3(0.25f, 0.9f, 0.5f), 24f); hits.Clear();
+                    }
+                    if (Watch("L42_own", near)) Next($"в кусок под ней. {Tilt()}");
+                    break;
+                case 43:
+                    ShoreBody stray = space.Bodies.Find(b => b.Orbit != null && !b.Orbit.IsGone);
+                    if (frames == 1)
+                    {
+                        space.Jump(stray);
+                        Put(stray.Home.TransformPoint(new Vector3(stray.Piece.Start.x, 0.3f, stray.Piece.Start.y)), stray.Home.forward);
+                        Hurl(stray, new Vector3(0f, -8f, 0f), stray.Now.Turn * new Vector3(1f, 0.1f, 0.2f), 24f); hits.Clear();
+                    }
+                    if (Watch("L43_stray", stray)) Next($"в бродячий под ней: сбило с пути на {stray.Lump.Offset:0} м. {Tilt()}");
+                    break;
+                case 44:
+                    // Рывок: кусок врезается, отскакивает и бьётся снова.
+                    if (frames == 1) { space.Jump(space.Bodies[0]); Put(space.Current.Home.TransformPoint(new Vector3(0f, 0.3f, -30f)), Vector3.forward); }
+                    if (frames < 3 || since < 2f) break;
+                    if (whole == 0) { whole = 1; laneSince = since; map.PassTrial(); break; }
+                    float gone = since - laneSince;
+                    ShoreRing.Slot slot = map.Drift.Ring.Order[0][0];
+                    LookAt(Body(slot.Node).Home.position);
+                    if (gone > 6.4f && gone < 11.5f && (int)(gone / 0.35f) != (int)((gone - Time.deltaTime) / 0.35f)) Shot($"L44_land_{(int)(gone * 100f):0000}");
+                    if (gone < 2f || map.Tide.IsPulling && gone < 30f) break;
+                    whole = 0;
+                    Next($"врезался, отскочил и врос за {gone:0.0} с. {Tilt()}");
+                    report.AppendLine("OK");
+                    Stop();
+                    break;
+            }
         }
 
         // ───────── Бродячие ─────────
@@ -543,6 +662,9 @@ namespace Musou.EditorTools
                 case 7:
                     if (frames == 1)
                     {
+                        // Плато есть не на каждой карте: островов теперь больше, чем мест.
+                        while (!map.Drift.Nodes.Exists(n => n.Piece is ShorePlateau)) map.Next();
+                        space = map.Space;
                         ShoreDrift.Node plain = map.Drift.Nodes.Find(n => n.Piece is ShorePlateau);
                         space.Jump(Body(plain));
                         Put(space.Current.Home.TransformPoint(new Vector3(80f, 0.3f, 60f)), new Vector3(1f, 0f, 1f));

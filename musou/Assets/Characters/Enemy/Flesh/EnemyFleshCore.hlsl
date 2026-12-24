@@ -320,4 +320,32 @@ float3 FleshColor(float3 cloth, FleshSkin skin, float3 p, float seed, float rise
     color = lerp(color, color * (1.0 - skin.stain.w) + fresh, skin.lump * 0.8);
     return lerp(color, lerp(_FleshMid.rgb, _FleshHot.rgb, 0.35 * skin.glow) * self.tint * (0.35 + 0.65 * light), saturate(skin.vein) * (1.0 - skin.lump));
 }
+
+// Ток и жар на теле. shock: x ток, y жар изнутри, z побелело, w номер рисунка.
+// Ток: тело синеет, край горит, по нему бегут белые трещины, на каждом рисунке новые. Жар: идёт из груди и пробивается сквозь трещины.
+float3 FleshShock(float3 color, float4 shock, float3 p, float seed, float facing, float3 white, float3 volt, float3 fire)
+{
+    float edge = 1.0 - saturate(facing);
+    FLESH_BRANCH if (shock.x > 0.0)
+    {
+        float3 luck = FleshLuck(seed, uint(shock.w) + 40u);
+        float4 a = FleshNoise(p * 9.0 + luck * 60.0);
+        float crack = abs(a.x) / max(length(a.yzw) * 0.35, 0.25);
+        float vein = smoothstep(0.16, 0.05, crack), power = shock.x * (0.7 + 0.3 * luck.x);
+        color = lerp(color, volt * (0.10 + 0.75 * edge * edge), 0.85 * power);
+        color = lerp(color, white * 0.7, vein * power);
+    }
+    FLESH_BRANCH if (shock.y > 0.0)
+    {
+        float far = length((p - float3(0.0, 0.70, 0.0)) * float3(1.0, 0.8, 1.0));
+        float4 a = FleshNoise(p * 13.0 + FleshLuck(seed, 41u) * 60.0);
+        float vein = smoothstep(0.22, 0.02, abs(a.x) / max(length(a.yzw) * 0.35, 0.25));
+        float reach = saturate(1.0 - far / lerp(0.16, 0.85, shock.y)); // расползается от груди к рукам и ногам
+        float heat = shock.y * reach;
+        color = lerp(color, fire * (0.25 + 0.95 * heat) * (0.45 + 0.55 * saturate(facing)), saturate(heat * 1.7));
+        color += (fire * 1.3 + white * 0.25) * (vein * saturate(reach * 2.0) * shock.y);
+        color = lerp(color, white * 0.8, shock.z);
+    }
+    return color;
+}
 #endif

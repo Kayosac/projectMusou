@@ -11,7 +11,7 @@ namespace Musou
     /// </summary>
     [DefaultExecutionOrder(40)] // после PlayerWeapons и аниматоров, до следа клинка
     [RequireComponent(typeof(PlayerWeapons))]
-    public sealed partial class KatanaFlight : MonoBehaviour
+    public sealed class KatanaFlight : MonoBehaviour
     {
         /// <summary>Имя броска: Combat.json, таблица крови, список камеры.</summary>
         public const string Move = "Katana_Throw";
@@ -46,7 +46,7 @@ namespace Musou
 
         private readonly Dictionary<EnemyBody, float> spared = new Dictionary<EnemyBody, float>();
         private PlayerWeapons weapons;
-        private PlayerUpgrades upgrades;
+        private PlayerEffects effects;
         private Animator animator;
         private EnemyCrowd crowd;
         private Transform sword, bone;
@@ -55,6 +55,7 @@ namespace Musou
         private Vector3 start, way, point;
         private State state;
         private float time, length, distance, angle, clock, nextCut, sinceDeath;
+        private bool sparked; // эффекты этого броска уже пошли, обратный путь новых не даёт
 
         /// <summary>Катаны нет в руке.</summary>
         public bool IsAway => state != State.Home;
@@ -83,7 +84,7 @@ namespace Musou
         private void Awake()
         {
             weapons = GetComponent<PlayerWeapons>();
-            upgrades = GetComponent<PlayerUpgrades>();
+            effects = GetComponent<PlayerEffects>();
             animator = GetComponentInChildren<Animator>();
             sword = weapons.Sword;
             restPosition = sword.localPosition;
@@ -106,9 +107,9 @@ namespace Musou
             point = start;
             angle = clock = 0f;
             spared.Clear();
+            sparked = false;
             weapons.SwordAway = true;
             Enter(State.Out, outTime);
-            ThrowGhosts(metres);
         }
 
         /// <summary>Позвать обратно: будет в руке через seconds. Если уже летит назад, ничего не меняет.</summary>
@@ -138,12 +139,6 @@ namespace Musou
         /// <summary>Сразу в руку, без полёта.</summary>
         public void Drop()
         {
-            DropGhosts();
-            Arrive();
-        }
-
-        private void Arrive()
-        {
             state = State.Home;
             Host = null;
             if (weapons != null) weapons.SwordAway = false;
@@ -153,7 +148,6 @@ namespace Musou
         public void Step(float dt)
         {
             SinceHome += dt;
-            if (dt > 0f) StepGhosts(dt);
             if (state == State.Home || dt <= 0f) return;
             time += dt;
             clock += dt;
@@ -191,7 +185,7 @@ namespace Musou
                     point = Vector3.Lerp(start, hand, Mathf.Pow(s, 1.7f)) + side * (Mathf.Min(bulge, home.magnitude * 0.3f) * Mathf.Sin(Mathf.PI * s));
                     Slash(from, damage, SameEnemy);
                     if (s < 1f) break;
-                    Arrive();
+                    Drop();
                     SinceHome = 0f;
                     Landed?.Invoke();
                     break;
@@ -236,19 +230,8 @@ namespace Musou
         /// <summary>Рубит всех вдоль пройденного за кадр отрезка.</summary>
         private void Slash(Vector3 from, int harm, float spare)
         {
-            int victims = Cut(from, point, way, state == State.Out, harm, spare, spared, state != State.Back);
-            if (victims > 0) Struck?.Invoke(victims);
-        }
-
-        /// <summary>То же для любого диска, и призрачного тоже. Возвращает, скольких задел.</summary>
-        /// <param name="way">Куда его бросили.</param>
-        /// <param name="outward">Летит от героини: сносит по ходу.</param>
-        /// <param name="sticks">Застревает в крупном.</param>
-        private int Cut(Vector3 from, Vector3 to, Vector3 way, bool outward, int harm, float spare, Dictionary<EnemyBody, float> spared, bool sticks)
-        {
-            float wide = reach * (upgrades != null ? upgrades.Reach : 1f) + EnemyBody.Radius; // «Размах» растит и диск
-            if (crowd != null) crowd.Wake(from, to, wide);
-            Vector3 move = to - from;
+            if (crowd != null) crowd.Wake(from, point, reach + EnemyBody.Radius);
+            Vector3 move = point - from;
             move.y = 0f;
             move = move.sqrMagnitude > 0.000001f ? move.normalized : Vector3.zero;
             int victims = 0;
@@ -256,30 +239,35 @@ namespace Musou
             {
                 EnemyBody enemy = EnemyBody.All[i];
                 if (!enemy.CanBeHit) continue;
-                Vector3 at = enemy.transform.position + Vector3.up * height, offset = at - Nearest(from, to, at);
+                Vector3 at = enemy.transform.position + Vector3.up * height, offset = at - Nearest(from, point, at);
                 if (Mathf.Abs(offset.y) > 1.4f) continue;
                 offset.y = 0f;
-                if (offset.magnitude > wide) continue;
+                if (offset.magnitude > reach + EnemyBody.Radius) continue;
                 if (spare > 0f && spared.TryGetValue(enemy, out float until) && clock < until) continue;
                 spared[enemy] = clock + spare;
 
                 // Туда сносит по ходу, обратно только в стороны: под ноги героине тела не сыплем.
                 Vector3 aside = offset.sqrMagnitude > 0.0001f ? offset.normalized : Vector3.Cross(Vector3.up, way);
-                Vector3 push = aside + move * (outward ? 1.2f : 0f);
+                Vector3 push = aside + move * (state == State.Out ? 1.2f : 0f);
                 push = push.sqrMagnitude > 0.0001f ? push.normalized : way;
                 bool alive = enemy.IsAlive;
+                if (alive && !sparked)
+                {
+                    sparked = true;
+                    if (effects != null) effects.Begin(new Press(PressKey.Attack, enemy.transform.position, way, enemy)); // до урона, как у всех ударов
+                }
                 enemy.TakeHit(push, harm, force.x, force.y, freeze);
                 bool killed = alive && !enemy.IsAlive;
                 Transform rest = killed ? EnemyPieces.Cut(enemy, Move, 0, push, force.x, force.y, freeze) : null;
                 BloodFx.Wound(Move, 0, rest != null ? rest : enemy.transform, push, killed && rest == null, freeze);
                 victims++;
-                if (sticks && enemy.IsBig && enemy.IsAlive)
+                if (enemy.IsBig && enemy.IsAlive && state != State.Back)
                 {
                     Stick(enemy);
                     break;
                 }
             }
-            return victims;
+            if (victims > 0) Struck?.Invoke(victims);
         }
 
         private void Stick(EnemyBody enemy)

@@ -62,8 +62,11 @@ namespace Musou
         /// <summary>Бродячие куски: плавают вокруг больших и по очереди к ним пристают.</summary>
         public readonly List<ShoreOrbit> Strays = new List<ShoreOrbit>();
 
-        public ShoreDrift(int seed)
+        private readonly ShoreIsle focus;
+
+        public ShoreDrift(int seed, ShoreIsle focus = ShoreIsle.Any)
         {
+            this.focus = focus;
             // Раскладка, вокруг которой бродячим негде ходить, не годится. Но бесконечно тоже не перебираем.
             for (int attempt = 0, made = 0; attempt < 3000; attempt++)
             {
@@ -86,11 +89,12 @@ namespace Musou
         private bool Try(Random random, int seed)
         {
             Nodes.Clear();
-            var pieces = new List<ShorePiece> { new ShoreVault(), new ShorePlateau(), new ShoreGorge(), new ShoreRoad() };
+            List<ShorePiece> pieces = ShoreIsles.Draw(random, focus, seed);
             var links = new List<Link> { Link.Fold, Link.Wall, Link.Arc };
-            ShoreLayout.Shuffle(pieces, random);
             ShoreLayout.Shuffle(links, random);
-            for (int i = 0; i < pieces.Count; i++) pieces[i].Seed = seed * 101 + pieces[i].Name.Length * 7;
+            if (pieces[0].Lead >= 0 && links[0] == Link.Arc) (links[0], links[1]) = (links[1], links[0]); // первым к нему встаёт сосед, до которого допрыгивают
+            int low = pieces.FindIndex(1, piece => piece.Low);
+            if (pieces[0].Lead >= 0 && low > 1) (pieces[1], pieces[low]) = (pieces[low], pieces[1]);
             Nodes.Add(new Node { Piece = pieces[0], Rest = ShorePose.Identity });
             Start = Nodes[0];
             for (int i = 1; i < pieces.Count; i++)
@@ -107,6 +111,14 @@ namespace Musou
             Node from = Nodes[random.Next(Nodes.Count)];
             ShorePort exit = from.Piece.Ports[random.Next(from.Piece.Ports.Length)], entry = piece.Ports[random.Next(piece.Ports.Length)];
             if (link == Link.Arc && (piece is ShoreVault || from.Piece is ShoreVault)) return false; // мачта воткнулась бы в кусок над головой
+            // У кого есть главный выход, тот соседом занимает сначала его. Дуга для этого не годится: до её столбов оттуда не достать.
+            if (link != Link.Arc)
+            {
+                if (from.Piece.Lead >= 0 && !from.Piece.Used.Exists(used => used.Side == from.Piece.Lead)) exit = Array.Find(from.Piece.Ports, port => port.Side == from.Piece.Lead);
+                if (piece.Lead >= 0) entry = Array.Find(piece.Ports, port => port.Side == piece.Lead);
+            }
+            else if (exit.Side == from.Piece.Lead || entry.Side == piece.Lead) return false;
+            if (!Suits(from.Piece, exit, piece) || !Suits(piece, entry, from.Piece)) return false;
             foreach (ShorePort used in from.Piece.Used)
                 if (used.Side == exit.Side) return false;
 
@@ -129,6 +141,9 @@ namespace Musou
             Nodes.Add(node);
             return true;
         }
+
+        /// <summary>Можно ли к этому выходу поставить такого соседа.</summary>
+        public static bool Suits(ShorePiece piece, ShorePort port, ShorePiece neighbour) => port.Side != piece.Lead || neighbour.Low;
 
         private static Vector3 Flat(Vector2 p) => new Vector3(p.x, 0f, p.y);
 

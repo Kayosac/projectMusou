@@ -10,8 +10,8 @@ using UnityEngine;
 namespace Musou.EditorTools
 {
     /// <summary>
-    /// Проверка роботов без рук, на открытом «Береге»: награда за испытания, окно выбора, сколько убивает каждый сам и залпом,
-    /// карточки прокачки и новая вылазка. Итог в Logs/RobotCheck.log, кадры в Logs/Robots. Занимает около пяти минут.
+    /// Проверка роботов без рук, на открытом «Береге»: награда за испытания, окно выбора, сколько убивает каждый сам и залпом
+    /// и новая вылазка. Итог в Logs/RobotCheck.log, кадры в Logs/Robots. Занимает около пяти минут.
     /// Запуск: меню Musou/Combat. Или положить рядом robots.pending.txt, тогда запустится сама, как только редактор освободится.
     /// </summary>
     public static class RobotCheck
@@ -167,12 +167,6 @@ namespace Musou.EditorTools
 
         private static float Flat(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.x, a.z), new Vector2(b.x, b.z));
 
-        private static void Level(UpgradeKind kind, int level)
-        {
-            foreach (PlayerUpgrades.Upgrade upgrade in upgrades.All)
-                if (upgrade.Kind == kind) typeof(PlayerUpgrades.Upgrade).GetProperty("Level").SetValue(upgrade, level);
-        }
-
         private static int Close(float reach)
         {
             int close = 0;
@@ -184,21 +178,6 @@ namespace Musou.EditorTools
         private static IEnumerable<float> Gather(int amount)
         {
             for (float waited = 0f; waited < 25f && Close(6f) < amount; waited += 0.25f) yield return 0.25f;
-        }
-
-        /// <summary>Сколько раз среди карточек за тысячу раздач попались роботы.</summary>
-        private static int Drawn()
-        {
-            var offer = (List<PlayerUpgrades.Card>)typeof(PlayerUpgrades).GetField("offer", Hidden).GetValue(upgrades);
-            int met = 0;
-            upgrades.Gain();
-            for (int i = 0; i < 1000; i++)
-            {
-                offer.Clear();
-                foreach (PlayerUpgrades.Card card in upgrades.Offer())
-                    if (card.Upgrade.IsRobot) met++;
-            }
-            return met;
         }
 
         /// <summary>Героиня стоит, убивает только робот. Меряет его темп и где стояли убитые.</summary>
@@ -251,7 +230,7 @@ namespace Musou.EditorTools
             Is(robot.VolleyKills > before, name + ": на ПКМ бьёт вместе с ней");
         }
 
-        /// <summary>Все шесть зарядов подряд, оба робота на пятом уровне: самый тяжёлый залп.</summary>
+        /// <summary>Все шесть зарядов подряд, оба робота: самый тяжёлый залп.</summary>
         private static IEnumerable<float> Volleys(Robot gun, Robot saw)
         {
             yield return 12f; // заряды вернулись
@@ -265,7 +244,7 @@ namespace Musou.EditorTools
                 yield return 0.17f;
             }
             yield return 1.2f;
-            Say($"     шесть ПКМ подряд на пятом уровне: залпами убито {gun.VolleyKills + saw.VolleyKills - before}; {Pace()}");
+            Say($"     шесть ПКМ подряд: залпами убито {gun.VolleyKills + saw.VolleyKills - before}; {Pace()}");
         }
 
         private static IEnumerator<float> Steps()
@@ -287,7 +266,7 @@ namespace Musou.EditorTools
             vitals.Mortal = false;
             ShoreRun run = map.Run;
 
-            Is(robots.Flying.Count == 0 && Drawn() == 0, "вначале роботов нет, и в карточках их нет");
+            Is(robots.Flying.Count == 0, "вначале роботов нет");
             vitals.Begin();
 
             // ───────── Первая награда: выбор ─────────
@@ -325,8 +304,6 @@ namespace Musou.EditorTools
             yield return 0.6f;
             vitals.Mortal = false;
             Is(!menu.IsOpen && Time.timeScale == 1f && robots.Flying.Count == 1 && robots.Flying[0] is RobotGun, "взяла пулемёт, окно закрылось");
-            Is(Drawn() > 100, "теперь пулемёт выпадает в карточках");
-            vitals.Restart(upgrades);
 
             // ───────── Пулемёт ─────────
             float share = upgrades.Level + upgrades.Share;
@@ -334,9 +311,6 @@ namespace Musou.EditorTools
             foreach (float wait in Alone("03_gun", 40f, 1f, true)) yield return wait;
             Is(upgrades.Level + upgrades.Share > share && run.Kills > kills, $"убитые им дают опыт и считаются в вылазке: {run.Kills - kills}");
             foreach (float wait in Salvo("04_gun_volley", robots.Flying[0], 6)) yield return wait;
-            Level(UpgradeKind.RobotGun, 5);
-            foreach (float wait in Alone("05_gun_top", 25f, 2.25f, false)) yield return wait;
-            Level(UpgradeKind.RobotGun, 0);
 
             // ───────── Вторая награда: оставшийся ─────────
             run.Skip();
@@ -355,15 +329,12 @@ namespace Musou.EditorTools
             foreach (float wait in Alone("07_saw", 40f, 1f, true)) yield return wait;
             foreach (float wait in Salvo("08_saw_volley", flying[0], 6)) yield return wait;
             Is(!((RobotSaw)flying[0]).IsFlying && Flat(flying[0].Body.position, hero.position) < combat.BladeReach + 2f, "вернулась на круг");
-            Level(UpgradeKind.RobotSaw, 5);
-            foreach (float wait in Alone("09_saw_top", 25f, 2.25f, false)) yield return wait;
 
-            // ───────── Сколько стоят двое, полностью прокачанные ─────────
+            // ───────── Сколько стоят двое ─────────
             gun.Body.gameObject.SetActive(true);
             flying.Insert(0, gun);
             since.Insert(0, 5f);
             gun.Shift(hero.position + Vector3.up * 2f - gun.Body.position);
-            Level(UpgradeKind.RobotGun, 5);
             float with = 0f, without = 0f;
             for (int turn = 0; turn < 6; turn++)
             {
@@ -377,15 +348,8 @@ namespace Musou.EditorTools
             robots.enabled = true;
             Say($"     цена двоих: кадр {with / 3f:0.0} мс с ними и {without / 3f:0.0} без них, врагов {UnityEngine.Object.FindFirstObjectByType<EnemyCrowd>().Count}");
             foreach (float wait in Volleys(gun, flying[1])) yield return wait;
-            Level(UpgradeKind.RobotGun, 0);
-            Level(UpgradeKind.RobotSaw, 0);
 
-            // ───────── «Размах», бег и карточки ─────────
-            float ring = ((RobotSaw)flying[1]).Ring;
-            Level(UpgradeKind.Reach, 5);
-            float wide = ((RobotSaw)flying[1]).Ring;
-            Is(wide > ring * 1.25f, $"«Размах» раздвинул круг пилы с {ring:0.0} до {wide:0.0} м");
-            Level(UpgradeKind.Reach, 0);
+            // ───────── Бег ─────────
             input.Move = Vector2.up;
             float lag = 0f;
             for (float began = Time.time; Time.time - began < 3f;)
@@ -396,36 +360,11 @@ namespace Musou.EditorTools
             }
             input.Move = Vector2.zero;
             Is(lag < 6f, $"на бегу не отстаёт дальше {lag:0.0} м");
-            var list = (List<PlayerUpgrades.Card>)typeof(PlayerUpgrades).GetField("offer", Hidden).GetValue(upgrades);
-            upgrades.Gain();
-            for (int i = 0; i < 3000; i++)
-            {
-                list.Clear();
-                upgrades.Offer();
-                if (list[0].Upgrade.Kind == UpgradeKind.RobotGun && list[1].Upgrade.Kind == UpgradeKind.Reach && list[2].Upgrade.Kind == UpgradeKind.RobotSaw) break;
-            }
-            input.UpgradePressed = true;
-            yield return 0f;
-            yield return 1f;
-            Shot("11_cards");
-            yield return 0.4f;
-            PlayerUpgrades.Card first = list[0];
-            int had = first.Upgrade.Level;
-            input.NumberPressed = 1;
-            yield return 0f;
-            yield return 0.5f;
-            Is(first.Upgrade.Level == had + first.Gain, $"карточка «{first.Upgrade.Name}» взята, темп теперь ×{upgrades.RobotSpeed(first.Upgrade.Kind):0.00}");
-            while (menu.IsOpen)
-            {
-                input.UpgradePressed = true;
-                yield return 0f;
-                yield return 0.2f;
-            }
 
             // ───────── Новая вылазка ─────────
             map.Next();
             yield return 0.5f;
-            Is(robots.Flying.Count == 0 && upgrades.RobotSpeed(UpgradeKind.RobotGun) == 1f && Drawn() == 0 && GameObject.Find("Робот: пулемёт") == null, "новая карта: роботов снова нет, прокачка сброшена");
+            Is(robots.Flying.Count == 0 && GameObject.Find("Робот: пулемёт") == null, "новая карта: роботов снова нет");
             vitals.Begin();
             run.Skip();
             run.Skip();
@@ -447,11 +386,5 @@ namespace Musou.EditorTools
             Is(robots.Flying.Count == 0, "смерть: роботов снова нет");
         }
 
-        /// <summary>Забывает раздачу карточек, а роботов оставляет.</summary>
-        private static void Restart(this PlayerVitals vitals, PlayerUpgrades from)
-        {
-            ((List<PlayerUpgrades.Card>)typeof(PlayerUpgrades).GetField("offer", Hidden).GetValue(from)).Clear();
-            typeof(PlayerUpgrades).GetProperty("Pending").SetValue(from, 0);
-        }
     }
 }

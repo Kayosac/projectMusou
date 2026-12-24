@@ -7,6 +7,7 @@ namespace Musou
 {
     /// <summary>
     /// Вылазка целиком: испытания в любом порядке, потом выход у хранилища, потом экран с итогом и новая карта. Диздок, раздел «Первый рабочий луп».
+    /// Сверху её режет таймер (Limit): время вышло — кончается сразу и тоже удачно, сколько бы испытаний ни осталось.
     /// Сколько испытаний на карте, решает ShoreTide.Pace.trials: по этому же числу мир смыкается в кольцо.
     /// За пройденное здесь дают треть здоровья. Остальную награду (роботов, выбор усиления) вешать на событие Passed.
     /// Ставит его ShoreMap. Картинка в RunLights, значки в RunHud, экран в конце в RunEnd.
@@ -69,8 +70,14 @@ namespace Musou
         public float Seconds { get; private set; }
         /// <summary>Все испытания закончились, ворота хранилища открыты.</summary>
         public bool IsOpen { get; private set; }
-        /// <summary>Добежала. Дальше экран с итогом и новая карта.</summary>
+        /// <summary>Вылазка удалась: добежала до выхода или вышло время. Дальше экран с итогом и новая карта.</summary>
         public bool IsWon { get; private set; }
+        /// <summary>Кончилась по таймеру, а не у выхода.</summary>
+        public bool ByTime { get; private set; }
+        /// <summary>Жёсткий предел вылазки, с. 0 — без предела.</summary>
+        public float Limit { get; set; }
+        /// <summary>Сколько секунд осталось. Пока открыто окно, стоит вместе со всем.</summary>
+        public float TimeLeft => Mathf.Max(Limit - Seconds, 0f);
         /// <summary>Куда бежать к выходу, в сцене.</summary>
         public Vector3 ExitAt => vault != null ? vault.TransformPoint(Gate + Vector3.up * (GateSize.y * 0.5f)) : Vector3.zero;
         public Vector3 Hero => player.transform.position;
@@ -83,7 +90,7 @@ namespace Musou
         public event Action<ShoreTrial> Passed;
         /// <summary>Открылся выход.</summary>
         public event Action Opened;
-        /// <summary>Добежала до выхода.</summary>
+        /// <summary>Вылазка удалась, см. IsWon.</summary>
         public event Action Won;
 
         public void Bind(ShoreMap shore, PlayerController hero, EnemyCrowd foes)
@@ -127,7 +134,7 @@ namespace Musou
             Inside = null;
             Kills = flung = 0;
             Seconds = lull = opened = 0f;
-            runs = IsOpen = IsWon = false;
+            runs = IsOpen = IsWon = ByTime = false;
             if (crowd != null) crowd.Press = crowd.Flow = 1f;
         }
 
@@ -145,6 +152,12 @@ namespace Musou
             foreach (ShoreTrial trial in trials)
                 if (!trial.IsOver && (best == null || (trial.Middle - Hero).sqrMagnitude < (best.Middle - Hero).sqrMagnitude)) best = trial;
             best?.Skip();
+        }
+
+        /// <summary>Перемотать таймер, для проб: останется столько секунд.</summary>
+        public void Hurry(float left)
+        {
+            if (runs && Limit > 0f) Seconds = Mathf.Max(Seconds, Limit - left);
         }
 
         // ───────── Ход вылазки ─────────
@@ -170,9 +183,10 @@ namespace Musou
             waves.RemoveAll(wave => wave.Front >= rules.wave);
             if (!IsOpen && alive && trials.Count > 0 && paid.Count == trials.Count) OpenExit();
             Drive(alive, dt);
-            if (!IsOpen) return;
-            opened += dt;
-            if (alive && AtGate(Hero)) Win();
+            if (IsOpen) opened += dt;
+            if (!alive) return;
+            if (IsOpen && AtGate(Hero)) Win(false);
+            else if (Limit > 0f && Seconds >= Limit) Win(true);
         }
 
         /// <summary>Испытание закончилось: награда, волна, рывок мира.</summary>
@@ -210,11 +224,14 @@ namespace Musou
             return Mathf.Abs(off.x) < GateSize.x * 0.5f && off.z > -GateDeep && off.z < 0.5f && off.y > -1f && off.y < GateSize.y + 0.6f;
         }
 
-        private void Win()
+        private void Win(bool byTime)
         {
             IsWon = true;
+            ByTime = byTime;
             Won?.Invoke();
-            end.Show(Kills, Seconds);
+            int passed = 0;
+            foreach (ShoreTrial trial in trials) if (trial.HasPassed) passed++;
+            end.Show(Kills, Seconds, passed, trials.Count, byTime);
         }
 
         /// <summary>Насколько густо лезет толпа.</summary>

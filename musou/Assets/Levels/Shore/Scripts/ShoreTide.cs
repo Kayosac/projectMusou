@@ -27,6 +27,9 @@ namespace Musou
         }
 
         private const float Warning = 1.6f;
+        // Врезался и отскочил: с какой скоростью, м/с, как сильно тянет обратно, м/с², и какую долю скорости оставляет каждый следующий удар.
+        private const float Rebound = 13f, Haul = 15f, Keep = 0.42f;
+        private const int Bounces = 3;
 
         /// <summary>Кусок в полёте к своему месту в кольце, а потом на нём.</summary>
         private sealed class Flight
@@ -35,18 +38,34 @@ namespace Musou
             public ShorePose From;
             public Vector3 Away, Bulge;
             public float Swing, Since, Length;
+            /// <summary>Сколько раз уже стукнулся. Встал окончательно, когда отпрыгался.</summary>
+            public int Knocks;
             public bool Landed;
 
             public ShorePose Pose(float time)
             {
                 float t = Mathf.Clamp01(time / Length);
-                if (t >= 1f) return Slot.Pose;
+                if (t >= 1f) return Landed ? Slot.Pose : new ShorePose(Slot.Pose.At + Slot.From * Recoil(time - Length, out _), Slot.Pose.Turn);
                 // Срывается нехотя, разгоняется и врезается на ходу.
                 float e = Mathf.Lerp(t * t * (3f - 2f * t), Mathf.Pow(t, 2.6f), 0.5f), e2 = e * e, e3 = e2 * e;
                 Vector3 at = From.At * (2f * e3 - 3f * e2 + 1f) + Slot.Pose.At * (3f * e2 - 2f * e3) + Away * (Swing * (e3 - 2f * e2 + e)) - Slot.From * (Swing * (e3 - e2)) + Bulge * Mathf.Sin(Mathf.PI * e);
                 // Довернуться надо раньше, чем подлететь: последние метры идёт уже ровно.
                 return new ShorePose(at, Quaternion.Slerp(From.Turn, Slot.Pose.Turn, Mathf.SmoothStep(0f, 1f, Mathf.Min(e / 0.82f, 1f))));
             }
+        }
+
+        /// <summary>На сколько метров отскочил через столько секунд после удара. knocks — сколько раз уже стукнулся, считая первый.</summary>
+        private static float Recoil(float time, out int knocks)
+        {
+            float speed = Rebound;
+            for (knocks = 1; knocks <= Bounces; knocks++)
+            {
+                float span = 2f * speed / Haul;
+                if (time < span) return speed * time - 0.5f * Haul * time * time;
+                time -= span;
+                speed *= Keep;
+            }
+            return 0f;
         }
 
         /// <summary>Всё, что надо решить перед рывком. Считается в фоне, пока земля дрожит.</summary>
@@ -101,6 +120,8 @@ namespace Musou
         public event Action Jolted;
         /// <summary>Кусок врезался в своё место. Стык, на котором он держится.</summary>
         public event Action<ShoreRing.Joint> Landed;
+        /// <summary>Отскочил и стукнулся ещё раз. Второе число — насколько слабее первого.</summary>
+        public event Action<ShoreRing.Joint, float> Knocked;
         /// <summary>Кольцо сомкнулось.</summary>
         public event Action Closed;
 
@@ -122,6 +143,9 @@ namespace Musou
                 return false;
             }
         }
+
+        /// <summary>Кусок уже летит к хранилищу или врос на своё место: его не сдвинуть.</summary>
+        public bool IsHeld(ShoreDrift.Node node) => held.ContainsKey(node);
 
         // ───────── Где кто ─────────
 
@@ -191,7 +215,13 @@ namespace Musou
 
             Land();
             foreach (Stray stray in strays)
+            {
                 if (stray.Past != null && clock - stray.Since >= stray.Length) stray.Past = null;
+                if (stray.Body.Orbit.IsGone) continue;
+                // У края держится крепче: на него как раз прыгают.
+                stray.Body.Orbit.Last(space.Voyage, out _, out float moored, out _);
+                stray.Body.Lump.Spring = moored < ShoreOrbit.Stay ? 1.4f : 0.6f;
+            }
             Crumble();
             foreach (ShoreCrease crease in space.Creases)
                 if (crease.Node != null) crease.Broken = held.ContainsKey(crease.Node) || crease.Node.Gap(Torn) > 0.7f;
@@ -270,7 +300,9 @@ namespace Musou
             List<ShoreBox> still = before.Solid.FindAll(box => !slots.Exists(slot => slot.Node == box.Node));
             List<Flight> best = null;
             int least = int.MaxValue;
-            for (int attempt = 0; attempt < 400 && least > 0; attempt++)
+            // Дольше не ищем: всё это время земля дрожит, а куски ждут. Мелкое касание по дороге не страшно, они просто оттолкнутся.
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            for (int attempt = 0; attempt < 600 && least > 0 && watch.ElapsedMilliseconds < 700; attempt++)
             {
                 var flights = new List<Flight>();
                 foreach (ShoreRing.Slot slot in slots)
@@ -364,6 +396,7 @@ namespace Musou
                 flight.Since = clock;
                 plan.Before.At[node] = flight.From;
                 held[node] = flight;
+                bodies[node].Lump.Held = ShoreLump.Hold.Firm;
                 foreach (ShoreBody body in space.Bodies)
                     if (body.Arc == node) loose.Add((body, node, clock));
             }
@@ -379,26 +412,43 @@ namespace Musou
             }
         }
 
-        /// <summary>Долетевшие врастают: на стыке теперь сгиб, через него можно бежать.</summary>
+        /// <summary>Долетевшие бьются о своё место, отскакивают и врастают: на стыке теперь сгиб, через него можно бежать.</summary>
         private void Land()
         {
-            bool any = false;
+            bool settled = false;
             foreach (Flight flight in held.Values)
             {
-                if (flight.Landed || clock - flight.Since < flight.Length) continue;
-                flight.Landed = any = true;
+                float over = clock - flight.Since - flight.Length;
+                if (flight.Landed || over < 0f) continue;
+                Recoil(over, out int knocks);
+                if (knocks > flight.Knocks) Knock(flight, knocks);
+                if (knocks > Bounces) flight.Landed = settled = true;
             }
-            if (!any) return;
+            if (!settled) return;
             foreach (ShoreRing.Joint joint in drift.Ring.Joints)
             {
                 if (!Firm(joint.A) || !Firm(joint.B) || space.Creases.Exists(c => c.Node == null && c.A == bodies[joint.A] && c.B == bodies[joint.B])) continue;
                 space.Creases.Add(ShoreCrease.Join(bodies[joint.A], bodies[joint.B], joint.Exit, joint.Entry, joint.Bend));
-                Landed?.Invoke(joint);
             }
             if (IsClosed || held.Count < drift.Ring.Slots.Length || Flying) return;
             IsClosed = true;
             Closed?.Invoke();
         }
+
+        /// <summary>Кусок стукнулся обо всех, с кем он сошёлся краями.</summary>
+        private void Knock(Flight flight, int knocks)
+        {
+            flight.Knocks = knocks;
+            if (knocks > Bounces) return; // последний удар уже неслышный
+            foreach (ShoreRing.Joint joint in drift.Ring.Joints)
+            {
+                if (joint.A != flight.Slot.Node && joint.B != flight.Slot.Node || !There(joint.A) || !There(joint.B)) continue;
+                if (knocks == 1) Landed?.Invoke(joint);
+                else Knocked?.Invoke(joint, Mathf.Pow(Keep, knocks - 1));
+            }
+        }
+
+        private bool There(ShoreDrift.Node node) => node.Parent == null || held.TryGetValue(node, out Flight flight) && clock - flight.Since >= flight.Length;
 
         private bool Firm(ShoreDrift.Node node) => node.Parent == null || held.TryGetValue(node, out Flight flight) && flight.Landed;
 
