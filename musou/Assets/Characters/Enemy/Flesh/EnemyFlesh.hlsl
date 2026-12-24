@@ -198,7 +198,14 @@ float4 FleshFrag(FleshOut i) : SV_Target0
     return float4(min(color, 60000.0), 1.0);
 }
 #elif FLESH_PASS == 1
-float4 FleshFrag(FleshOut i) : SV_Target0 { return float4(normalize(i.normal), 0.0); }
+// −1 в четвёртом числе: врага сцена не освещает, поэтому тень солнца и затенение в углах для его пикселей не считаются (HdScreen.shader, HdGtao.compute).
+// Кровь на тающем трупе освещена, ему нужно и то и другое.
+#ifdef FLESH_ROT
+#define FLESH_LIT 0.0
+#else
+#define FLESH_LIT -1.0
+#endif
+float4 FleshFrag(FleshOut i) : SV_Target0 { return float4(normalize(i.normal), FLESH_LIT); }
 #elif FLESH_PASS == 4
 float4 FleshFrag(FleshOut i) : SV_Target0 { return float4(CalcNdcMotionVectorFromCsPositions(i.now, i.past), 0.0, 0.0); }
 #elif FLESH_PASS == 5

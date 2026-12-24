@@ -41,8 +41,10 @@ Shader "Hidden/Musou/HD Screen"
             {
                 float depth = LoadSceneDepth(uint2(i.at.xy));
                 if (HdIsSky(depth)) return 1.0;
+                float4 seen = LOAD_TEXTURE2D_X(_CameraNormalsTexture, uint2(i.at.xy));
+                if (seen.a < -0.5) return 1.0; // этот пиксель светом сцены не освещён (EnemyFlesh.hlsl), тень на нём никто не прочтёт
                 float3 world = HdWorldPos(i.at.xy * _HdSize.zw, depth), sun = _MainLightPosition.xyz;
-                float3 normal = LOAD_TEXTURE2D_X(_CameraNormalsTexture, uint2(i.at.xy)).xyz;
+                float3 normal = seen.xyz;
                 float away = length(normal);
                 normal = away > 0.1 ? normal / away : float3(0.0, 1.0, 0.0);
                 if (dot(normal, sun) < -0.1) return 0.0; // отвёрнуто от солнца: света там всё равно нет

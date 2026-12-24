@@ -21,6 +21,9 @@ namespace Musou.Rendering
 
         [SerializeField, Tooltip("Как не тянуть все точки большого экрана")] private HdResolution resolution = new HdResolution();
 
+        [Header("Тень солнца"), SerializeField, Range(1, 32), Tooltip("Сколько проб ищут заслонку")] private int sunSeekSamples = 8;
+        [SerializeField, Range(1, 32), Tooltip("Сколько проб размывают край. Больше 6 на глаз не видно, а каждая стоит времени на каждом пикселе")] private int sunBlurSamples = 6;
+
         public HdResolution Resolution => resolution;
 
         /// <summary>Чем достраивать кадр, сразу во всех рендерерах.</summary>
@@ -255,14 +258,14 @@ namespace Musou.Rendering
             /// <summary>Из «как далеко уходит цвет, мм» в крутизну затухания Бёрли.</summary>
             private static Vector4 Shape(Vector3 far, float metres) => new Vector4(1f / Mathf.Max(far.x, 0.01f), 1f / Mathf.Max(far.y, 0.01f), 1f / Mathf.Max(far.z, 0.01f), 1000f * metres);
 
-            private static void SunNumbers(CommandBuffer cmd, Data d, Light sun, HdSun own)
+            private void SunNumbers(CommandBuffer cmd, Data d, Light sun, HdSun own)
             {
                 bool shadows = sun != null && d.shadows.supportsMainLightShadows && sun.shadows != LightShadows.None;
                 float angle = own != null ? own.angle : 0.5f, half = Mathf.Tan(0.5f * Mathf.Deg2Rad * Mathf.Max(angle, 0.01f));
                 float seek = own != null ? own.seekAngle : 12f, least = own != null ? own.minAngle : 10f;
                 cmd.SetGlobalVector(SoftId, new Vector4(half, (own != null ? own.maxPenumbra : 0.56f) / (2f * half), own != null ? own.maxSampling : 0.5f, own != null ? own.minTexels : 1.5f));
                 cmd.SetGlobalVector(Soft2Id, new Vector4(Tan(Mathf.Max(Mathf.Max(seek, least), angle)), Tan(Mathf.Max(seek, angle)), 0.5f * (own != null ? own.clump : 2f), own != null ? own.normalBias : 0.75f));
-                cmd.SetGlobalVector(CountId, new Vector4(own != null ? own.blockerSamples : 24, own != null ? own.filterSamples : 16, own == null || own.soft ? 1f : 0f, shadows ? 1f : 0f));
+                cmd.SetGlobalVector(CountId, new Vector4(owner.sunSeekSamples, owner.sunBlurSamples, own == null || own.soft ? 1f : 0f, shadows ? 1f : 0f));
                 int cascades = d.shadows.mainLightShadowCascadesCount;
                 cmd.SetGlobalVector(TileId, new Vector4(cascades > 1 ? 0.5f : 1f, cascades > 2 ? 0.5f : 1f, cascades, 0f));
                 // Диск солнца не даёт блику стать острее самого себя. Подгонка та же, что в HDRP.
@@ -455,10 +458,11 @@ namespace Musou.Rendering
 
         // ───────── Тень солнца по экрану ─────────
 
-        private static class Words // отдельно: в конструкторе ScriptableObject слова создавать нельзя
-        {
-            public static readonly GlobalKeyword Plain = GlobalKeyword.Create("_MAIN_LIGHT_SHADOWS"), Cascades = GlobalKeyword.Create("_MAIN_LIGHT_SHADOWS_CASCADE"), OnScreen = GlobalKeyword.Create("_MAIN_LIGHT_SHADOWS_SCREEN");
-        }
+        /// <summary>
+        /// 1 — тень солнца уже посчитана по экрану. Именно число, а не слово шейдера: вариант _MAIN_LIGHT_SHADOWS_SCREEN сборка выбрасывает,
+        /// раз в рендерере нет родного Screen Space Shadows, и в собранной игре тень по экрану считалась бы, но никем не читалась.
+        /// </summary>
+        private static readonly int OnScreenId = Shader.PropertyToID("_HdSunOnScreen");
 
         private sealed class SunShadowPass : ScriptableRenderPass
         {
@@ -498,9 +502,7 @@ namespace Musou.Rendering
                     CommandBuffer cmd = CommandBufferHelpers.GetNativeCommandBuffer(context.cmd);
                     cmd.SetRenderTarget(d.target, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store);
                     cmd.DrawProcedural(Matrix4x4.identity, d.screen, 0, MeshTopology.Triangles, 3);
-                    cmd.SetKeyword(Words.Plain, false);
-                    cmd.SetKeyword(Words.Cascades, false);
-                    cmd.SetKeyword(Words.OnScreen, true);
+                    cmd.SetGlobalFloat(OnScreenId, 1f);
                 });
             }
         }
@@ -508,24 +510,18 @@ namespace Musou.Rendering
         /// <summary>Прозрачное тени по экрану взять не может: возвращаем ему карту.</summary>
         private sealed class SunShadowEndPass : ScriptableRenderPass
         {
-            private class Data
-            {
-                public int cascades;
-            }
+            private class Data { }
 
             public SunShadowEndPass() => profilingSampler = new ProfilingSampler("Musou Sun Shadow End");
 
             public override void RecordRenderGraph(RenderGraph graph, ContextContainer frame)
             {
-                using var builder = graph.AddUnsafePass<Data>("Musou Sun Shadow End", out Data data, profilingSampler);
-                data.cascades = frame.Get<UniversalShadowData>().mainLightShadowCascadesCount;
+                using var builder = graph.AddUnsafePass<Data>("Musou Sun Shadow End", out Data _, profilingSampler);
                 builder.AllowPassCulling(false);
                 builder.AllowGlobalStateModification(true);
                 builder.SetRenderFunc(static (Data d, UnsafeGraphContext context) =>
                 {
-                    context.cmd.SetKeyword(Words.OnScreen, false);
-                    context.cmd.SetKeyword(Words.Plain, d.cascades <= 1);
-                    context.cmd.SetKeyword(Words.Cascades, d.cascades > 1);
+                    context.cmd.SetGlobalFloat(OnScreenId, 0f);
                 });
             }
         }

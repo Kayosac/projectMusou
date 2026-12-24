@@ -111,7 +111,7 @@ namespace Musou.EditorTools
             Set(asset, "m_RequireDepthTexture", true);
             Set(asset, "m_RequireOpaqueTexture", false);
             Set(asset, "m_MainLightShadowsSupported", true);
-            Set(asset, "m_MainLightShadowmapResolution", 4096); // четыре каскада по 2048
+            Set(asset, "m_MainLightShadowmapResolution", 2048); // три каскада по 1024
             Set(asset, "m_AdditionalLightsRenderingMode", (int)LightRenderingMode.PerPixel);
             Set(asset, "m_AdditionalLightShadowsSupported", true);
             Set(asset, "m_AdditionalLightsShadowmapResolution", 4096);
@@ -119,8 +119,8 @@ namespace Musou.EditorTools
             Set(asset, "m_AdditionalLightsShadowResolutionTierMedium", 512);
             Set(asset, "m_AdditionalLightsShadowResolutionTierHigh", 512);
             Set(asset, "m_ShadowDistance", 220f);
-            Set(asset, "m_ShadowCascadeCount", 4);
-            Set(asset, "m_Cascade4Split", new Vector3(0.06f, 0.18f, 0.45f));
+            Set(asset, "m_ShadowCascadeCount", 3);
+            Set(asset, "m_Cascade3Split", new Vector2(0.09f, 0.33f));
             Set(asset, "m_CascadeBorder", 0.05f);
             Set(asset, "m_ShadowDepthBias", 0.4f);
             Set(asset, "m_ShadowNormalBias", 0.3f);
@@ -290,14 +290,15 @@ namespace Musou.EditorTools
             bloom.threshold.Override(0f);
             bloom.intensity.Override(BloomShare / (1f - BloomShare));
             bloom.scatter.Override(0.65f);
-            bloom.highQualityFiltering.Override(true);
-            bloom.maxIterations.Override(8);
+            bloom.highQualityFiltering.Override(false);
+            bloom.maxIterations.Override(5);
             var contact = Part<HdContactShadows>(profile);
-            contact.enabled.Override(true);
+            contact.enabled.Override(false); // на глаз не видно
             var blur = Part<MotionBlur>(profile);
+            blur.active = false; // решение автора: размытия в движении нет
             blur.mode.Override(MotionBlurMode.CameraAndObjects);
             blur.intensity.Override(0.5f);
-            blur.quality.Override(MotionBlurQuality.Medium);
+            blur.quality.Override(MotionBlurQuality.Low);
             var ao = Part<ScreenSpaceAmbientOcclusionVolumeOverride>(profile);
             ao.SetAllOverridesTo(false);
             Override(ao, "m_Mode", ScreenSpaceAmbientOcclusionMode.GTAO);

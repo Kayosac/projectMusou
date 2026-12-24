@@ -7,6 +7,8 @@
 #include "HdShadow.hlsl"
 #include "HdArea.hlsl"
 
+float _HdSunOnScreen; // 1 — тень солнца лежит готовой в _ScreenSpaceShadowmapTexture, ставит HdFeature
+
 TEXTURE2D(_HdFgd);      // интегралы блика и рассеянного света
 float4 _HdLampInfo[MAX_VISIBLE_LIGHTS]; // x размер лампы, м; y 1 — контактная тень; z 1 — светит на поверхности; w сила в тумане
 float4 _HdSunLook;      // x наименьшая шероховатость под солнцем: у диска есть размер
@@ -165,7 +167,7 @@ void HdShade(HdSurface s, HdPlace p, float3 V, out HdEye e, out float3 diffuse, 
     float3 lamps = 0.0, lampsGlow = 0.0;
     Light sun = GetMainLight();
     float shade = 1.0;
-    if (_MAIN_LIGHT_SHADOWS_SCREEN && !p.clear) shade = SampleScreenSpaceShadowmap(float4(p.uv, 0.0, 1.0));
+    if (_HdSunOnScreen > 0.5 && !p.clear) shade = SampleScreenSpaceShadowmap(float4(p.uv, 0.0, 1.0));
     else shade = HdSunThrough(p.world + s.face * 0.03, sun.direction, 0.0, p.pixel);
     float3 through = 0.0, sunLight = sun.color; // люксы: силу света в проекте не делим на π
 #if defined(HD_SKIN) || defined(HD_HAIR)

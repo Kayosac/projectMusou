@@ -181,7 +181,8 @@ void TraceAO(uint3 dispatchThreadId)
     half centerRawEyeDepth = half(GetLinearEyeDepth(centerRawDepth));
     half3 centerNormal = half3(LoadSceneNormals(fullResCoords));
 
-    if (ShouldSkipAO(centerRawDepth, centerRawEyeDepth, config.falloff))
+    // Musou: −1 в четвёртом числе нормалей значит, что пиксель светом сцены не освещён (EnemyFlesh.hlsl) и затенение на нём никто не прочтёт.
+    if (ShouldSkipAO(centerRawDepth, centerRawEyeDepth, config.falloff) || LOAD_TEXTURE2D_X(_CameraNormalsTexture, fullResCoords).a < -0.5)
     {
         _AOOutput[pixelCoords] = PackAOAndNormal(HALF_ZERO, centerNormal);
         return;

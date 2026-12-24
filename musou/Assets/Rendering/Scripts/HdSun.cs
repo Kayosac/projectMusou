@@ -8,8 +8,6 @@ namespace Musou.Rendering
     {
         [Range(0f, 90f), Tooltip("Размер диска, градусов. Больше — мягче тени и шире блики")] public float angle = 0.5f;
         [Tooltip("Полутень шире вдали от предмета")] public bool soft = true;
-        [Range(1, 32)] public int blockerSamples = 24;
-        [Range(1, 32)] public int filterSamples = 16;
         [Tooltip("Шире этого полутень не бывает, м")] public float maxPenumbra = 0.56f;
         [Tooltip("Запас вдоль луча от теней на себе, м")] public float maxSampling = 0.5f;
         [Tooltip("Наименьшее размытие, точек карты")] public float minTexels = 1.5f;
