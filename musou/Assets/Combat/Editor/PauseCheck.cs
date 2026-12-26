@@ -138,17 +138,25 @@ namespace Musou.EditorTools
         /// <summary>Середина места на экране, в точках экрана.</summary>
         private static Vector2 Middle(RectTransform box) => RectTransformUtility.WorldToScreenPoint(null, box.TransformPoint(box.rect.center));
 
-        /// <summary>Билд для пробы: разные уровни, одно место пустое, у одной кнопки пусто всё.</summary>
+        private const int Places = BuildSheet.Buttons + BuildSheet.Asides; // четыре кнопки, потом пассивные
+
+        private static RectTransform PlaceOf(PauseMenu pause, int i) => i < BuildSheet.Buttons ? pause.SlotAt(i, 0) : pause.AsideAt(i - BuildSheet.Buttons);
+        private static BuildSheet.Effect SampleAt(int i) => i < BuildSheet.Buttons ? Sample(i, 0) : Aside(i - BuildSheet.Buttons);
+
+        private static BuildSheet.Effect Aside(int index) =>
+            index == 0 ? new BuildSheet.Effect { Name = "Шипы", About = "Раз в 4 с бьют из луж крови", Level = 2, Count = 14, Next = 20, Unit = "врагов" }
+            : index == 1 ? new BuildSheet.Effect { Name = "Эхо", About = "Увернись, и призраки повторят серию", Level = 5, Count = 8, Unit = "нажатий" }
+            : new BuildSheet.Effect { Name = "Минирование", About = "Трупы мигают и взрываются. Раз в 4 с", Level = 3, Count = 4, Next = 6, Unit = "бомбы" };
+
+        /// <summary>Билд для пробы: разные уровни, одна кнопка пустая.</summary>
         private static BuildSheet.Effect Sample(int button, int slot)
         {
             BuildSheet.Effect Make(string name, string about, int level, int count, int next) => new BuildSheet.Effect { Name = name, About = about, Level = level, Count = count, Next = next };
-            switch (button * 2 + slot)
+            switch (button)
             {
                 case 0: return Make("Молния", "Скачет с врага на врага", 3, 8, 12);
-                case 1: return Make("Воронка", "Стягивает толпу в кучу", 1, 6, 10);
-                case 2: return Make("Бомба", "Задетый взрывается", 5, 40, 0);
-                case 4: return Make("Огонь", "Горящие поджигают соседей", 2, 18, 26);
-                case 5: return Make("Лёд", "Замирают. Ударь, и разобьются все", 4, 72, 100);
+                case 1: return Make("Бомба", "Задетый взрывается", 5, 40, 0);
+                case 2: return Make("Лёд", "Замирают. Ударь, и разобьются все", 4, 72, 100);
                 default: return null;
             }
         }
@@ -170,7 +178,9 @@ namespace Musou.EditorTools
             input.enabled = false; // дальше кнопки жмём отсюда
             input.Move = input.Look = Vector2.zero;
             Func<int, int, BuildSheet.Effect> real = BuildSheet.Source;
+            Func<int, BuildSheet.Effect> apart = BuildSheet.Passive;
             BuildSheet.Source = Sample;
+            BuildSheet.Passive = Aside;
 
             for (float waited = 0f; waited < 12f; waited += 0.25f)
             {
@@ -183,6 +193,13 @@ namespace Musou.EditorTools
 
             // ───── Открыть ─────
             input.Pointer = Vector2.zero;
+            float plain = 0f;
+            for (int i = 0; i < 60; i++)
+            {
+                yield return 0f;
+                plain += Time.unscaledDeltaTime;
+            }
+            report.AppendLine($"     игра без окон: кадр в среднем {plain / 60f * 1000f:0.0} мс"); // с чем сравнивать: рядом бывает занят весь компьютер
             Shot("0_live");
             yield return 0.3f;
             input.PausePressed = true;
@@ -203,7 +220,14 @@ namespace Musou.EditorTools
             Shot("1_pause");
             yield return 1.2f;
             Shot("1_pause_later");
-            yield return 0.1f;
+            yield return 0.3f;
+            float total = 0f;
+            for (int i = 0; i < 60; i++)
+            {
+                yield return 0f;
+                total += Time.unscaledDeltaTime;
+            }
+            report.AppendLine($"     открытая пауза: кадр в среднем {total / 60f * 1000f:0.0} мс");
             float matter = vitals.Materiality, ran = vitals.RunTime;
             Vector3 place = player.transform.position;
             input.UpgradePressed = true;
@@ -213,15 +237,15 @@ namespace Musou.EditorTools
             Is(!cards.IsOpen, "Tab под паузой ничего не открывает");
 
             // ───── Карточки ─────
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i < Places; i++)
             {
-                input.Pointer = Middle(pause.SlotAt(i / 2, i % 2));
+                input.Pointer = Middle(PlaceOf(pause, i));
                 yield return 0.45f;
-                if (i == 0 || i == 2 || i == 5) Shot("2_slot_" + i);
+                if (i != 3) Shot("2_slot_" + i);
                 yield return 0.1f;
-                bool full = Sample(i / 2, i % 2) != null;
-                float wide = pause.SlotAt(i / 2, i % 2).sizeDelta.x;
-                Is(full ? wide > EffectCard.WideOn - 4f : wide < EffectCard.WideOn - 40f, $"место {BuildSheet.NameOf(i / 2)} {i % 2 + 1}: " + (full ? "выросло" : "пустое, не растёт"));
+                bool full = SampleAt(i) != null;
+                float tall = PlaceOf(pause, i).sizeDelta.y;
+                Is(full ? tall > EffectCard.TallOn - 4f : tall < EffectCard.TallOn - 40f, $"место {(i < BuildSheet.Buttons ? BuildSheet.NameOf(i) : "пассивных")}: " + (full ? "выросло" : "пустое, не растёт"));
             }
 
             // ───── Меню ─────
@@ -259,6 +283,7 @@ namespace Musou.EditorTools
 
             // ───── Пустой билд и новая вылазка ─────
             BuildSheet.Source = null;
+            BuildSheet.Passive = null;
             float time = vitals.RunTime;
             input.PausePressed = true;
             yield return 0f;
@@ -281,6 +306,7 @@ namespace Musou.EditorTools
 
             // ───── Окно карточек с живой героиней ─────
             BuildSheet.Source = real;
+            BuildSheet.Passive = apart;
             upgrades.Gain();
             upgrades.Gain();
             yield return 1f;
@@ -294,6 +320,14 @@ namespace Musou.EditorTools
             Vector2 first = Middle(cards.CardAt(0));
             Is(cards.IsOpen && stage.IsLive && cards.GetComponent<Canvas>().pixelRect.Contains(first), $"Tab открыл карточки, героиня живая, первая карточка на экране: {first}");
             Shot("6_cards");
+            yield return 0.3f;
+            total = 0f;
+            for (int i = 0; i < 60; i++)
+            {
+                yield return 0f;
+                total += Time.unscaledDeltaTime;
+            }
+            report.AppendLine($"     открытые карточки: кадр в среднем {total / 60f * 1000f:0.0} мс");
             foreach (string mood in new[] { "редкая", "легендарная" }) // такие карточки выпадают не всегда: лица смотрим так
             {
                 stage.Play(mood);
@@ -339,8 +373,10 @@ namespace Musou.EditorTools
             int shown = 0, set = 0;
             foreach (PlayerUpgrades.Upgrade upgrade in upgrades.All)
                 if (upgrade.Level > 0) set++;
-            for (int i = 0; i < 8; i++)
-                if (BuildSheet.At(i / 2, i % 2) != null) shown++;
+            foreach (PlayerUpgrades.Upgrade upgrade in upgrades.Passives)
+                if (upgrade.Level > 0) set++;
+            for (int i = 0; i < Places; i++)
+                if ((i < BuildSheet.Buttons ? BuildSheet.At(i, 0) : BuildSheet.PassiveAt(i - BuildSheet.Buttons)) != null) shown++;
             Is(pause.IsOpen && shown == set && set > 1, $"настоящий билд на экране: стоит {set}, показано {shown}; самый длинный кадр при повторном открытии {worst * 1000f:0} мс");
             Shot("9_real");
             yield return 0.3f;

@@ -7,8 +7,8 @@ namespace Musou.EditorTools
 {
     /// <summary>
     /// Снимает героиню для окон в разных позах, без запуска игры: проверить новую позу или нового персонажа. Список в Logs/pause/poses.txt, по строке на снимок:
-    /// имя, состояние аниматора, поза, лицо, поворот, метров по высоте, середина вбок и вверх, камера снизу, взгляд вправо и вверх, ширина, высота.
-    /// Вместо позы можно «сцена:имя@секунда» или «сцена:имя@секунда@настроение»: проиграет до этой секунды. Имя «удар» — взмах катаной из игры. Строка «книга путь» берёт позы из другого файла, чтобы пробовать, не трогая игровой.
+    /// имя, состояние аниматора, поза, лицо, поворот, метров по высоте, середина вбок и вверх, камера снизу, взгляд вправо и вверх, ширина, высота; ещё можно секунду клипа.
+    /// Вместо позы можно «сцена:имя@секунда» или «сцена:имя@секунда@настроение»: проиграет до этой секунды. Строка «книга путь» берёт позы из другого файла, чтобы пробовать, не трогая игровой.
     /// </summary>
     internal static class HeroPoses
     {
@@ -35,6 +35,7 @@ namespace Musou.EditorTools
                     if (part.Length < 13 || line[0] == '#') continue;
                     float Number(string word) => float.Parse(word, CultureInfo.InvariantCulture);
                     var view = new HeroStage.View { Pose = part[1], Mood = "", Turn = Number(part[4]), Tall = Number(part[5]), Middle = new Vector2(Number(part[6]), Number(part[7])), Rise = Number(part[8]), Neck = new Vector2(-0.8f, 0.12f) };
+                    if (part.Length > 13) view.Span = Vector2.one * Number(part[13]); // секунда клипа
                     var size = new Vector2(Number(part[11]), Number(part[12])) * 0.5f;
                     string[] scene = part[2].Split(':', '@');
                     if (scene[0] == "сцена") view.Mood = scene.Length > 3 ? scene[3] : scene[1];
@@ -43,8 +44,7 @@ namespace Musou.EditorTools
                     body.Update(0f);
                     if (scene[0] == "сцена")
                     {
-                        if (scene.Length > 3 && scene[1] == "удар") stage.Strike("Katana_1", 0.13f, 0.03f, 0.55f);
-                        else if (scene.Length > 3) stage.Play(scene[1]);
+                        if (scene.Length > 3) stage.Play(scene[1]);
                         for (float left = Number(scene[2]); left > 0f; left -= Frame)
                         {
                             body.Update(Mathf.Min(left, Frame));

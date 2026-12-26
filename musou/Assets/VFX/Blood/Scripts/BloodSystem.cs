@@ -196,6 +196,13 @@ namespace Musou
 
         public void Clear()
         {
+            Dry();
+            Marks.Clear();
+        }
+
+        /// <summary>Пол и стены чистые, и то, что ещё летело, тоже пропало. Следы на телах остаются.</summary>
+        public void Dry()
+        {
             flight.Complete();
             moved = false;
             asks.Clear();
@@ -205,7 +212,7 @@ namespace Musou
             orderCount = 0;
             counts[0] = counts[1] = 0;
             Map.Clear();
-            Marks.Clear();
+            Marks.ClearWalls();
         }
 
         /// <param name="facing">Вперёд (+Z) летит кровь.</param>

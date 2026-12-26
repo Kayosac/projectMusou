@@ -19,6 +19,7 @@ namespace Musou
         public struct View
         {
             public string Pose;      // состояние аниматора: ноги и дыхание берём из него
+            public Vector2 Span;     // какой кусок клипа ходит туда и обратно, секунды; ноль — весь клип по кругу
             public string Mood;      // сцена из HeroMoods.txt, которой она живёт, пока ничего не происходит
             public string Entry;     // разовая сцена, с которой появляется
             public float Turn;       // насколько повёрнута от камеры, градусы
@@ -31,24 +32,25 @@ namespace Musou
         private const int Layer = 5;                  // UI: игровая камера её не увидит, а эта не увидит ничего другого
         private const float Lens = 20f;               // узкий угол: лицо и руки не раздувает
         private const float Sharp = 2f;                 // во столько раз картинка плотнее экрана: это и есть сглаживание
+        private const int Kept = 2;                   // у каждого окна своя картинка: создавать её заново при каждом открытии дорого
         private const int Most = 2520;                // но не больше стольких точек по высоте
         private static readonly Vector3 Away = new Vector3(0f, -3000f, 0f);
         private static readonly int ShadeId = Shader.PropertyToID("_HeroShade"), MeltId = Shader.PropertyToID("_HeroMelt");
-        private static readonly int TiltId = Animator.StringToHash("SwordTilt"), SpinId = Animator.StringToHash("GunSpin"), TuckId = Animator.StringToHash("FitTilt");
-        private static readonly int BodyId = Animator.StringToHash("FitBody"), LeftId = Animator.StringToHash("FitLeft"), RightId = Animator.StringToHash("FitRight");
-        private static readonly int HandXId = Animator.StringToHash("FitHandX"), HandYId = Animator.StringToHash("FitHandY"), HandZId = Animator.StringToHash("FitHandZ");
 
         private static HeroStage current;
 
         private readonly List<Material> paints = new List<Material>();
         private Animator animator;
-        private HeroFigure figure;
+        private HeroCreases creases;
         private HeroActor actor;
         private Transform sword, gun;
-        private Quaternion swordRest, gunRest;
-        private Vector3 gunAt;
+        private Quaternion gunRest;
         private Camera eye;
-        private RenderTexture picture;
+        private RenderTexture picture; // та, в которую снимаем сейчас
+        private readonly Queue<(View, Vector2)> first = new Queue<(View, Vector2)>();
+        private int born;
+        private float walk;
+        private readonly List<RenderTexture> pictures = new List<RenderTexture>();
         private View view;
         private Material look;
 
@@ -57,7 +59,7 @@ namespace Musou
 
         /// <summary>
         /// Одна на сцену: открыто всегда только одно окно. Первый раз звать, пока аниматор игрока ещё не работал, сразу после загрузки сцены:
-        /// поправки фигуры меряются от исходной позы.
+        /// исходная поза нужна сгибам и рукам.
         /// </summary>
         public static HeroStage Get()
         {
@@ -79,6 +81,7 @@ namespace Musou
 
         private void Build(Animator source, Transform hersSword, Transform hersGun)
         {
+            born = Time.frameCount;
             animator = Instantiate(source.gameObject, transform, false).GetComponent<Animator>();
             animator.name = source.name;
             animator.transform.localPosition = Vector3.zero;
@@ -99,9 +102,8 @@ namespace Musou
 
             sword = Twin(source.transform, hersSword);
             gun = Twin(source.transform, hersGun);
-            if (sword != null) swordRest = sword.localRotation;
-            if (gun != null) (gunRest, gunAt) = (gun.localRotation, gun.localPosition);
-            figure = new HeroFigure(animator);
+            if (gun != null) gunRest = gun.localRotation;
+            creases = new HeroCreases(animator);
             actor = new HeroActor(animator, sword, gun);
             animator.updateMode = AnimatorUpdateMode.UnscaledTime;
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
@@ -161,8 +163,11 @@ namespace Musou
         private void OnDestroy()
         {
             if (HdFeature.Portrait == eye) HdFeature.Portrait = null;
-            if (picture != null) picture.Release();
-            Drop(picture);
+            foreach (RenderTexture each in pictures)
+            {
+                each.Release();
+                Drop(each);
+            }
             Drop(look);
             foreach (Material paint in paints) Drop(paint);
         }
@@ -184,18 +189,27 @@ namespace Musou
             on.raycastTarget = false;
         }
 
+        /// <summary>Снять один раз сразу после загрузки сцены, никому не показывая: первый снимок самый долгий, и без этого рывок пришёлся бы на открытие окна.</summary>
+        public void Warm(View how, Vector2 size) => first.Enqueue((how, size));
+
         /// <summary>Встаёт в позу и готовит картинку. size — сколько места она займёт на экране, в точках экрана.</summary>
         public void Show(View how, Vector2 size)
         {
             view = how;
             Live(true);
             int tall = Mathf.Clamp(Mathf.RoundToInt(size.y * Sharp), 64, Most), wide = Mathf.Max(Mathf.RoundToInt(tall * size.x / size.y), 64);
-            if (picture == null || picture.width != wide || picture.height != tall)
+            picture = pictures.Find(p => Mathf.Abs(p.width - wide) < 2 && Mathf.Abs(p.height - tall) < 2);
+            if (picture == null)
             {
-                if (picture != null) picture.Release();
-                Drop(picture);
-                picture = new RenderTexture(wide, tall, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { name = "Героиня", hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+                if (pictures.Count >= Kept) // сменили размер экрана: самая старая больше не нужна
+                {
+                    pictures[0].Release();
+                    Drop(pictures[0]);
+                    pictures.RemoveAt(0);
+                }
+                picture = new RenderTexture(wide, tall, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { name = "Героиня", hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, useMipMap = true }; // по уменьшенным копиям HeroPicture рисует обводку
                 picture.Create();
+                pictures.Add(picture);
             }
             eye.targetTexture = picture;
             eye.aspect = (float)wide / tall;
@@ -208,8 +222,9 @@ namespace Musou
             eye.farClipPlane = far + 3f;
             animator.transform.localRotation = Quaternion.Euler(0f, 180f + view.Turn, 0f);
             animator.Rebind();
-            animator.speed = 1f;
-            animator.PlayInFixedTime(view.Pose, 0, 0f);
+            animator.speed = 1f; // не ноль: при нуле PlayInFixedTime всегда ставит начало клипа
+            animator.PlayInFixedTime(view.Pose, 0, view.Span.x);
+            walk = 0f;
             actor.Neck = view.Neck;
             actor.Begin(view.Mood, view.Entry);
             if (look != null) look.SetFloat("_Tall", size.y * 1080f / Mathf.Max(Screen.height, 1)); // полосы вокруг неё в точках экрана
@@ -220,13 +235,6 @@ namespace Musou
 
         /// <summary>Разовая сцена: ответ на то, что случилось в окне. Доиграет и вернётся к настроению.</summary>
         public void Play(string scene) => actor.Play(scene);
-
-        /// <summary>Приём из игры целиком, с секунды from и на time секунд. Потом она вернётся в свою позу.</summary>
-        public void Strike(string clip, float from, float blend, float time)
-        {
-            animator.CrossFadeInFixedTime(clip, blend, 0, from);
-            actor.Yield(time);
-        }
 
         /// <summary>Куда смотреть: вправо и вверх на картинке, от −1 до 1. Ноль — на зрителя.</summary>
         public void LookAt(Vector2 way) => actor.LookAt(new Vector2(Mathf.Clamp(way.x, -1f, 1f), Mathf.Clamp(way.y, -1f, 1f)));
@@ -244,28 +252,34 @@ namespace Musou
         private void LateUpdate()
         {
             if (IsLive) Draw(CutScreen.Step);
+            else if (first.Count > 0 && Time.frameCount > born + 2)
+            {
+                (View how, Vector2 size) = first.Dequeue();
+                Show(how, size);
+                Draw(0f);
+                Live(false);
+            }
         }
 
-        /// <summary>Аниматор уже поставил кости: подгоняем их под фигуру, поворачиваем голову и снимаем.</summary>
+        /// <summary>Аниматор уже поставил кости: дальше её играет HeroActor, потом снимаем.</summary>
         public void Draw(float dt)
         {
+            if (view.Span.y > 0f) Sway(dt);
             actor.Tick(dt);
-            Transform model = animator.transform;
-            if (figure.IsWhole)
-            {
-                figure.Tuck(animator.GetFloat(TuckId));
-                figure.Heels();
-                figure.Stand(model.up, model.right, animator.GetFloat(BodyId), animator.GetFloat(LeftId), animator.GetFloat(RightId));
-                var way = new Vector3(animator.GetFloat(HandXId), animator.GetFloat(HandYId), animator.GetFloat(HandZId));
-                if (way.sqrMagnitude > 0.000001f) figure.Reach(model.TransformVector(way), model.right);
-            }
             actor.Body();
-            if (figure.IsWhole) figure.Creases();
-            float clip = 1f - actor.Mix; // в своей позе оружие лежит в кисти ровно
-            if (sword != null) sword.localRotation = swordRest * Quaternion.AngleAxis(animator.GetFloat(TiltId) * clip, Vector3.right);
-            if (gun != null) (gun.localRotation, gun.localPosition) = (gunRest * Quaternion.AngleAxis((animator.GetFloat(SpinId) * clip + actor.Spin) * 360f, Vector3.right), gunAt);
+            creases.Fold();
+            if (gun != null) gun.localRotation = gunRest * Quaternion.AngleAxis(actor.Spin * 360f, Vector3.right);
             actor.Top(eye.transform, dt);
             Shoot();
+        }
+
+        /// <summary>Спокойный кусок клипа туда и обратно, на концах замедляется. Быстрее самого клипа не идёт.</summary>
+        private void Sway(float dt)
+        {
+            walk += dt;
+            float half = (view.Span.y - view.Span.x) * 0.5f;
+            animator.PlayInFixedTime(view.Pose, 0, view.Span.x + (half > 0f ? half * (1f - Mathf.Cos(walk / half)) : 0f));
+            animator.Update(0f);
         }
 
         /// <summary>Чернота и распад в игре идут по месту в мире, на копию они бы легли как попало. На время снимка их нет.</summary>

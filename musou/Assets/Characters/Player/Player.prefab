@@ -29,8 +29,8 @@ GameObject:
   - component: {fileID: 8225128883352707766}
   - component: {fileID: 5538305435645564214}
   - component: {fileID: 5410479431754751327}
+  - component: {fileID: 6120447735518829304}
   - component: {fileID: 7967625653360153964}
-  - component: {fileID: 7546573612895673018}
   - component: {fileID: 2334771601810799093}
   - component: {fileID: 7713246309691346716}
   - component: {fileID: 1565550698512086552}
@@ -157,7 +157,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   gun: {fileID: 1979293327576197746}
   sword: {fileID: 2731042025889606042}
-  gunSpinPivot: {x: 0, y: 0, z: 0.1}
+  gunSpinPivot: {x: 0, y: 0.0225, z: 0.0625}
 --- !u!114 &6241445798534014931
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -893,6 +893,7 @@ MonoBehaviour:
   push: 10
   lift: 5
   spread: {x: 30, y: 70}
+  ram: {x: 7, y: 5}
 --- !u!114 &7570313552858897134
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1129,9 +1130,44 @@ MonoBehaviour:
   countsRam: 0
   most: 5
   choices: 3
-  perKey: 2
+  perKey: 1
   rerolls: 3
   rarity: {x: 0.25, y: 0.05}
+  effectEvery: 4
+  onceShare: 0.35
+--- !u!114 &6120447735518829304
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5589086642117625186}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5d1c7f0a9b3e4c62a8f4e6d20b71c935, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  reach: 0.5
+  grip: 1
+  charge: 1
+  refill: 0.2
+  trophy: 1e00000019000000140000000f0000000a000000
+  earlier: 0.5
+  run: 0.5
+  roll: 0.5
+  slow: 0.3
+  blows: 2
+  dense: 5
+  shell:
+  - 30
+  - 26
+  - 22
+  - 18
+  - 14
+  study: 5
+  partner: 0.1
+  flash: 0.7
+  flashTime: 0.3
 --- !u!114 &7967625653360153964
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1172,19 +1208,6 @@ MonoBehaviour:
     flightDamage: 1
     force: {x: 3, y: 0}
   sawModel: {fileID: 0}
---- !u!114 &7546573612895673018
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5589086642117625186}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: bbf80f9e0ba124989b2c0f5f8b1b2505, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Musou.PlayerFit
-  strength: 1
 --- !u!114 &2334771601810799093
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1233,15 +1256,44 @@ MonoBehaviour:
   wide: 0c000000120000001a0000002400000032000000i
   perFrame: 14
   bigDamage: 4
+  vortex:
+    reach: 8
+    seconds: 0.5
+    width: 2
+    stun: 0.5
+    twist: 65
+    core: 0.09
+    above: 0.2
+    bell: 1.5
+    tall: 2.8
+    dust: 220
+  ice:
+    seconds: 2
+    reach: 9
+    speed: {x: 22, y: 34}
+    body: {r: 0.55, g: 0.82, b: 0.95, a: 1}
+    glow: {r: 0.1, g: 0.24, b: 0.32, a: 1}
+    shard: {r: 0.95, g: 1.6, b: 1.8, a: 1}
+    shards: 9
   lightning:
     reach: 5
     hop: 0.031
     chains: 5
     twitch: 0.14
-    color: {r: 0.75, g: 1.35, b: 1.9, a: 1}
-    width: 0.11
-    rise: 0.7
-    life: 0.26
+    thick: 0.07
+    arch: 0.22
+    after: 0.18
+  fire:
+    burn: 2
+    atOnce: 0.334
+    reach: 6
+    touch: 1.15
+    pace: 0.22
+    speed: 4.6
+    strip: 2
+    outer: {r: 1.7, g: 0.3, b: 0.02, a: 1}
+    inner: {r: 1.9, g: 1.1, b: 0.1, a: 1}
+    real: 3
   bomb:
     fuse: 0.5
     reach: 3
@@ -1249,9 +1301,76 @@ MonoBehaviour:
     force: {x: 14, y: 8}
     edge: 0.5
     speed: 24
-    swell: 1.5
-    hot: {r: 1.9, g: 1.25, b: 0.12, a: 1}
-    flash: {r: 1.9, g: 1.8, b: 1.6, a: 1}
+    bloat: 1
+  cannonball:
+    reach: 15
+    speed: 25
+    width: 1
+    few: 010000000200000003000000040000000500000006000000i
+    wide: 030000000500000007000000090000000b0000000d000000i
+    fan: 18
+    force: {x: 13, y: 7}
+    color: {r: 1.9, g: 1.85, b: 1.75, a: 1}
+    tail: 4.5
+  mutiny:
+    seconds: 4
+    most: 40
+    reach: 7
+    sight: 6
+    speed: 5
+    punch: {x: 0.45, y: 0.3}
+    force: {x: 9, y: 5}
+    crowd: 2
+    body: {r: 0.16, g: 0.75, b: 0.3, a: 1}
+    glow: {r: 0.03, g: 0.22, b: 0.07, a: 1}
+    mark: {r: 0.35, g: 1.8, b: 0.5, a: 1}
+  spikes:
+    counts: 080000000e000000140000001c00000028000000
+    every: 4
+    reach: 8
+    drink: 0.3
+    hang: 1
+    bare: 34
+    tall: 1.5
+  petals:
+    orbit: 2.5
+    turns: 1
+    most: 60
+    idle: 4
+    touch: 0.6
+    rise: 0.3
+    force: {x: 6, y: 4}
+    wide: {x: 0.4, y: 0.3}
+    spin: 2.4
+    trail: {x: 0.15, y: 0.07}
+  echo:
+    counts: 0200000003000000040000000600000008000000
+    after: 0.22
+    step: 1.7
+    hop: 4.5
+    sight: 12
+    blade: 4.2
+    arc: 160
+    shot: {x: 16, y: 1.15}
+    force: {x: 9, y: 5}
+    color: {r: 1.15, g: 1.22, b: 1.32, a: 1}
+  mines:
+    counts: 0200000003000000040000000600000008000000
+    every:
+    - 5
+    - 4.5
+    - 4
+    - 3.5
+    - 3
+    reach: 12
+    fuse: 1.2
+    gap: 0.1
+    blast: 3
+    kills: 6
+    force: {x: 14, y: 8}
+    edge: 0.5
+    speed: 24
+    bloat: 0.8
 --- !u!1001 &2088937634776190361
 PrefabInstance:
   m_ObjectHideFlags: 0

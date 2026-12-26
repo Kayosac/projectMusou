@@ -6,10 +6,12 @@ using Random = System.Random;
 namespace Musou
 {
     /// <summary>
-    /// Вылазка целиком: испытания в любом порядке, потом выход у хранилища, потом экран с итогом и новая карта. Диздок, раздел «Первый рабочий луп».
-    /// Сверху её режет таймер (Limit): время вышло — кончается сразу и тоже удачно, сколько бы испытаний ни осталось.
+    /// Вылазка целиком: собирает ток с островов и уходит через ворота хранилища, когда захочет. Диздок, разделы «Первый рабочий луп» и «Ток, выход и орда».
+    /// Выход открыт с самого начала, испытания не обязательны. Вышла — ток её, погибла — потеряла всё, что несла.
+    /// Толпа злеет ступенями (RunHorde). Ноль на таймере — это приход последней, смертельной; вылазка на нём не кончается.
     /// Сколько испытаний на карте, решает ShoreTide.Pace.trials: по этому же числу мир смыкается в кольцо.
-    /// За пройденное здесь дают треть здоровья. Остальную награду (роботов, выбор усиления) вешать на событие Passed.
+    /// За пройденное здесь дают треть здоровья и модуль для базы (BaseLoot). Остальную награду (роботов, выбор усиления) вешать на событие Passed.
+    /// У ворот хранилища лежит рабочая плата, пока её не забрали (BaseFind).
     /// Ставит его ShoreMap. Картинка в RunLights, значки в RunHud, экран в конце в RunEnd.
     /// </summary>
     [DefaultExecutionOrder(900)] // после героини и врагов, до шага толпы
@@ -24,11 +26,10 @@ namespace Musou
             [Tooltip("За сколько секунд полный круг пустеет сам, если никого не убивать")] public float empties;
             [Tooltip("Считать и снесённых телом на «Пуле»")] public bool countsRam;
             [Tooltip("Во сколько раз гуще толпа: на трёх четвертях круга и у самого конца")] public Vector2 press;
-            [Tooltip("Во сколько раз она гуще, когда открылся выход")] public float rush;
             [Tooltip("Волна в конце испытания: докуда достаёт, м")] public float wave;
             [Tooltip("Сколько секунд после волны никто новый не лезет")] public float lull;
 
-            public static Rules Default => new Rules { need = 700, needStep = 300, radius = 15f, empties = 180f, countsRam = true, press = new Vector2(1.4f, 2f), rush = 2f, wave = 34f, lull = 2.5f };
+            public static Rules Default => new Rules { need = 700, needStep = 300, radius = 15f, empties = 180f, countsRam = true, press = new Vector2(1.4f, 2f), wave = 34f, lull = 2.5f };
         }
 
         private const float WaveFrom = 14f, WaveTo = 46f; // с какой скоростью расходится: в начале и в конце, м/с
@@ -38,6 +39,8 @@ namespace Musou
         public static readonly Vector3 Gate = new Vector3(0f, 0f, 7.82f);
         public static readonly Vector2 GateSize = new Vector2(9f, 2.6f);
         private const float GateDeep = 2.6f; // за сколько метров до ворот её уже забирает
+        private const float SeenFrom = 120f; // с какого расстояния ворота уже можно разглядеть, м
+        private const float SeenFor = 0.3f;  // столько они должны быть на виду, с: мелькнувшее на повороте не считается
 
         private sealed class Wave
         {
@@ -56,11 +59,14 @@ namespace Musou
         private RunLights lights;
         private RunHud hud;
         private RunEnd end;
+        private RunGlitch glitch;
         private Transform vault;
         private Rules rules = Rules.Default;
-        private float lull, opened;
+        private float lull, seen;
         private int flung;
         private bool runs;
+        private PlayerCombat combat;
+        private BaseFind find;
 
         public IReadOnlyList<ShoreTrial> Trials => trials;
         public Rules Settings { get => rules; set => rules = value; }
@@ -68,16 +74,26 @@ namespace Musou
         public int Kills { get; private set; }
         /// <summary>Сколько секунд она идёт. Пока открыто окно, время стоит.</summary>
         public float Seconds { get; private set; }
-        /// <summary>Все испытания закончились, ворота хранилища открыты.</summary>
-        public bool IsOpen { get; private set; }
-        /// <summary>Вылазка удалась: добежала до выхода или вышло время. Дальше экран с итогом и новая карта.</summary>
+        /// <summary>Игрок сам увидел ворота: с этого мига и до конца вылазки на них висит метка.</summary>
+        public bool ExitSeen { get; private set; }
+        /// <summary>Источники тока на островах и сколько она несёт.</summary>
+        public RunSources Sources { get; private set; }
+        /// <summary>Ток, вынесенный за все вылазки.</summary>
+        public RunPurse Purse { get; private set; }
+        /// <summary>Модули для базы, которые она несёт.</summary>
+        public BaseLoot Loot { get; private set; }
+        /// <summary>Плата, которая ждёт у ворот. Пусто — на этой карте её нет.</summary>
+        public BaseFind Find => find;
+        /// <summary>Картограф в деле: на экране видно, далеко ли до ближайшего полного источника.</summary>
+        public bool Scouts { get; private set; }
+        /// <summary>Вылазка удалась: добежала до выхода. Дальше экран с итогом и новая карта.</summary>
         public bool IsWon { get; private set; }
-        /// <summary>Кончилась по таймеру, а не у выхода.</summary>
-        public bool ByTime { get; private set; }
-        /// <summary>Жёсткий предел вылазки, с. 0 — без предела.</summary>
-        public float Limit { get; set; }
-        /// <summary>Сколько секунд осталось. Пока открыто окно, стоит вместе со всем.</summary>
-        public float TimeLeft => Mathf.Max(Limit - Seconds, 0f);
+        /// <summary>Ступени толпы.</summary>
+        public RunHorde Horde { get; private set; }
+        /// <summary>Сколько секунд до смертельной орды. Меньше нуля — она уже здесь. Пока открыто окно, стоит вместе со всем.</summary>
+        public float TimeLeft => Horde.Deadline - Seconds;
+        /// <summary>Экран рвёт прямо сейчас: орда поднялась на ступень.</summary>
+        public bool IsTorn => glitch != null && glitch.IsTorn;
         /// <summary>Куда бежать к выходу, в сцене.</summary>
         public Vector3 ExitAt => vault != null ? vault.TransformPoint(Gate + Vector3.up * (GateSize.y * 0.5f)) : Vector3.zero;
         public Vector3 Hero => player.transform.position;
@@ -88,8 +104,6 @@ namespace Musou
 
         /// <summary>Испытание пройдено. Сюда вешать награду.</summary>
         public event Action<ShoreTrial> Passed;
-        /// <summary>Открылся выход.</summary>
-        public event Action Opened;
         /// <summary>Вылазка удалась, см. IsWon.</summary>
         public event Action Won;
 
@@ -99,18 +113,35 @@ namespace Musou
             player = hero;
             crowd = foes;
             vitals = hero.GetComponent<PlayerVitals>();
+            combat = hero.GetComponent<PlayerCombat>();
+            Purse = new RunPurse();
+            Sources = new RunSources(combat, foes, Purse);
+            Horde = new RunHorde(foes, vitals);
+            combat.Contacted += OnContact;
+            if (vitals != null) vitals.Rose += OnRose;
             lights = new RunLights();
             hud = RunHud.Make(this);
+            glitch = RunGlitch.Make();
             end = RunEnd.Make(this, hero, map.Again);
         }
 
         private void OnEnable() => EnemyBody.Killed += OnKill;
         private void OnDisable() => EnemyBody.Killed -= OnKill;
-        private void OnDestroy() => lights?.Dispose();
+
+        private void OnDestroy()
+        {
+            if (combat != null) combat.Contacted -= OnContact;
+            if (vitals != null) vitals.Rose -= OnRose;
+            Sources?.Dispose();
+            find?.Dispose();
+            Horde?.Calm();
+            lights?.Dispose();
+        }
 
         /// <summary>Новая вылазка на готовой карте.</summary>
         /// <param name="start">Кусок, с которого она начинается: испытаний на нём не будет, пока есть куда поставить ещё.</param>
-        public void Open(IReadOnlyList<ShoreArena> arenas, ShorePiece start, int amount, int seed)
+        /// <param name="isles">Все острова карты, большие и бродячие: на них встают источники.</param>
+        public void Open(IReadOnlyList<ShoreArena> arenas, ShorePiece start, int amount, int seed, IReadOnlyList<(ShorePiece piece, Transform home)> isles, ShoreKit kit)
         {
             Close();
             var free = new List<ShoreArena>();
@@ -122,19 +153,39 @@ namespace Musou
             ShoreLayout.Shuffle(free, new Random(seed * 577));
             free.Sort((a, b) => (a.Piece == start).CompareTo(b.Piece == start));
             for (int i = 0; i < Mathf.Min(amount, free.Count); i++) trials.Add(new HoldTrial(free[i].Home, free[i].At, rules));
+            Transform door = vault != null ? vault.Find("Ворота") : null;
+            if (door != null) door.gameObject.SetActive(false); // вместо них свет, см. RunLights
+            Sources.Open(isles, kit);
+            Loot ??= Looted();
+            Scouts = !BaseStore.Off && map.Base.Store.Working("mapper") != null;
+            BaseBook.Board board = BaseStore.Off || vault == null ? null : Array.Find(map.Base.Store.Book.boards, b => b.found == BaseBook.Found.Gate && !map.Base.Store.Has(b));
+            if (board != null) find = new BaseFind(board, vault);
             runs = true;
+        }
+
+        private BaseLoot Looted()
+        {
+            var loot = new BaseLoot(map.Base.Store);
+            loot.Found += hud.Tell;
+            return loot;
         }
 
         public void Close()
         {
+            Loot?.Drop();
+            find?.Dispose();
+            find = null;
             trials.Clear();
             waves.Clear();
             paid.Clear();
             vault = null;
             Inside = null;
             Kills = flung = 0;
-            Seconds = lull = opened = 0f;
-            runs = IsOpen = IsWon = ByTime = false;
+            Seconds = lull = seen = 0f;
+            runs = ExitSeen = IsWon = false;
+            Sources?.Close();
+            Horde?.Calm();
+            if (glitch != null) glitch.Hide();
             if (crowd != null) crowd.Press = crowd.Flow = 1f;
         }
 
@@ -143,6 +194,11 @@ namespace Musou
             if (!runs || IsWon) return;
             Kills++;
             foreach (ShoreTrial trial in trials) trial.OnKill(enemy);
+        }
+
+        private void OnContact(string blow, int touch, int victims)
+        {
+            if (runs && !IsWon && (vitals == null || !vitals.IsDead)) Sources.Touch(blow);
         }
 
         /// <summary>Пройти ближайшее испытание, для проб.</summary>
@@ -154,10 +210,12 @@ namespace Musou
             best?.Skip();
         }
 
-        /// <summary>Перемотать таймер, для проб: останется столько секунд.</summary>
+        /// <summary>Перемотать к следующей ступени орды, для проб: до неё останется столько секунд. Материальность тает уже по новому времени, мир не рвётся.</summary>
         public void Hurry(float left)
         {
-            if (runs && Limit > 0f) Seconds = Mathf.Max(Seconds, Limit - left);
+            if (!runs || IsWon || Horde.Next < 0f) return;
+            Seconds = Mathf.Max(Seconds, Horde.Next - left);
+            if (vitals != null) vitals.Hurry(Seconds);
         }
 
         // ───────── Ход вылазки ─────────
@@ -167,7 +225,11 @@ namespace Musou
             float dt = Time.deltaTime;
             if (!runs || dt <= 0f || IsWon) return;
             bool alive = vitals == null || !vitals.IsDead;
-            if (alive) Seconds += dt;
+            if (alive)
+            {
+                Seconds += dt;
+                if (Horde.Tick(Seconds)) Rise();
+            }
             float slow = WorldTime.DeltaTime;
             Inside = null;
             foreach (ShoreTrial trial in trials)
@@ -181,12 +243,33 @@ namespace Musou
             }
             foreach (Wave wave in waves) Roll(wave, slow);
             waves.RemoveAll(wave => wave.Front >= rules.wave);
-            if (!IsOpen && alive && trials.Count > 0 && paid.Count == trials.Count) OpenExit();
+            Sources.Tick(slow);
             Drive(alive, dt);
-            if (IsOpen) opened += dt;
-            if (!alive) return;
-            if (IsOpen && AtGate(Hero)) Win(false);
-            else if (Limit > 0f && Seconds >= Limit) Win(true);
+            if (!alive)
+            {
+                Sources.Lose();
+                Loot.Drop();
+                return;
+            }
+            if (find != null)
+            {
+                find.Tick(dt);
+                if (find.Touches(Hero))
+                {
+                    Loot.Take(find.Board);
+                    find.Dispose();
+                    find = null;
+                }
+            }
+            if (!ExitSeen) Look(dt);
+            if (AtGate(Hero)) Win();
+        }
+
+        /// <summary>Орда поднялась на ступень: экран рвёт, земля вздрагивает. Игра при этом не останавливается.</summary>
+        private void Rise()
+        {
+            glitch.Jerk(Horde.Jerk);
+            map.Shake(Mathf.Lerp(0.6f, 3f, Horde.Jerk));
         }
 
         /// <summary>Испытание закончилось: награда, волна, рывок мира.</summary>
@@ -195,6 +278,7 @@ namespace Musou
             if (trial.HasPassed)
             {
                 if (vitals != null) vitals.PassTrial();
+                Loot.Draw();
                 // Волна идёт от неё самой. Дострелила круг снаружи — от его середины.
                 Vector3 from = trial.Covers(Hero) ? trial.Home.InverseTransformPoint(Hero) : trial.At;
                 waves.Add(new Wave { Home = trial.Home, At = new Vector3(from.x, trial.At.y, from.z) });
@@ -208,13 +292,24 @@ namespace Musou
             map.PassTrial();
         }
 
-        private void OpenExit()
+        /// <summary>Видит ли игрок ворота прямо сейчас: они в кадре, повёрнуты к нему лицом, недалеко, и ничего их не закрывает.</summary>
+        private void Look(float dt)
         {
-            IsOpen = true;
-            opened = 0f;
-            Transform gate = vault != null ? vault.Find("Ворота") : null;
-            if (gate != null) gate.gameObject.SetActive(false); // вместо них свет, см. RunLights
-            Opened?.Invoke();
+            Camera eye = Camera.main;
+            if (vault == null || eye == null) return;
+            Vector3 from = eye.transform.position, gate = ExitAt - vault.forward * 1.2f, way = gate - from, place = eye.WorldToViewportPoint(gate);
+            bool shown = place.z > 0f && place.x > 0.05f && place.x < 0.95f && place.y > 0.05f && place.y < 0.95f
+                && way.magnitude < SeenFrom && Vector3.Dot(way.normalized, vault.forward) > 0.2f && IsClear(from, way);
+            seen = shown ? seen + dt : 0f;
+            ExitSeen = seen >= SeenFor;
+        }
+
+        /// <summary>Камера висит за спиной героини, поэтому саму её за преграду не считаем.</summary>
+        private static bool IsClear(Vector3 from, Vector3 way)
+        {
+            foreach (RaycastHit hit in Physics.RaycastAll(from, way.normalized, way.magnitude, 1, QueryTriggerInteraction.Ignore))
+                if (!hit.collider.CompareTag("Player")) return false;
+            return true;
         }
 
         private bool AtGate(Vector3 place)
@@ -224,14 +319,27 @@ namespace Musou
             return Mathf.Abs(off.x) < GateSize.x * 0.5f && off.z > -GateDeep && off.z < 0.5f && off.y > -1f && off.y < GateSize.y + 0.6f;
         }
 
-        private void Win(bool byTime)
+        private void Win()
         {
             IsWon = true;
-            ByTime = byTime;
             Won?.Invoke();
             int passed = 0;
             foreach (ShoreTrial trial in trials) if (trial.HasPassed) passed++;
-            end.Show(Kills, Seconds, passed, trials.Count, byTime);
+            Loot.Bank(trials.Count > 0 && passed == trials.Count);
+            end.Show(Kills, Seconds, passed, trials.Count, Sources.Bank(), map.Base.Store.Current); // всего без потраченного на базе: то же число, что она увидит там
+        }
+
+        /// <summary>Встала вместо смерти: та же волна, что в конце испытания, только от неё самой.</summary>
+        private void OnRose()
+        {
+            if (!runs) return;
+            Transform home = map.Living ? map.Space.Current.Home : map.transform;
+            waves.Add(new Wave { Home = home, At = home.InverseTransformPoint(Hero) });
+            flung = 0;
+            lull = rules.lull;
+            if (WorldTime.Pace >= 1f) WorldTime.Slow(0.12f, 0.16f, 0.3f);
+            map.Shake(1.8f);
+            DustFx.Ring(Hero, Vector3.zero, 2.4f);
         }
 
         /// <summary>Насколько густо лезет толпа.</summary>
@@ -239,7 +347,7 @@ namespace Musou
         {
             if (crowd == null) return;
             lull = Mathf.MoveTowards(lull, 0f, dt);
-            float press = IsOpen ? rules.rush : 1f;
+            float press = 1f;
             foreach (ShoreTrial trial in trials)
                 if (!trial.IsOver && trial.Covers(Hero, 12f)) press = Mathf.Max(press, trial.Press);
             crowd.Press = Mathf.MoveTowards(crowd.Press, alive ? press : 1f, 0.7f * dt);
@@ -278,7 +386,8 @@ namespace Musou
             lights.Begin();
             foreach (ShoreTrial trial in trials) lights.Circle(trial, trial == Inside, Time.deltaTime);
             foreach (Wave wave in waves) lights.Wave(wave.Home, wave.At, wave.Front, rules.wave);
-            if (IsOpen && vault != null) lights.Gate(vault, opened);
+            foreach (RunSources.Source source in Sources.All) if (source.IsFull) lights.Source(source);
+            if (vault != null) lights.Gate(vault, Seconds, ExitSeen, Time.deltaTime);
         }
     }
 }

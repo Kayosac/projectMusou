@@ -5,33 +5,28 @@ using UnityEngine.UI;
 namespace Musou
 {
     /// <summary>
-    /// Время вылазки вышло: кадр застывает вместе со всем интерфейсом, рвётся на куски и по кускам гаснет. Зовёт RunEnd, его лист появляется уже на тёмном.
-    /// Рисунок в Resources/RunGlitch.shader, здесь только ход во времени.
+    /// Орда поднялась на ступень: экран на миг рвётся. Поверх живой игры скачут куски только что снятого кадра, между ними её видно,
+    /// и она не останавливается. Зовёт ShoreRun. Рисунок в Resources/RunGlitch.shader, здесь только ход во времени.
     /// </summary>
     public sealed class RunGlitch : MonoBehaviour
     {
-        // Время настоящее: игровое стоит.
-        private const float Tear = 1.1f, Dark = 0.3f; // рвётся и гаснет, потом стоит тёмным, с
-        private const float Beats = 14f;              // сколько раз в секунду куски перескакивают
-        private const float First = 0.1f, Calm = 0.28f, Fading = 0.42f; // доли Tear: первый рывок, затишье после него, с какой гаснет
+        private const float Beats = 14f; // сколько раз в секунду куски перескакивают
+        private static readonly Vector2 Length = new Vector2(0.3f, 0.75f), Force = new Vector2(0.08f, 1f); // у самого слабого рывка и у самого сильного: секунды и как рвёт
 
         private static readonly int TearId = Shader.PropertyToID("_Tear"), FlipId = Shader.PropertyToID("_Flip");
 
         private RawImage sheet;
         private Material look;
         private RenderTexture shot;
-        private Coroutine freezing;
-        private float clock;
-        private int waited;
+        private Coroutine catching;
+        private float clock, length, force;
 
-        /// <summary>Кадр снят и закрыл собой экран: под ним можно убирать что угодно.</summary>
-        public bool IsCaught { get; private set; }
-        /// <summary>Погасло и постояло тёмным.</summary>
-        public bool IsOver => IsCaught && clock >= Tear + Dark;
+        /// <summary>Рвёт прямо сейчас.</summary>
+        public bool IsTorn => sheet.enabled;
 
         public static RunGlitch Make()
         {
-            var glitch = new GameObject("Обрыв").AddComponent<RunGlitch>();
+            var glitch = new GameObject("Рывок").AddComponent<RunGlitch>();
             glitch.Build();
             return glitch;
         }
@@ -65,22 +60,24 @@ namespace Musou
             Destroy(look);
         }
 
-        public void Play()
+        /// <param name="strength">От 0 до 1. Ноль — ничего.</param>
+        public void Jerk(float strength)
         {
             Hide();
-            freezing = StartCoroutine(Freeze());
+            if (strength <= 0f || look == null) return;
+            length = Mathf.Lerp(Length.x, Length.y, strength);
+            force = Mathf.Lerp(Force.x, Force.y, strength);
+            catching = StartCoroutine(Catch());
         }
 
         public void Hide()
         {
-            if (freezing != null) StopCoroutine(freezing);
-            freezing = null;
-            waited = 0;
-            clock = 0f;
-            IsCaught = sheet.enabled = false;
+            if (catching != null) StopCoroutine(catching);
+            catching = null;
+            sheet.enabled = false;
         }
 
-        private IEnumerator Freeze()
+        private IEnumerator Catch()
         {
             yield return new WaitForEndOfFrame();
             int wide = Screen.width, tall = Screen.height;
@@ -88,42 +85,30 @@ namespace Musou
             {
                 if (shot != null) shot.Release();
                 Destroy(shot);
-                shot = new RenderTexture(wide, tall, 0) { name = "Последний кадр", hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp };
+                shot = new RenderTexture(wide, tall, 0) { name = "Кадр для рывка", hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp };
             }
             ScreenCapture.CaptureScreenshotIntoRenderTexture(shot);
             sheet.texture = shot;
-            Begin();
-        }
-
-        private void Begin()
-        {
-            freezing = null;
-            IsCaught = sheet.enabled = true;
-            if (look != null) look.SetFloat(FlipId, SystemInfo.graphicsUVStartsAtTop ? 1f : 0f);
-            else sheet.color = UiPalette.Black; // без шейдера просто гаснет
+            look.SetFloat(FlipId, SystemInfo.graphicsUVStartsAtTop ? 1f : 0f);
+            catching = null;
+            clock = 0f;
+            sheet.enabled = true;
             Pose();
         }
 
         private void LateUpdate()
         {
-            if (freezing != null && ++waited > 4) // кадр не дорисовывают, например окно Game спрятано: обойдёмся без снимка
-            {
-                StopCoroutine(freezing);
-                Begin();
-            }
-            if (!IsCaught) return;
+            if (!sheet.enabled) return;
             clock += Mathf.Min(Time.unscaledDeltaTime, 0.05f);
-            Pose();
+            if (clock >= length) sheet.enabled = false;
+            else Pose();
         }
 
+        /// <summary>Сильнее всего в первый миг, дальше отпускает.</summary>
         private void Pose()
         {
-            if (look == null) return;
-            float beat = Mathf.Floor(clock * Beats), at = Mathf.Clamp01(beat / Beats / Tear);
-            // Первый рывок, короткое затишье, и дальше рвёт всё сильнее.
-            float force = at < First ? 0.55f : at < Calm ? 0.12f : Mathf.Lerp(0.3f, 1f, Mathf.InverseLerp(Calm, 0.8f, at));
-            float gone = clock >= Tear ? 1f : Mathf.InverseLerp(Fading, 1f, at);
-            look.SetVector(TearId, new Vector4(force, beat, gone, (float)Screen.width / Mathf.Max(Screen.height, 1)));
+            float beat = Mathf.Floor(clock * Beats), left = 1f - beat / Beats / length;
+            look.SetVector(TearId, new Vector4(force * Mathf.Lerp(0.35f, 1f, left), beat, 0f, (float)Screen.width / Mathf.Max(Screen.height, 1)));
         }
     }
 }

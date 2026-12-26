@@ -1,5 +1,6 @@
 // Стык рисунка из EnemyFleshCore.hlsl с URP. Сам рисунок здесь не менять, только откуда берутся его входы.
 // Проход говорит FLESH_PASS: 0 цвет, 1 глубина и нормали, 2 глубина, 3 тень, 4 движение, 5 обводка выделенного в редакторе.
+// FLESH_ROT ставит только EnemyRot.shader: это труп, который тает в своей крови. Живым врагам эти куски не достаются.
 #ifndef MUSOU_ENEMY_FLESH
 #define MUSOU_ENEMY_FLESH
 
@@ -15,6 +16,12 @@ float3 _LightDirection, _LightPosition;
 
 #define FLESH_BRANCH UNITY_BRANCH
 #include "EnemyFleshCore.hlsl"
+#ifdef FLESH_ROT
+#include "EnemyRotCore.hlsl"
+#if FLESH_PASS == 0
+#include "Assets/Rendering/Shaders/HdLighting.hlsl"
+#endif
+#endif
 
 TEXTURE2D(_BaseColorMap);
 SAMPLER(sampler_BaseColorMap);
@@ -23,7 +30,13 @@ CBUFFER_START(UnityPerMaterial)
 float4 _BaseColor;
 float4 _BaseColorMap_ST;
 float _Seed;
-float4 _Shock; // молния и бомба на этом теле: x ток, y жар изнутри, z побелело, w номер рисунка. Ставит GunFx.Paint, у остальных ноль
+float4 _Shock; // молния и бомба на этом теле: x ток, с минусом тянет воронка, y жар изнутри, z побелело, w номер рисунка. Ставит GunFx.Paint, у остальных ноль
+float4 _Puff;  // бомба пухнет: x сколько догорело 0…1, y мигание, z насколько сильно; w обгорает: 0…1 чернота ползёт по телу, дальше тлеет
+float4 _Spell; // x мороз ползёт от ног к голове 0…1, z мятеж расходится от груди 0…1. Ставит GunFx.Paint, у остальных ноль
+#ifdef FLESH_ROT
+float4 _Rot;      // x насколько растаял 0…1, y 1 — это срез, а не кожа; z насколько погас
+float4 _RotBlood; // цвет крови из BloodBook, w глянец
+#endif
 CBUFFER_END
 
 // Вспышки огня и молний, самые яркие. Свет сцены на врагов не действует, поэтому они приходят сюда сами из GunSystem.ShineCrowd.
@@ -31,7 +44,7 @@ CBUFFER_END
 float4 _FleshLamps[FLESH_LAMPS]; // xyz где, w как далеко светит
 float4 _FleshLampGlows[FLESH_LAMPS];
 float _FleshLampCount;
-float4 _FleshShockWhite, _FleshShockVolt, _FleshShockFire; // те же цвета, что у огня
+float4 _FleshShockWhite, _FleshShockVolt, _FleshShockVoid, _FleshShockFire, _FleshShockBlast, _FleshShockIce, _FleshShockRiot; // те же цвета, что у огня
 
 float4 _FleshClock; // x время мира, с; y сколько раз в секунду меняется рисунок, 0 плавно
 
@@ -44,10 +57,15 @@ UNITY_DOTS_INSTANCING_END(MaterialPropertyMetadata)
 #elif defined(UNITY_INSTANCING_ENABLED)
 UNITY_INSTANCING_BUFFER_START(FleshPieces)
     UNITY_DEFINE_INSTANCED_PROP(float, _PieceSeed)
+#ifdef FLESH_ROT
+    UNITY_DEFINE_INSTANCED_PROP(float, _PieceRot)
+#endif
 UNITY_INSTANCING_BUFFER_END(FleshPieces)
 #define FLESH_SEED UNITY_ACCESS_INSTANCED_PROP(FleshPieces, _PieceSeed)
+#define FLESH_MELT UNITY_ACCESS_INSTANCED_PROP(FleshPieces, _PieceRot)
 #else
 #define FLESH_SEED _Seed
+#define FLESH_MELT _Rot.x
 #endif
 
 // Место на теле в позе покоя запекает EnemyCrowdBaker.Marks в цвет вершины. Рост врага принят за 1. Меняется только вместе с ним.
@@ -98,9 +116,15 @@ float3 FleshBulge(FleshIn i)
 {
     FLESH_BRANCH if (!FleshMarked(i.mark)) return 0.0;
     float seed = FLESH_SEED;
+#ifdef FLESH_ROT
+    FleshCalm = _Rot.z;
+#endif
     FleshSkin skin = FleshAt(FleshPlace(i.mark), seed, FleshNow(seed), false);
+    float high = skin.height * _FleshAmount.w;
+    FLESH_BRANCH if (_Puff.x > 0.0) high += FleshPuffAt(FleshPlace(i.mark), seed, _Puff).height;
+    FLESH_BRANCH if (_Spell.x > 0.0) high += FleshIceAt(FleshPlace(i.mark), seed, _Spell.x, saturate(-TransformObjectToWorldNormal(i.normal).y)).height;
     // У среза вес метки ноль: край кожи обязан остаться на крае среза.
-    return i.normal * (skin.height * FLESH_TALL * _FleshAmount.w * i.mark.a);
+    return i.normal * (high * FLESH_TALL * i.mark.a);
 }
 
 FleshOut FleshVert(FleshIn i)
@@ -150,10 +174,35 @@ float FleshEdge(float3 world, float3 normal, float3 V, float depth, float2 from)
     return step(_FleshRimShape.w, LinearEyeDepth(HdDepthAt(there.xy / there.w * 0.5 + 0.5), _ZBufferParams) - depth) * step(0.02, facing);
 }
 
+#ifdef FLESH_ROT
+// Кровь, освещённая сценой ровно так же, как лужи на земле и срезы: иначе тело в луже было бы видно до самого конца.
+float3 FleshPool(FleshOut i, float3 normal, float3 V)
+{
+    HdSurface s = (HdSurface)0;
+    s.colour = _RotBlood.rgb;
+    s.smoothness = _RotBlood.w;
+    s.occlusion = s.lobe = s.alpha = 1.0;
+    s.normal = s.face = normal;
+    HdPlace p;
+    p.world = i.world;
+    p.pixel = i.clipAt.xy;
+    p.uv = GetNormalizedScreenSpaceUV(i.clipAt);
+    p.eye = HdFar(i.world);
+    p.clear = false;
+    HdEye e;
+    float3 diffuse, glow;
+    HdShade(s, p, V, e, diffuse, glow);
+    return (diffuse * e.albedo + glow) * HdExposure();
+}
+#endif
+
 float4 FleshFrag(FleshOut i) : SV_Target0
 {
     UNITY_SETUP_INSTANCE_ID(i);
     UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+#ifdef FLESH_ROT
+    FleshCalm = _Rot.z;
+#endif
     float3 V = GetWorldSpaceNormalizeViewDir(i.world);
     float3 cloth = SAMPLE_TEXTURE2D(_BaseColorMap, sampler_BaseColorMap, i.uv).rgb * _BaseColor.rgb;
     float seed = FLESH_SEED;
@@ -162,10 +211,22 @@ float4 FleshFrag(FleshOut i) : SV_Target0
     FleshSkin skin = (FleshSkin)0;
     float3 place = float3(0.0, 0.8, 0.0);
     float3 bumped = normal;
+    FleshPuff puff = (FleshPuff)0;
+    FleshFrost frost = (FleshFrost)0;
     if (FleshMarked(i.mark))
     {
         place = FleshPlace(i.mark);
         skin = FleshAt(place, seed, FleshNow(seed), true);
+        FLESH_BRANCH if (_Puff.x > 0.0)
+        {
+            puff = FleshPuffAt(place, seed, _Puff);
+            skin.slope += puff.slope;
+        }
+        FLESH_BRANCH if (_Spell.x > 0.0)
+        {
+            frost = FleshIceAt(place, seed, _Spell.x, 0.0);
+            skin.slope = skin.slope * (1.0 - 0.75 * frost.on) + frost.slope; // лёд сглаживает всё, что под ним
+        }
         // Наклон наростов посчитан в осях позы покоя. В мир он переходит через соседние пиксели, матрицы костей не нужны.
         float3 from0 = HdFrom(i.world);
         float3 px = ddx(from0), py = ddy(from0), sx = ddx(i.mark.rgb), sy = ddy(i.mark.rgb);
@@ -187,14 +248,35 @@ float4 FleshFrag(FleshOut i) : SV_Target0
     float2 lean2 = float2(dot(bumped, UNITY_MATRIX_V[0].xyz), dot(bumped, UNITY_MATRIX_V[1].xyz));
     float toRim = dot(lean2 / max(length(lean2), 0.0001), from);
     float3 color = FleshColor(cloth, skin, place, seed, bumped.y, dot(bumped, V), toRim);
-    color = lerp(color, _FleshRim.rgb, FleshEdge(i.world, normal, V, i.clipAt.w, from) * _FleshRim.w);
+#ifdef FLESH_ROT
+    float melt = FLESH_MELT, cold = max(_Rot.z, smoothstep(0.0, 0.3, melt)); // мёртвый гаснет: ни контура, ни ярких наростов
+    color *= 1.0 - 0.55 * cold * skin.lump;
+    float rim = _FleshRim.w * (1.0 - cold);
+#else
+    float rim = _FleshRim.w;
+#endif
+    float3 rimColor = _FleshRim.rgb;
+    FLESH_BRANCH if (_Spell.z > 0.0)
+    {
+        float turned;
+        color = FleshTurn(color, skin, place, seed, _Spell.z, dot(bumped, V), _FleshShockWhite.rgb, _FleshShockRiot.rgb, turned);
+        rimColor = lerp(rimColor, _FleshShockRiot.rgb * 0.9 + 0.1, turned); // свой светится своим цветом и по краю: в толпе видно сразу
+    }
+    FLESH_BRANCH if (_Spell.x > 0.0) color = FleshIced(color, frost, place, seed, bumped, V, i.world - UNITY_MATRIX_M._m03_m13_m23, _FleshShockWhite.rgb, _FleshShockIce.rgb);
+    color = lerp(color, rimColor, FleshEdge(i.world, normal, V, i.clipAt.w, from) * rim);
     UNITY_LOOP for (int n = 0; n < (int)_FleshLampCount; n++)
     {
         float3 to = _FleshLamps[n].xyz - i.world;
         float far = length(to), fall = saturate(1.0 - far / _FleshLamps[n].w);
         color += _FleshLampGlows[n].rgb * (cloth + 0.06) * (fall * fall * saturate(dot(bumped, to / max(far, 0.01)) * 0.75 + 0.25));
     }
-    FLESH_BRANCH if (_Shock.x + _Shock.y > 0.0) color = FleshShock(color, _Shock, place, seed, dot(bumped, V), _FleshShockWhite.rgb, _FleshShockVolt.rgb, _FleshShockFire.rgb);
+    FLESH_BRANCH if (_Puff.w > 0.0) color = FleshChar(color, _Puff.w, place, seed, _Shock.w, dot(bumped, V), _FleshShockWhite.rgb, _FleshShockFire.rgb);
+    FLESH_BRANCH if (abs(_Shock.x) + _Shock.y > 0.0) color = FleshShock(color, float4(abs(_Shock.x), _Shock.yzw), puff, place, seed, dot(bumped, V), _FleshShockWhite.rgb, _Shock.x < 0.0 ? _FleshShockVoid.rgb : _FleshShockVolt.rgb, _FleshShockBlast.rgb);
+#ifdef FLESH_ROT
+    // Последней: кровь проступает поверх всего, и на обгоревшем тоже.
+    float wet = max(FleshSoaked(place, bumped, seed, melt), _Rot.y);
+    FLESH_BRANCH if (wet > 0.0) color = lerp(color, FleshPool(i, normalize(lerp(normal, float3(0.0, 1.0, 0.0), smoothstep(0.0, 0.6, melt))), V), wet);
+#endif
     return float4(min(color, 60000.0), 1.0);
 }
 #elif FLESH_PASS == 1

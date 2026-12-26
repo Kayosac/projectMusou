@@ -91,7 +91,7 @@ namespace Musou
             JobHandle sort = new CrowdSortJob { Count = Count, Min = sortMin, Size = size, Agents = agents, Starts = starts, Neighbours = neighbours }.Schedule();
             step = new CrowdSteerJob
             {
-                Grid = field.Grid, Nature = nature, Player = target, DeltaTime = dt, Time = time, Frame = frame,
+                Grid = field.Grid, Nature = nature, Haste = 1f, Player = target, DeltaTime = dt, Time = time, Frame = frame,
                 SortMin = sortMin, SortSize = size, RunLength = crowd.Bake.runLength, IdleLength = crowd.Bake.idleLength, RunClipSpeed = crowd.RunClipSpeed,
                 TickFrom = from, TickTo = to, Smooth = EnemyFrames.Smooth,
                 Floor = field.Floor, Links = field.Links, Cost = field.Cost, Starts = starts, Neighbours = neighbours,

@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace Musou
 {
-    /// <summary>Сгибает ногу или руку так, чтобы лодыжка или кисть пришла в точку. Общее для PlayerFit и PlayerFeet.</summary>
+    /// <summary>Сгибает ногу или руку так, чтобы лодыжка или кисть пришла в точку.</summary>
     internal static class LimbIk
     {
         private const float BentKnee = 35f; // с такого сгиба в клипе колену уже можно верить, градусы

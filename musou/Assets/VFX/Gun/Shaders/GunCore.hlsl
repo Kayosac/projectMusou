@@ -71,21 +71,24 @@ float3 GunPuff(float2 uv, float age, float seed, float heat, float2 light, float
     return float3(min(edge - r, eat > 0.0 ? hole : 1.0), heat + (core - 0.42) * 0.55 + fold * 0.22 - dot(uv, light) * 0.24, tone);
 }
 
-// Пламя: основание внизу (x −1), языки вверх. picture — номер рисунка, фигура меняется вместе с ним.
+// Пламя: основание внизу (x −1), три острых языка вверх и оторвавшийся кончик. picture — номер рисунка, фигура меняется вместе с ним.
 float3 GunFlame(float2 uv, float age, float seed, float heat, float picture)
 {
-    float x = uv.x * 0.5 + 0.5, best = -1.0;
-    for (int i = 0; i < 3; i++)
+    const float4 roots = float4(0.0, -0.52, 0.46, 0.10), talls = float4(1.0, 0.58, 0.70, 0.24), fat = float4(0.62, 0.39, 0.36, 0.20);
+    float x = uv.x * 0.5 + 0.5, best = -1.0, soft = 0.0;
+    for (int i = 0; i < 4; i++)
     {
-        float k = seed * 13.0 + i * 5.3, tall = (i == 0 ? 1.0 : 0.62) * (0.80 + 0.20 * GunWave(picture * 0.9, frac(k)));
-        float t = x / tall, bend = (GunWave(x * 2.6 - picture * 0.55 + k, frac(k * 0.7))) * 0.34 * x;
-        float y = uv.y - bend - (i == 0 ? 0.0 : (i == 1 ? -0.42 : 0.44)) * (0.25 + x);
-        float width = (i == 0 ? 0.52 : 0.30) * sqrt(saturate(t * 4.0 * (1.0 - t * 0.6))) * pow(saturate(1.0 - t), 0.85);
-        best = max(best, t < 1.0 ? width - abs(y) : -1.0);
+        float k = seed * 13.0 + i * 5.3, tall = talls[i] * (0.80 + 0.20 * GunWave(picture * 0.9, frac(k)));
+        float start = i < 3 ? 0.0 : 0.66 + 0.1 * GunWave(picture * 0.7, frac(k * 0.3)), t = (x - start) / tall;
+        float curl = (sin(x * 5.2 - picture * 0.9 + k) * 0.26 + GunWave(picture * 0.35, frac(k * 0.7)) * 0.22) * pow(saturate(x), 1.3);
+        float y = uv.y - curl - roots[i] * (0.24 + 0.92 * x), at = saturate(t);
+        float deep = t > 0.0 && t < 1.0 ? fat[i] * pow(at * 3.4 / (1.0 + 2.4 * at), 0.62) * pow(1.0 - at, 1.05) - abs(y) : -1.0;
+        best = max(best, deep);
+        if (i < 3) soft += exp(deep * 14.0);
     }
     float lift = smoothstep(0.55, 1.0, age);
-    float2 heart = float2((x - 0.24) * 1.5, uv.y * 1.7);
-    return float3(min(best, lift > 0.0 ? x - lift * 1.05 : 1.0), heat, saturate(1.0 - length(heart)));
+    float core = smoothstep(0.0, 0.36, log(soft + 0.000001) / 14.0 - 0.28 * x + 0.05) * smoothstep(0.0, 0.18, x);
+    return float3(min(best, lift > 0.0 ? x - lift * 1.05 : 1.0), heat, core);
 }
 
 // Черта: искра или след пули. К голове толще. seed 1 — след: хвост догоняет голову.
@@ -205,6 +208,58 @@ float3 GunBolt(float2 p, float half_, float rise, float thick, float age, float 
         last = next;
     }
     return float3(cover, tone, near * near);
+}
+
+// Пылинка: капля светом вперёд (x +1) с коротким хвостом. x сама капля, y свечение вокруг.
+float2 GunMote(float2 uv)
+{
+    float x = uv.x * 0.5 + 0.5, wide = 0.42 * pow(saturate(x * 1.05), 1.6) * sqrt(saturate((1.0 - x) * 5.0));
+    float body = smoothstep(0.0, 0.16, wide - abs(uv.y)), fall = saturate(1.0 - length(float2((uv.x - 0.45) * (uv.x > 0.45 ? 1.8 : 0.7), uv.y)));
+    return float2(body, fall * fall);
+}
+
+// Стенки воронки. Мазок плоский, а конус настоящий: для каждой точки ищем, где взгляд входит в него и где выходит. p в метрах, y вверх от горла, tilt — синус взгляда сверху.
+// Показатель раструба 3,2 тот же, что у пыли в GunSim.Well: до голов узкая ножка, изгиб и раскалённая шейка видны над толпой.
+// Рукавов всего три, широких и мягких: впереди край плотнее, сзади тает. Видны только в раструбе, а ножка гладкая: с витками она выходит косичкой и рябит. Тонких росчерков здесь нет нарочно: от них рябило.
+// xy передняя стенка: сколько цвета и насколько раскалена, zw задняя. veil сколько самой стенки, к краям конуса больше.
+float4 GunFunnel(float2 p, float tilt, float wide, float tall, float age, float seed, out float2 veil)
+{
+    float level = sqrt(max(1.0 - tilt * tilt, 0.05)), size = smoothstep(0.0, 0.2, age) * (1.0 - smoothstep(0.8, 1.0, age)), run = age * (1.0 + 0.5 * age);
+    float2 found[2];
+    veil = 0.0;
+    for (int i = 0; i < 2; i++)
+    {
+        float side = i == 0 ? 1.0 : -1.0, h = p.y, far = 0.0, r = 0.0;
+        for (int k = 0; k < 5; k++)
+        {
+            r = wide * size * (0.055 + 0.945 * pow(saturate(h / tall), 3.2));
+            far = sqrt(max(r * r - p.x * p.x, 0.0));
+            h = p.y + side * far * tilt / level;
+        }
+        float up = h / tall, there = smoothstep(0.0, 0.16 * r + 0.001, r - abs(p.x)) * step(0.0, up) * step(up, 1.0);
+        float turn = atan2(side * far, p.x) / 6.2831853;
+        float s = frac(3.0 * turn + 4.6 * log(saturate(up) + 0.5) - run * 4.2 + seed);
+        float fade = smoothstep(1.0, 0.75, up) * smoothstep(0.0, 0.05, up) * there, rim = 1.0 - far / max(r, 0.001);
+        float arm = saturate(pow(s, 2.0) * smoothstep(0.0, 0.13, 1.0 - s) * 1.25), stem = i == 0 ? 0.6 * pow(max(1.0 - rim, 0.0), 0.7) : 0.0;
+        arm = lerp(stem, arm, smoothstep(0.3, 0.68, up)) * fade;
+        veil[i] = fade * (0.25 + 0.75 * rim * rim);
+        found[i] = float2(arm, smoothstep(0.95, 0.5, up) * arm);
+    }
+    return float4(found[0], found[1]);
+}
+
+// Ядро воронки: тёмный провал, у которого раскалён один бок, и этот бок бежит по кругу. Обводки нет: с другой стороны край просто тает.
+// x есть ли провал, y насколько раскалено здесь, z свечение снаружи.
+float3 GunWell(float2 uv, float age, float seed)
+{
+    float size = smoothstep(0.0, 0.35, age) * (1.0 - smoothstep(0.86, 1.0, age));
+    if (size < 0.02) return 0.0;
+    float r = length(uv) / size, angle = atan2(uv.y, uv.x), run = angle - age * 15.0 - seed * 44.0;
+    float lit = pow(0.5 + 0.5 * cos(run), 1.4), edge = 0.42 + 0.016 * sin(angle * 3.0 + age * 21.0 + seed * 9.0) + 0.010 * sin(angle * 5.0 - age * 33.0);
+    float inside = saturate((edge - r) / max(fwidth(r), 0.001) + 0.5);
+    float hot = smoothstep(edge - 0.02 - 0.19 * lit, edge, r) * inside * smoothstep(0.02, 0.3, lit);
+    float glow = exp(-max(r - edge, 0.0) * 7.0) * (1.0 - inside) * saturate((1.0 - r * size) * 3.0) * (0.3 + 0.7 * lit);
+    return float3(inside, hot, glow);
 }
 
 #endif

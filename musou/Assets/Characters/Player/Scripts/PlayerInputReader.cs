@@ -37,6 +37,8 @@ namespace Musou
         /// <summary>Где курсор и нажата ли ЛКМ. Для окна, пока курсор свободен.</summary>
         public Vector2 Pointer { get; set; }
         public bool Clicked { get; set; }
+        /// <summary>ЛКМ держат: окно тащит то, что под курсором.</summary>
+        public bool ClickHeld { get; set; }
         /// <summary>Пробел или Enter: согласиться в окне.</summary>
         public bool ConfirmPressed { get; set; }
         /// <summary>Открыто окно, время стоит. Зажатые кнопки держим как были: прицел не должен выстрелить от того, что открыли окно.</summary>
@@ -53,6 +55,7 @@ namespace Musou
             NumberPressed = Number();
             Pointer = Input.mousePosition;
             Clicked = Input.GetMouseButtonDown(0);
+            ClickHeld = Input.GetMouseButton(0);
             ConfirmPressed = Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
             if (Paused)
             {

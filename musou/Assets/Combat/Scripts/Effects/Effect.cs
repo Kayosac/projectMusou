@@ -29,6 +29,14 @@ namespace Musou
         public readonly EnemyBody First;
         /// <summary>Весь путь переката, от начала к концу. У остальных пусто.</summary>
         public readonly Vector3[] Path = Array.Empty<Vector3>();
+        /// <summary>Откуда била: место героини на земле, а у робота он сам.</summary>
+        public Vector3 From { get; internal set; }
+        /// <summary>Сколько секунд катилась. У остальных ноль.</summary>
+        public float Took { get; internal set; }
+        /// <summary>Стрелял робот: эффекты с ПКМ, а числа из строки ЛКМ, потому что стреляет часто.</summary>
+        public bool IsRobot { get; private set; }
+        /// <summary>Из какой строки таблицы брать число врагов.</summary>
+        public PressKey Row => IsRobot ? PressKey.Attack : Key;
 
         public Press(PressKey key, Vector3 at, Vector3 way, EnemyBody first)
         {
@@ -39,6 +47,9 @@ namespace Musou
         }
 
         public Press(Vector3[] path, Vector3 way) : this(PressKey.Dash, path[path.Length - 1], way, null) => Path = path;
+
+        /// <summary>Выстрел робота.</summary>
+        public static Press ByRobot(EnemyBody enemy, Vector3 way, Vector3 from) => new Press(PressKey.Shot, enemy.transform.position, way, enemy) { IsRobot = true, From = from };
 
         /// <summary>Расходится сразу из многих мест: у Shift и Пробела.</summary>
         public bool IsWide => Key == PressKey.Dash || Key == PressKey.Jump;
@@ -84,6 +95,16 @@ namespace Musou
         public Vector3 Out(int index, int count) => Quaternion.AngleAxis(360f * index / count, Vector3.up) * Way;
     }
 
+    public static class Words
+    {
+        /// <summary>«враг», «врага» или «врагов» после этого числа.</summary>
+        public static string Many(int count, string one, string few, string many)
+        {
+            int tens = count % 100, ones = count % 10;
+            return tens > 10 && tens < 20 || ones == 0 || ones > 4 ? many : ones == 1 ? one : few;
+        }
+    }
+
     /// <summary>Каких врагов искать. Просто Any — всех, кто не занят другим эффектом.</summary>
     [Flags]
     public enum Pick
@@ -107,8 +128,73 @@ namespace Musou
         public abstract string Line { get; }
         /// <summary>Во сколько раз больше врагов цепляет, чем записано в таблице кнопки.</summary>
         public virtual float Share => 1f;
+        /// <summary>Чем светится героиня, когда нажала кнопку с этим эффектом. Рисует GunFx.Uses.</summary>
+        public virtual UseGlow Glow => UseGlow.None;
+
+        /// <summary>Вторая карточка этого же эффекта. Пусто — у него только число врагов.</summary>
+        public virtual Extra Extra => null;
 
         internal abstract Run Make(PlayerEffects owner, Press press, int count);
+    }
+
+    /// <summary>
+    /// Пассивный эффект: на кнопку не ставится, места не занимает и работает сам, пока карточка взята. Одна карточка, уровни те же.
+    /// Числа лежат на Player.prefab, компонент PlayerEffects. Новый: файл с наследником и строка с полем в PlayerEffects.
+    /// </summary>
+    [Serializable]
+    public abstract class Passive
+    {
+        [Tooltip("Число на карточке по уровням: у шипов сколько врагов за раз, у эха сколько нажатий повторяет, у минирования сколько бомб")] public int[] counts = { 8, 14, 20, 28, 40 };
+
+        public abstract string Name { get; }
+        /// <summary>Что он делает, одной строкой для карточки.</summary>
+        public abstract string Line { get; }
+
+        /// <summary>То же для паузы, там места больше: минирование пишет ещё и перезарядку.</summary>
+        public virtual string Note(int level) => Line;
+
+        /// <summary>Слово после числа: «врагов», «нажатия».</summary>
+        public virtual string Word(int count) => Words.Many(count, "враг", "врага", "врагов");
+
+        /// <summary>Число на карточке это враги. Тогда «Цепкость» прибавляет и ему: у эха и минирования считаются нажатия и бомбы.</summary>
+        public virtual bool CountsEnemies => false;
+
+        /// <summary>Какой у него сейчас уровень. Ставит PlayerEffects перед каждым кадром.</summary>
+        internal int Level { get; set; }
+
+        /// <summary>На нулевом уровне ноль.</summary>
+        public int Count(int level) => level <= 0 ? 0 : counts[Mathf.Min(level, counts.Length) - 1];
+
+        /// <summary>Кадр. Зовут всегда, даже пока карточки нет: count тогда ноль, а начатое надо доиграть.</summary>
+        /// <param name="dt">Время мира, всегда больше нуля.</param>
+        internal abstract void Step(PlayerEffects owner, int count, float dt);
+
+        /// <summary>Она нажала кнопку, и нажатие кого-то достало. Роботы, повторы эха и сам перекат «Сквозь» сюда не приходят.</summary>
+        internal virtual void Pressed(PlayerEffects owner, Press press) { }
+
+        /// <summary>Касание её удара или выстрела: скольких задело. Приходит после Pressed того же нажатия.</summary>
+        internal virtual void Touched(PlayerEffects owner, int victims) { }
+
+        /// <summary>Уклонение «Сквозь» удалось.</summary>
+        internal virtual void Slipped(PlayerEffects owner, int count) { }
+
+        /// <summary>Убрать всё начатое: новая вылазка, смерть, другой кусок.</summary>
+        internal abstract void Clear();
+    }
+
+    /// <summary>
+    /// Вторая карточка эффекта: сколько у него снарядов за нажатие. Выпадает, когда эффект уже стоит на кнопке, места на ней не занимает,
+    /// уровней столько же. Каждый добавленный снаряд добавляет к числу врагов столько, сколько стоит в строке ЛКМ.
+    /// </summary>
+    public abstract class Extra
+    {
+        public abstract string Name { get; }
+        /// <summary>Что она даёт, одной строкой для карточки.</summary>
+        public abstract string Line { get; }
+        /// <summary>Сколько снарядов на этом уровне. Нулевой — пока карточки нет.</summary>
+        public abstract int Many(PressKey key, int level);
+        /// <summary>Слово после числа: «ядра», «ядер».</summary>
+        public abstract string Word(int many);
     }
 
     /// <summary>Одно срабатывание одного эффекта. Живёт во времени мира, пока не кончится число или враги.</summary>
@@ -122,6 +208,8 @@ namespace Musou
         protected int Left { get; private set; }
         /// <summary>Скольких уже зацепил.</summary>
         public int Taken { get; private set; }
+        /// <summary>Сколько снарядов сразу. Только у эффектов со второй карточкой.</summary>
+        public int Many { get; internal set; }
 
         protected Run(PlayerEffects owner, Press press, int count)
         {

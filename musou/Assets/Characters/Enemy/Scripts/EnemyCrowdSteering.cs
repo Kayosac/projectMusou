@@ -47,6 +47,8 @@ namespace Musou
         /// <summary>1 — пришёл, куда мог: до игрока рукой подать или впереди стоят такие же.</summary>
         public byte Settled;
         public sbyte Side;
+        /// <summary>1 — бежит быстрее, чем умеют ноги клипа: тело едет плавно, по тактам меняется только поза.</summary>
+        public byte Glides;
         /// <summary>Вылезает: номер клипа появления плюс один. 0 — уже вылез. Phase в это время идёт по этому клипу.</summary>
         public byte Birth;
         /// <summary>Сколько здоровья осталось.</summary>
@@ -94,6 +96,23 @@ namespace Musou
             speed = 2.9f, speedSpread = 0.25f, rush = 1.5f, rushFrom = 24f, acceleration = 5f, turnSpeed = 200f,
             reaction = new Vector2(0.1f, 0.7f), fan = 50f, sway = 11f, stopDistance = new Vector2(1.25f, 1.9f), radius = 0.42f, playerRadius = 0.8f,
         };
+
+        /// <summary>
+        /// Тот же характер, но толпа в times раз быстрее. Разгон, поворот и сообразительность растут вместе со скоростью, иначе враги
+        /// нарезали бы круги вокруг цели. Разброс и спешка издалека в м/с остаются прежними: никто не вырывается далеко вперёд остальных.
+        /// </summary>
+        public CrowdNature Hurried(float times)
+        {
+            CrowdNature quick = this;
+            if (times == 1f) return quick;
+            quick.speed *= times;
+            quick.acceleration *= times;
+            quick.turnSpeed *= times;
+            quick.speedSpread /= times;
+            quick.rush = 1f + (rush - 1f) / times;
+            quick.reaction /= times;
+            return quick;
+        }
     }
 
     /// <summary>Раскладывает толпу по клеткам, чтобы каждый искал соседей только рядом с собой.</summary>
@@ -154,12 +173,18 @@ namespace Musou
     public struct CrowdSteerJob : IJobParallelFor
     {
         private const float Sight = 1.15f, Gravity = 25f;
+        private const float Stride = 0.4f; // длиннее этого шаг делится на части, м: клетка карты 0,5, и через угол проскакивать нельзя
+        private const int MostStrides = 4;
+        public const float MostRunRate = 2.6f; // быстрее клип бега не крутим: ноги начинают мельтешить
 
         public CrowdGrid Grid;
         public CrowdNature Nature;
         /// <summary>Под уровнем пустота, и в неё можно свалиться.</summary>
         public bool Abyss;
         public float3 Player;
+        /// <summary>Во сколько раз толпа сейчас быстрее обычного и куда бежит игрок, м/с. Второе нужно только разогнанной толпе.</summary>
+        public float Haste;
+        public float2 PlayerGoing;
         public float DeltaTime, Time;
         public int Frame;
         public float2 SortMin;
@@ -208,22 +233,34 @@ namespace Musou
             float2 push = Look(index, a, p, way, out bool queueAhead, out float pace, out float crowdSide);
             float stop = math.lerp(Nature.stopDistance.x, Nature.stopDistance.y, a.Seed);
             bool nowhereCloser = nearest && (Cost[a.Node] < EnemyCrowdField.Far || (!Abyss && a.Speed < 0.3f));
-            a.Settled = (byte)(distance < stop + (a.Settled != 0 ? 0.45f : 0f) || nowhereCloser || (queueAhead && distance < 30f) ? 1 : 0);
+            // Разогнанная толпа за убегающим не встаёт: иначе, догнав, она каждый раз отставала бы снова.
+            float flees = Haste > 1f ? math.max(math.dot(PlayerGoing, straight), 0f) : 0f;
+            a.Settled = (byte)((flees < 2f && distance < stop + (a.Settled != 0 ? 0.45f : 0f)) || nowhereCloser || (queueAhead && distance < 30f) ? 1 : 0);
 
             Decide(ref a, ref random, distance, stop, crowdSide);
+            // Тормозить начинает заранее, чтобы на такой скорости не влететь в игрока.
+            if (Haste > 1f && a.Direct != 0) pace = math.min(pace, flees + 1f + math.sqrt(4f * Nature.acceleration * math.max(distance - stop, 0f)));
             float2 heading = Steer(ref a, way, straight, distance, pace);
 
             float2 before = p;
             float2 step = heading * (a.Walk * DeltaTime) + Shove(a, push, straight, distance);
             float length = math.length(step);
-            if (length > 0.4f) step *= 0.4f / length;
-            Move(ref a, ref p, step);
+            int strides = math.clamp((int)math.ceil(length / Stride), 1, MostStrides);
+            if (length > Stride * strides) step *= Stride * strides / length;
+            for (int i = 0; i < strides; i++) Move(ref a, ref p, step / strides);
             a.Pos.xz = p;
             Stand(ref a, p);
 
             a.Speed = math.lerp(a.Speed, math.distance(before, p) / DeltaTime, 1f - math.exp(-10f * DeltaTime));
             Animate(ref a);
+            a.Glides = (byte)(a.Running != 0 && a.Speed > RunClipSpeed * MostRunRate ? 1 : 0);
             if (Smooth || running != a.Running || Ticks(a.Beat)) a.Show(); // другой клип показываем сразу: место в старом ему не подходит
+            else if (a.Glides != 0)
+            {
+                // За такт пробегает почти метр: рывками это рябит.
+                a.ShownPos = a.Pos;
+                a.ShownYaw = a.Yaw;
+            }
             Next[index] = a;
         }
 
@@ -508,7 +545,7 @@ namespace Musou
         }
 
         /// <summary>Темп клипа бега под настоящую скорость, чтобы стопы не скользили.</summary>
-        public static float RunRate(float speed, float clipSpeed) => math.clamp(speed / clipSpeed, 0.45f, 2.6f);
+        public static float RunRate(float speed, float clipSpeed) => math.clamp(speed / clipSpeed, 0.45f, MostRunRate);
 
         private static float2 Rotate(float2 v, float angle)
         {

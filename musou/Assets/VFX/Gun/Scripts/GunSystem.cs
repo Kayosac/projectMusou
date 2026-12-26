@@ -19,7 +19,8 @@ namespace Musou
         private const float LampReach = 2.2f; // сила 1 на полутора метрах светит как солнце
 
         private static readonly int BitsId = Shader.PropertyToID("_Bits"), SunId = Shader.PropertyToID("_GunSun"), NearId = Shader.PropertyToID("_GunNear"), BeamId = Shader.PropertyToID("_GunBeam"), SkyId = Shader.PropertyToID("_GunSky"), ShapeId = Shader.PropertyToID("_GunShape");
-        private static readonly int WhiteId = Shader.PropertyToID("_GunWhite"), FireId = Shader.PropertyToID("_GunFire"), VoltId = Shader.PropertyToID("_GunVolt");
+        private static readonly int WhiteId = Shader.PropertyToID("_GunWhite"), FireId = Shader.PropertyToID("_GunFire"), VoltId = Shader.PropertyToID("_GunVolt"), VoidId = Shader.PropertyToID("_GunVoid"), FleshVoidId = Shader.PropertyToID("_FleshShockVoid");
+        private static readonly int IceId = Shader.PropertyToID("_GunIce"), RiotId = Shader.PropertyToID("_GunRiot"), BloodId = Shader.PropertyToID("_GunBlood"), SteelId = Shader.PropertyToID("_GunSteel"), AmberId = Shader.PropertyToID("_GunBlast"), FleshAmberId = Shader.PropertyToID("_FleshShockBlast"), FleshIceId = Shader.PropertyToID("_FleshShockIce"), FleshRiotId = Shader.PropertyToID("_FleshShockRiot");
         private static readonly int FleshWhiteId = Shader.PropertyToID("_FleshShockWhite"), FleshVoltId = Shader.PropertyToID("_FleshShockVolt"), FleshFireId = Shader.PropertyToID("_FleshShockFire"), FleshLampsId = Shader.PropertyToID("_FleshLamps"), FleshGlowsId = Shader.PropertyToID("_FleshLampGlows"), FleshCountId = Shader.PropertyToID("_FleshLampCount");
         private static readonly int SmokeLightId = Shader.PropertyToID("_GunSmokeLight"), SmokeDarkId = Shader.PropertyToID("_GunSmokeDark");
 
@@ -113,6 +114,12 @@ namespace Musou
             material.SetVector(WhiteId, look.white.linear * (look.glow * 2f));
             material.SetVector(FireId, look.fire.linear * look.glow);
             material.SetVector(VoltId, look.volt.linear * look.glow);
+            material.SetVector(VoidId, look.wind.linear * look.glow);
+            material.SetVector(IceId, look.frost.linear * look.glow);
+            material.SetVector(RiotId, look.riot.linear * look.glow);
+            material.SetVector(BloodId, look.bloodHot.linear * look.glow);
+            material.SetVector(SteelId, look.steel.linear * look.glow);
+            material.SetVector(AmberId, look.amber.linear * look.glow);
             material.SetVector(SmokeLightId, look.smokeLight.linear);
             material.SetVector(SmokeDarkId, look.smokeDark.linear);
             material.SetVector(ShapeId, new Vector4(look.depth, look.halo, 0f, 0f));
@@ -152,7 +159,7 @@ namespace Musou
                 if (light.enabled != on) light.enabled = on;
                 if (!on) continue;
                 light.transform.position = best[i].at;
-                light.color = best[i].cold ? look.voltLight : look.lightColor;
+                light.color = look.Lamp(best[i].tone);
                 light.range = best[i].range;
                 light.intensity = best[i].power * look.light * day * LampReach; // кандел
                 // Тени только у одной, самой яркой из сильных: шесть граней карты теней стоят дорого.
@@ -169,14 +176,18 @@ namespace Musou
             count = look.crowd > 0f ? Mathf.Min(count, CrowdLamps) : 0;
             Shader.SetGlobalVector(FleshWhiteId, look.white.linear * (look.glow * 1.6f));
             Shader.SetGlobalVector(FleshVoltId, look.volt.linear * look.glow);
+            Shader.SetGlobalVector(FleshVoidId, look.wind.linear * look.glow);
+            Shader.SetGlobalVector(FleshIceId, look.frost.linear * look.glow);
+            Shader.SetGlobalVector(FleshRiotId, look.riot.linear * look.glow);
             Shader.SetGlobalVector(FleshFireId, look.fire.linear * look.glow);
+            Shader.SetGlobalVector(FleshAmberId, look.amber.linear * look.glow);
             Shader.SetGlobalFloat(FleshCountId, count);
             if (count == 0) return;
             for (int i = 0; i < count; i++)
             {
                 GunSim.Flash flash = best[i];
                 crowdLamps[i] = new Vector4(flash.at.x, flash.at.y, flash.at.z, flash.range);
-                crowdGlows[i] = (flash.cold ? look.voltLight : look.lightColor).linear * (look.crowd * 2.4f * flash.power / (flash.power + 1.6f));
+                crowdGlows[i] = look.Lamp(flash.tone).linear * (look.crowd * 2.4f * flash.power / (flash.power + 1.6f));
             }
             Shader.SetGlobalVectorArray(FleshLampsId, crowdLamps);
             Shader.SetGlobalVectorArray(FleshGlowsId, crowdGlows);

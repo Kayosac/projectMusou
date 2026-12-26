@@ -6,16 +6,16 @@ namespace Musou
 {
     /// <summary>
     /// Место под эффект на экране паузы. Занятое это карточка: знак, название, сколько врагов цепляет и уровень; навели — выросла и рассказывает целиком.
-    /// Цвет по уровню, теми же тремя, что у редкости: чем темнее, тем сильнее. Свободное место это пустая рамка. Где стоит и какого размера, решает PauseMenu.
+    /// Лист в цвете эффекта (EffectTone), тон по уровню, теми же тремя, что у редкости: чем темнее, тем сильнее. Свободное место это пустая рамка. Где стоит и какого размера, решает PauseMenu.
     /// </summary>
     public sealed class EffectCard
     {
-        public const float Wide = 230f, WideOn = 372f, Tall = 180f, TallOn = 270f; // обычная и та, на которую навели
+        public const float Wide = 230f, WideOn = 372f, Tall = 150f, TallOn = 264f; // обычная и та, на которую навели. У кнопки место одно, и карточка там вдвое шире
+        public const float Least = 116f; // уже этого слова уже не помещаются
         private const float Pad = 20f, PadOn = 28f, Frame = 3f;
         private const float Sign = 210f;
 
-        private static readonly Color[] Backs = { UiPalette.Red, UiPalette.DarkRed, UiPalette.Black };
-        private static readonly float[] Ghosts = { 0.1f, 0.065f, 0.04f }; // как у цифр на карточках выбора: на тёмном та же доля светит сильнее
+        private static readonly float[] Ghosts = { 0.16f, 0.2f, 0.26f }; // насколько виден знак за словами
         private static readonly Color Line = Color.Lerp(UiPalette.Cream, UiPalette.Graphite, 0.3f);
 
         public readonly RectTransform Box;
@@ -25,9 +25,12 @@ namespace Musou
         private readonly CanvasGroup words, story;
         private readonly UiShape[] pips = new UiShape[5];
         private float faint; // насколько виден знак, пока слова на месте
+        private EffectTone tone;
 
         public BuildSheet.Effect Effect { get; private set; }
-        /// <summary>Насколько прокачан: 0 светло-красная, 1 тёмно-красная, 2 чёрная.</summary>
+        /// <summary>Какой ширины хочет быть, пока на неё не навели: чтобы название влезло своим размером. Пустой и короткой хватает наименьшей.</summary>
+        public float Wish => Effect == null ? Least : Mathf.Max(name.preferredWidth + Pad * 2f, Least);
+        /// <summary>Насколько прокачан: 0 светлая, 1 тёмная, 2 почти чёрная.</summary>
         public int Depth { get; private set; }
 
         public EffectCard(Transform grid)
@@ -105,7 +108,8 @@ namespace Musou
             }
             int most = Mathf.Clamp(effect.Most, 1, pips.Length), deep = effect.Level >= most ? 2 : effect.Level >= 3 ? 1 : 0;
             Depth = deep;
-            back.color = Backs[deep];
+            tone = EffectTone.Of(effect.Name);
+            back.color = tone.Sheets[deep];
             faint = Ghosts[deep];
             ghost.text = BuildSheet.SignOf(effect.Name);
             name.text = effect.Name;
@@ -120,26 +124,30 @@ namespace Musou
         }
 
         /// <summary>Встаёт на место: левый верхний угол и размер. Слова подстраиваются под размер сами.</summary>
-        public void Lay(Vector2 at, float wide, float tall)
+        /// <param name="grown">Насколько на неё навели, от 0 до 1.</param>
+        public void Lay(Vector2 at, float wide, float tall, float grown)
         {
             Box.anchoredPosition = at;
             Box.sizeDelta = new Vector2(wide, tall);
             if (Effect == null) return;
-            float grown = Mathf.InverseLerp(Wide, WideOn, wide), pad = Mathf.Lerp(Pad, PadOn, grown);
-            words.alpha = Mathf.InverseLerp(110f, 190f, wide); // сжатая соседка оставляет один знак
+            float pad = Mathf.Lerp(Pad, PadOn, grown), full = Mathf.Max(wide, WideOn), top = Mathf.Lerp(33f, 42f, Mathf.InverseLerp(122f, 150f, tall)); // на сжатой по высоте название уходит от числа
+            about.rectTransform.sizeDelta = new Vector2(full - PadOn - 6f, 80f);
+            words.alpha = Mathf.InverseLerp(60f, 110f, wide); // сжатая соседка оставляет один знак
             story.alpha = Mathf.InverseLerp(0.55f, 1f, grown);
 
             sign.localScale = Vector3.one * Mathf.Lerp(wide * 0.62f / Sign, Mathf.Lerp(0.95f, 1.5f, Mathf.InverseLerp(Tall, TallOn, tall)), words.alpha);
-            ghost.color = UiPalette.Clear(UiPalette.Cream, Mathf.Lerp(0.85f, faint, words.alpha));
+            ghost.color = UiPalette.Clear(Color.Lerp(UiPalette.Cream, tone.Glow, words.alpha), Mathf.Lerp(0.85f, faint, words.alpha));
             float inside = Mathf.Lerp(wide * 0.5f, 74f + 38f * grown, words.alpha);
             sign.anchoredPosition = new Vector2(-inside, Mathf.Lerp(tall * 0.5f, 66f + 40f * grown, words.alpha));
 
-            name.rectTransform.localScale = Vector3.one * Mathf.Lerp(1f, 1.62f, grown);
-            name.rectTransform.anchoredPosition = new Vector2(pad, -Mathf.Lerp(42f, 60f, grown));
+            name.rectTransform.localScale = Vector3.one * Mathf.Min(Mathf.Lerp(1f, 1.62f, grown), Mathf.Max(wide - pad * 2f, 20f) / Mathf.Max(name.preferredWidth, 1f)); // «Минирование» влезает и в узкую
+            name.rectTransform.anchoredPosition = new Vector2(pad, -Mathf.Lerp(top, 60f, grown));
             count.rectTransform.localScale = Vector3.one * Mathf.Lerp(1f, 1.75f, grown);
             count.rectTransform.anchoredPosition = new Vector2(pad, Mathf.Lerp(42f, 58f, grown));
-            unit.rectTransform.anchoredPosition = new Vector2(PadOn + count.preferredWidth * 1.75f + 14f, 52f);
-            float step = Mathf.Lerp(25f, 42f, grown);
+            float after = PadOn + count.preferredWidth * 1.75f + 14f;
+            unit.rectTransform.anchoredPosition = new Vector2(after, 52f);
+            unit.rectTransform.localScale = Vector3.one * Mathf.Min(1f, (full - after - 16f) / Mathf.Max(unit.preferredWidth, 1f)); // «100 врагов за приземление» не вылезает за карточку
+            float step = Mathf.Min(Mathf.Lerp(25f, 42f, grown), Mathf.Max(wide - pad * 2f + 5f, 45f) / pips.Length);
             for (int i = 0; i < pips.Length; i++)
             {
                 pips[i].Slant = Mathf.Lerp(4f, 6f, grown);

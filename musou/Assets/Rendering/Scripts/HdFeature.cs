@@ -38,6 +38,9 @@ namespace Musou.Rendering
         /// <summary>Камера, которая рисует одну героиню для окон (HeroStage). Ей не нужны ни небо, ни тени, ни туман, а общие с игрой экспозицию и небо она бы сбивала.</summary>
         public static Camera Portrait { get; set; }
 
+        /// <summary>Камера, которая рисует пустоту, пока игру закрывает окно (CutScreen). Не считает ничего и ничего не сбивает: ни экспозицию, ни долю кадра.</summary>
+        public static Camera Blank { get; set; }
+
         /// <summary>Свет неба со всех сторон, люксы на π.</summary>
         public static SphericalHarmonicsL2 Ambient => HdSkyLight.Ambient;
 
@@ -89,6 +92,7 @@ namespace Musou.Rendering
             Camera camera = renderingData.cameraData.camera;
             CameraType kind = renderingData.cameraData.cameraType;
             if (screen == null || setup == null || kind == CameraType.Preview || renderingData.cameraData.renderType == CameraRenderType.Overlay) return;
+            if (camera == Blank) return;
             if (camera == Portrait)
             {
                 renderer.EnqueuePass(portrait);

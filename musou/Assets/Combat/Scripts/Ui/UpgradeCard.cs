@@ -5,38 +5,49 @@ using UnityEngine.UI;
 namespace Musou
 {
     /// <summary>
-    /// Карточка усиления на бумаге разреза: клавиша, эффект, что он делает и сколько врагов цепляет. Цвет это редкость, размер это выбор: та, на которую навели, вырастает и вылезает за край бумаги.
+    /// Карточка усиления на бумаге разреза. Видов три.
+    /// Эффект: лист рисует CardPaint, он весь в цвете эффекта, блестит, светится и вылезает за край бумаги. Редкость это тон и материал: светлый сатин, тёмная фольга, чёрный лак.
+    /// Простая: слова и крупное число напечатаны прямо на бумаге, без картинки, клавиши и редкости. Выбранная заливается цветом интерфейса и из полосы не вылезает.
+    /// Робот за испытание: прежний плоский лист.
     /// Прилетает справа, улетает вправо или вверх. Взятую рубит пополам CardCut. Размеры в точках экрана высотой 1080.
     /// </summary>
     public sealed class UpgradeCard
     {
         private const float Wide = 352f, Tall = 404f, Top = 78f, WideOn = 470f, TallOn = 660f, TopOn = -70f; // обычная и выбранная
-        public const float Shade = 16f; // насколько тень крупной карточки вылезает вправо
+        private const float WideCalm = 392f, TallCalm = 472f, TopCalm = 44f; // простая, когда выбрана
+        private const float Edge = 36f, Rule = 5f;                           // поле слов у эффекта и простой; линейка над простой
+        private const float Shade = 16f; // насколько тень крупной карточки вылезает вправо
         private const float Pad = 44f, Room = Wide - Pad - 22f;
-        private const float KeyTop = 34f, KeyTall = 62f, KeyPad = 46f; // клавиша наверху карточки
         private const float Enter = 0.21f, Leave = 0.13f;
         private const int Lines = 2; // у робота две пары строк: сам и на ПКМ. У эффекта одна: что делает и число
 
         private static readonly Color[] Backs = { UiPalette.Red, UiPalette.DarkRed, UiPalette.Black };
         private static readonly float[] Ghosts = { 0.07f, 0.045f, 0.028f }; // цифра за словами: кадр смешивается в линейном цвете, и на тёмном та же доля светит сильнее
-        private static readonly string[] Rarities = { "", "редкая", "легендарная" };
 
         public readonly RectTransform Box;
         private readonly CanvasGroup group;
-        private readonly UiShape back, shadow;
+        private readonly UiShape back, shadow, rule;
+        private readonly CardPaint paint;
         private readonly RectTransform upper, lower, digit, key;
-        private readonly TextMeshProUGUI number, name, rarity;
+        private readonly TextMeshProUGUI number, name, rarity, mark; // mark — цифра в углу: какой кнопкой её взять
         private readonly TextMeshProUGUI[] whats = new TextMeshProUGUI[Lines], values = new TextMeshProUGUI[Lines];
         private readonly UiShape[] pips;
         private float clock, delay, x;
         private Vector2 away, off; // куда улетает, ноль — остаётся; и насколько сейчас в стороне от своего места
         private Vector2 was;       // где застали, когда велели улетать
         private int from, gain;
+        private enum Look { Robot, Effect, Calm }
+        private Look look;
 
         public int Kind { get; private set; }
+        /// <summary>Что на карточке. У робота пусто.</summary>
+        public PlayerUpgrades.Upgrade Upgrade { get; private set; }
         /// <summary>0 обычная, 1 выбранная.</summary>
         public float Grown { get; private set; }
-        public float Width => Mathf.Lerp(Wide, WideOn, Grown);
+        public float Width => Mathf.Lerp(Wide, look == Look.Calm ? WideCalm : WideOn, Grown);
+        /// <summary>Сколько места справа занимает тень выросшей карточки.</summary>
+        public float Side => look == Look.Calm ? 0f : Shade * Grown;
+        private float High => Mathf.Lerp(Tall, look == Look.Calm ? TallCalm : TallOn, Grown);
         public bool IsGone => away != Vector2.zero && clock >= delay + Leave;
 
         public UpgradeCard(Transform row, int most)
@@ -48,6 +59,12 @@ namespace Musou
             back = UiShape.Make("Лист", Box, UiPalette.Red);
             UiKit.Stretch(back.rectTransform);
             back.gameObject.AddComponent<Mask>(); // цифра уходит за край листа
+            paint = CardPaint.Make("Лист эффекта", Box);
+            rule = UiShape.Make("Линейка", Box, UiPalette.Graphite);
+            rule.rectTransform.anchorMin = Vector2.up;
+            rule.rectTransform.anchorMax = Vector2.one;
+            rule.rectTransform.pivot = new Vector2(0.5f, 1f);
+            rule.rectTransform.sizeDelta = new Vector2(0f, Rule);
 
             number = UiKit.Text(back.transform, 440f, UiPalette.Cream, TextAlignmentOptions.BaselineRight, true);
             digit = number.rectTransform;
@@ -55,16 +72,21 @@ namespace Musou
             digit.sizeDelta = new Vector2(600f, 0f);
 
             upper = Corner("Верх", new Vector2(0f, 1f));
-            key = UiBuild.Key(upper, PressKey.Attack, 42f, KeyTall, 14f, KeyPad);
-            key.anchoredPosition = new Vector2(Pad, -KeyTop);
+            key = UiBuild.Key(upper, PressKey.Attack, 38f, KeySmall, 13f, KeySlim);
             name = Row(upper, 46f, 74f, true);
-            name.textWrappingMode = TextWrappingModes.Normal;
             name.lineSpacing = -16f;
+            name.fontSizeMin = 30f;
+            name.fontSizeMax = 46f;
             for (int i = 0; i < Lines; i++)
             {
                 whats[i] = Row(upper, 22.5f, 0f, false);
                 values[i] = Row(upper, 52f, 0f, true);
             }
+
+            mark = UiKit.Text(upper, 42f, UiPalette.Cream, TextAlignmentOptions.BaselineRight, true);
+            mark.rectTransform.anchorMin = mark.rectTransform.anchorMax = Vector2.zero;
+            mark.rectTransform.pivot = new Vector2(1f, 0.5f);
+            mark.rectTransform.sizeDelta = new Vector2(80f, 160f);
 
             lower = Corner("Низ", Vector2.zero);
             rarity = Row(lower, 26.5f, -34f, true);
@@ -107,25 +129,126 @@ namespace Musou
             PlayerUpgrades.Upgrade upgrade = card.Upgrade;
             from = upgrade.Level;
             gain = card.Gain;
-            Dress(place, (int)card.Rarity, upgrade.Effect.Name, Rarities[(int)card.Rarity]);
-            UiBuild.Name(key, upgrade.Key.Title(), KeyTall, KeyPad);
-            int then = upgrade.CountAt(from + gain);
-            whats[0].text = upgrade.Effect.Line;
-            values[0].text = upgrade.CountAt(from) + " → " + then + " <size=56%>" + Foes(then);
+            Upgrade = upgrade;
+            Dress(place, (int)card.Rarity, upgrade.Name, "");
+            whats[0].text = upgrade.Line;
+            values[0].text = upgrade.Change(from, from + gain);
             whats[1].text = values[1].text = "";
-            Lay(false);
+            if (upgrade.Perk != null) LayCalm(upgrade.Perk.Once ? 1 : pips.Length);
+            else
+            {
+                UiBuild.Name(key, upgrade.Title, KeySmall, KeySlim);
+                LayEffect();
+            }
+        }
+
+        // ───────── Эффект ─────────
+
+        private const float KeyDown = 26f, KeySmall = 56f, KeySlim = 48f; // клавиша у эффекта
+        private const float ValueOn = 1.136f;                             // во столько число крупнее у выбранной, сверх роста самой карточки
+
+        /// <summary>Слова держатся наверху и мелко не дробятся: низ карточки весь под рисунком. Строка о том, что он делает, видна у выбранной.</summary>
+        private void LayEffect()
+        {
+            Show(Look.Effect);
+            paint.Dress(Upgrade.Name, Kind);
+            Ink(UiPalette.Cream, UiPalette.Cream, UiPalette.Cream);
+            Color sheet = EffectTone.Of(Upgrade.Name).Sheets[Kind];
+            mark.color = Color.Lerp(sheet, UiPalette.Cream, 0.5f);
+            Size(name, 46f, 30f, Wide - Edge - 22f);
+            Size(whats[0], 22f, 15f, Wide - Edge - 22f);
+            Size(values[0], 44f, 28f, (Wide - Edge - 22f) / ValueOn);
+            foreach (UiShape pip in pips)
+            {
+                pip.enabled = true;
+                pip.Slant = 4f;
+                pip.rectTransform.sizeDelta = new Vector2(25f, 11f);
+                pip.rectTransform.SetParent(upper, false);
+            }
+        }
+
+        /// <summary>Простая: одно слово, строка и число. Ничего, что тянуло бы взгляд.</summary>
+        private void LayCalm(int most)
+        {
+            Show(Look.Calm);
+            Size(name, 42f, 28f, Wide - Edge - 62f);
+            Size(whats[0], 22.5f, 22.5f, Wide - Edge - 24f);
+            whats[0].textWrappingMode = TextWrappingModes.Normal;
+            whats[0].enableAutoSizing = false;
+            Size(values[0], 72f, 34f, Wide - Edge - 20f);
+            name.rectTransform.anchoredPosition = new Vector2(Edge, -70f);
+            whats[0].rectTransform.anchoredPosition = new Vector2(Edge, -106f);
+            values[0].rectTransform.anchoredPosition = new Vector2(Edge - 2f, -262f);
+            for (int i = 0; i < pips.Length; i++)
+            {
+                pips[i].enabled = i < most;
+                pips[i].Slant = 4f;
+                pips[i].rectTransform.sizeDelta = new Vector2(25f, 11f);
+                pips[i].rectTransform.SetParent(lower, false);
+                pips[i].rectTransform.anchoredPosition = new Vector2(Edge + 31f * i, 41f);
+            }
+        }
+
+        private void Show(Look kind)
+        {
+            look = kind;
+            bool effect = kind == Look.Effect, calm = kind == Look.Calm, robot = kind == Look.Robot;
+            paint.gameObject.SetActive(effect);
+            back.gameObject.SetActive(!effect);
+            shadow.gameObject.SetActive(robot);
+            rule.gameObject.SetActive(calm);
+            key.gameObject.SetActive(effect);
+            number.enabled = rarity.enabled = robot;
+            mark.enabled = !robot;
+            if (robot) Ink(UiPalette.Cream, UiPalette.Cream, UiPalette.Cream);
+        }
+
+        private void Ink(Color title, Color line, Color value)
+        {
+            name.color = title;
+            foreach (TextMeshProUGUI what in whats) what.color = line;
+            foreach (TextMeshProUGUI one in values) one.color = value;
+        }
+
+        /// <summary>В одну строку: не влезла — чуть мельче.</summary>
+        private static void Size(TextMeshProUGUI text, float size, float least, float wide)
+        {
+            text.textWrappingMode = TextWrappingModes.NoWrap;
+            text.enableAutoSizing = least < size;
+            text.fontSize = text.fontSizeMax = size;
+            text.fontSizeMin = least;
+            text.rectTransform.sizeDelta = new Vector2(wide, 160f);
+        }
+
+        /// <summary>Эффект срабатывает на карточке: её взяли.</summary>
+        public void Strike()
+        {
+            if (look == Look.Effect) paint.Strike();
+        }
+
+        /// <summary>Оставить половину листа: 0 верхняя, 1 нижняя, −1 вся.</summary>
+        public void Slice(int half, float left = 0f, float right = 0f)
+        {
+            if (look == Look.Effect) paint.Slice(half, left, right);
+        }
+
+        /// <summary>Рисунок живёт и на разлетающихся половинах.</summary>
+        public void Live(float dt)
+        {
+            if (look == Look.Effect) paint.Tick(dt, Grown);
         }
 
         /// <summary>Робот за испытание: его берут, а не качают.</summary>
         public void Fill(int place, PlayerRobots.Gift robot)
         {
             from = gain = 0;
+            Upgrade = null;
             Dress(place, 0, robot.Name, "робот");
             whats[0].text = "Сам";
             values[0].text = robot.Alone;
             whats[1].text = "На ПКМ";
             values[1].text = robot.Volley;
-            Lay(true);
+            Lay();
         }
 
         private void Dress(int place, int kind, string title, string note)
@@ -135,57 +258,42 @@ namespace Musou
             shadow.color = kind == 2 ? UiPalette.Red : UiPalette.Black;
             number.text = place.ToString();
             number.color = UiPalette.Clear(UiPalette.Cream, Ghosts[kind]);
+            mark.text = number.text;
             name.text = title;
             rarity.text = note;
         }
 
-        /// <summary>3 врага, 5 врагов, 21 враг.</summary>
-        private static string Foes(int count)
+        /// <summary>У робота вместо числа слова: они мельче и в две строки.</summary>
+        private void Lay()
         {
-            int tens = count % 100, ones = count % 10;
-            return tens > 10 && tens < 20 || ones == 0 || ones > 4 ? "врагов" : ones == 1 ? "враг" : "врага";
-        }
-
-        /// <summary>У робота вместо числа слова: они мельче и в две строки. Длинное число не переносим, а чуть ужимаем.</summary>
-        private void Lay(bool robot)
-        {
-            key.gameObject.SetActive(!robot);
+            Show(Look.Robot);
+            name.enableAutoSizing = false;
+            name.fontSize = 46f;
+            name.textWrappingMode = TextWrappingModes.Normal;
             foreach (TextMeshProUGUI value in values)
             {
-                value.fontSize = value.fontSizeMax = robot ? 26f : 54f;
-                value.fontSizeMin = robot ? 26f : 30f;
-                value.enableAutoSizing = !robot;
-                value.textWrappingMode = robot ? TextWrappingModes.Normal : TextWrappingModes.NoWrap;
+                value.enableAutoSizing = false;
+                value.fontSize = 26f;
+                value.textWrappingMode = TextWrappingModes.Normal;
+                value.rectTransform.localScale = Vector3.one;
             }
             foreach (TextMeshProUGUI what in whats)
             {
-                what.fontSize = robot ? 22.5f : 24f;
-                what.textWrappingMode = robot ? TextWrappingModes.NoWrap : TextWrappingModes.Normal;
+                what.enableAutoSizing = false;
+                what.fontSize = 22.5f;
+                what.textWrappingMode = TextWrappingModes.NoWrap;
+                what.alpha = 1f;
             }
-            if (robot)
+            name.rectTransform.sizeDelta = whats[0].rectTransform.sizeDelta = values[0].rectTransform.sizeDelta = new Vector2(Room, 160f);
+            name.rectTransform.anchoredPosition = new Vector2(Pad, -74f);
+            float down = 33f + 47f * Height(name);
+            for (int i = 0; i < Lines; i++)
             {
-                name.rectTransform.anchoredPosition = new Vector2(Pad, -74f);
-                float down = 33f + 47f * Height(name);
-                for (int i = 0; i < Lines; i++)
-                {
-                    whats[i].rectTransform.anchoredPosition = new Vector2(Pad, -(down + 40f));
-                    values[i].rectTransform.anchoredPosition = new Vector2(Pad, -(down + 71f));
-                    down += 48f + 31f * Height(values[i]);
-                }
+                whats[i].rectTransform.anchoredPosition = new Vector2(Pad, -(down + 40f));
+                values[i].rectTransform.anchoredPosition = new Vector2(Pad, -(down + 71f));
+                down += 48f + 31f * Height(values[i]);
             }
-            else
-            {
-                // Места постоянные: на соседних карточках всё стоит на одной линии.
-                name.rectTransform.anchoredPosition = new Vector2(Pad, -(KeyTop + KeyTall + 53f));
-                whats[0].rectTransform.anchoredPosition = new Vector2(Pad, -(KeyTop + KeyTall + 87f));
-                values[0].rectTransform.anchoredPosition = new Vector2(Pad, -(KeyTop + KeyTall + 178f));
-            }
-            float rise = rarity.text.Length > 0 ? 81f : 37f;
-            for (int i = 0; i < pips.Length; i++)
-            {
-                pips[i].rectTransform.anchoredPosition = new Vector2(Pad + 39f * i, rise);
-                pips[i].enabled = !robot;
-            }
+            foreach (UiShape pip in pips) pip.enabled = false;
         }
 
         private static int Height(TextMeshProUGUI text)
@@ -227,18 +335,38 @@ namespace Musou
                 Grown = Mathf.Abs((on ? 1f : 0f) - Grown) < 0.004f ? (on ? 1f : 0f) : Mathf.Lerp(Grown, on ? 1f : 0f, 1f - Mathf.Exp(-30f * dt));
             }
             off = away == Vector2.zero ? new Vector2(1300f * (1f - UiKit.Pop(UiKit.Part(clock, delay, Enter), 0.7f)), 0f) : was + away * UiKit.In(UiKit.Part(clock, delay, Leave));
-            float tall = Mathf.Lerp(Tall, TallOn, Grown);
+            float tall = High;
             Box.sizeDelta = new Vector2(Width, tall);
-            Box.anchoredPosition = new Vector2(x + Width * 0.5f, -Mathf.Lerp(Top, TopOn, Grown) - tall * 0.5f) + off;
+            Box.anchoredPosition = new Vector2(x + Width * 0.5f, -Mathf.Lerp(Top, look == Look.Calm ? TopCalm : TopOn, Grown) - tall * 0.5f) + off;
             Fit();
+            Live(dt);
         }
 
         private void Fit()
         {
-            float scale = Mathf.Lerp(1f, WideOn / Wide, Grown);
+            float scale = look == Look.Calm ? 1f : Mathf.Lerp(1f, WideOn / Wide, Grown);
             upper.localScale = lower.localScale = digit.localScale = Vector3.one * scale;
             digit.anchoredPosition = new Vector2(31f, -31f) * scale;
             shadow.rectTransform.anchoredPosition = new Vector2(Shade, -18f) * Grown;
+            if (look == Look.Calm)
+            {
+                // Печать на бумаге: чёрное и красное. Выбранная это залитый лист, и слова на нём кремовые.
+                back.color = Color.Lerp(UiPalette.Cream, UiPalette.Red, Grown);
+                rule.color = UiPalette.Clear(UiPalette.Graphite, 1f - Grown);
+                Ink(Color.Lerp(UiPalette.Graphite, UiPalette.Cream, Grown), Color.Lerp(UiPalette.SoftGraphite, UiPalette.Cream, Grown), Color.Lerp(UiPalette.Red, UiPalette.Cream, Grown));
+                mark.color = UiPalette.Clear(Color.Lerp(UiPalette.Graphite, UiPalette.Cream, Grown), 0.4f);
+                mark.rectTransform.anchoredPosition = new Vector2(Width - 24f, -66f);
+            }
+            if (look != Look.Effect) return;
+            key.anchoredPosition = new Vector2(Edge, -KeyDown);
+            mark.rectTransform.anchoredPosition = new Vector2(Wide - 26f, -(KeyDown + KeySmall * 0.8f));
+            float title = KeyDown + KeySmall + Mathf.Lerp(48f, 52f, Grown), value = title + Mathf.Lerp(53f, 88f, Grown), low = value + Mathf.Lerp(15f, 22f, Grown);
+            name.rectTransform.anchoredPosition = new Vector2(Edge, -title);
+            whats[0].rectTransform.anchoredPosition = new Vector2(Edge, -title - 30f);
+            whats[0].alpha = Mathf.InverseLerp(0.5f, 1f, Grown);
+            values[0].rectTransform.anchoredPosition = new Vector2(Edge, -value);
+            values[0].rectTransform.localScale = Vector3.one * Mathf.Lerp(1f, ValueOn, Grown);
+            for (int i = 0; i < pips.Length; i++) pips[i].rectTransform.anchoredPosition = new Vector2(Edge + 31f * i, -low - 11f);
         }
 
         /// <summary>Что карточка добавит, мигает. ready — уже можно брать.</summary>
@@ -246,7 +374,8 @@ namespace Musou
         {
             group.alpha = ready ? 1f : 0.6f;
             float beat = taken ? 1f : 0.6f + 0.3f * Mathf.Sin(age * 6f);
-            for (int i = 0; i < pips.Length; i++) pips[i].color = UiPalette.Clear(UiPalette.Cream, i < from ? 1f : i < from + gain ? beat : 0.1f);
+            Color ink = look == Look.Calm ? Color.Lerp(UiPalette.Graphite, UiPalette.Cream, Grown) : UiPalette.Cream, fresh = look == Look.Calm ? Color.Lerp(UiPalette.Red, UiPalette.Cream, Grown) : ink;
+            for (int i = 0; i < pips.Length; i++) pips[i].color = i < from ? ink : i < from + gain ? UiPalette.Clear(fresh, beat) : UiPalette.Clear(ink, look == Look.Calm ? 0.18f : 0.14f);
         }
 
         // ───────── Двойник для разруба ─────────
@@ -258,7 +387,7 @@ namespace Musou
             Box.anchorMin = Box.anchorMax = Box.pivot = Vector2.one * 0.5f;
             Box.anchoredPosition = Vector2.zero;
             Grown = grown;
-            Box.sizeDelta = new Vector2(Width, Mathf.Lerp(Tall, TallOn, grown));
+            Box.sizeDelta = new Vector2(Width, High);
             group.alpha = 1f;
             Fit();
             Box.gameObject.SetActive(true);
@@ -266,6 +395,7 @@ namespace Musou
 
         public void Rest(Transform row)
         {
+            Slice(-1);
             Box.gameObject.SetActive(false);
             Box.SetParent(row, false);
             Box.anchorMin = Box.anchorMax = Vector2.up;
@@ -317,6 +447,8 @@ namespace Musou
                 halves[i].gameObject.SetActive(true);
                 cards[i].Lie(halves[i], grown);
                 cards[i].Paint(0f, true, true);
+                cards[i].Slice(i, 0.337f, 0.685f); // та же линия, что у контура половин, но по самому листу
+                cards[i].Strike();
             }
             Step(0f);
         }
@@ -329,6 +461,7 @@ namespace Musou
         {
             clock += dt;
             float u = Mathf.Clamp01(clock / Time), far = UiKit.Out(u) * 0.6f + u * 0.4f, seen = 1f - UiKit.Part(u, 0.7f, 0.3f);
+            foreach (UpgradeCard card in cards) card?.Live(dt);
             Move(0, new Vector2(54f, 90f) * far, -5f * far, seen);
             Move(1, new Vector2(-70f, -190f) * far, 8f * far, seen);
             return u >= 1f;

@@ -11,9 +11,12 @@ namespace Musou.EditorTools
 {
     /// <summary>
     /// Делает из моделей в папке Guises облики обычного врага. Рядом с Имя.fbx должна лежать текстура с тем же именем.
-    /// Для каждой модели: импорт с Humanoid-скелетом, материал, префаб (вариант Enemy.prefab с этой моделью) и строка в EnemyGuises.asset.
+    /// Папка внутри Guises это набор одного уровня: из Guises/Shore собирается набор Guises/Shore/Shore.asset, его и ставят в EnemyCrowd уровня.
+    /// То, что лежит прямо в Guises, идёт в тестовый набор, Resources/EnemyGuises.asset.
+    /// Для каждой модели: импорт с Humanoid-скелетом, материал, префаб (вариант Enemy.prefab с этой моделью) и строка в наборе.
     /// Готовые префабы и доли не трогает, материал на любом шейдере HDRP переодевает в шейдер врагов. Толпу после этого перепекает EnemyCrowdBaker, сам.
-    /// Один раз запускается сам (пока рядом лежит guises.pending.txt), дальше только из меню Musou/Enemy.
+    /// Один раз запускается сам (пока рядом лежит guises.pending.txt), дальше только из меню Musou/Enemy. Строки в этом файле вида
+    /// «путь к сцене = путь к набору» ставят набор в EnemyCrowd этой сцены.
     /// </summary>
     public static class EnemyGuiseSetup
     {
@@ -33,8 +36,11 @@ namespace Musou.EditorTools
             if (EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode) return;
             EditorApplication.update -= WaitAndRun;
             if (!File.Exists(PendingPath)) return;
+            string[] levels = File.ReadAllLines(PendingPath);
             AssetDatabase.DeleteAsset(PendingPath);
             Build();
+            foreach (string[] level in levels.Select(l => l.Split('=')).Where(l => l.Length == 2)) Settle(level[0].Trim(), level[1].Trim());
+            File.WriteAllText(LogPath, Report.ToString());
         }
 
         [MenuItem("Musou/Enemy/Собрать облики из папки Guises")]
@@ -44,20 +50,30 @@ namespace Musou.EditorTools
             try
             {
                 Book();
-                EnemyGuises list = EnemyCrowdBaker.OpenList();
-                bool bare = list.guises.Length == 1; // пока только серая заготовка: с настоящими моделями в толпе ей делать нечего
-                foreach (string path in Directory.GetFiles(EnemyCrowdBaker.GuisesDir, "*.fbx").Select(p => p.Replace('\\', '/')).OrderBy(p => p))
+                bool bare = EnemyCrowdBaker.OpenList().guises.Length == 1; // пока только серая заготовка: с настоящими моделями в толпе ей делать нечего
+                foreach (string path in Directory.GetFiles(EnemyCrowdBaker.GuisesDir, "*.fbx", SearchOption.AllDirectories).Select(p => p.Replace('\\', '/')).OrderBy(p => p, StringComparer.Ordinal))
                 {
-                    string name = Path.GetFileNameWithoutExtension(path);
-                    Avatar avatar = Import(path, Cloth(name));
-                    GameObject prefab = Variant(name, path);
-                    if (list.guises.All(g => g.prefab != prefab)) list.guises = list.guises.Append(new EnemyGuises.Guise { prefab = prefab, share = 1f }).ToArray();
+                    string folder = path.Substring(0, path.LastIndexOf('/')), name = Path.GetFileNameWithoutExtension(path);
+                    Avatar avatar = Import(path, Cloth(folder, name));
+                    GameObject prefab = Variant(folder, name, path);
+                    EnemyGuises set = Set(folder);
+                    if (set.guises.All(g => g.prefab != prefab))
+                    {
+                        set.guises = set.guises.Append(new EnemyGuises.Guise { prefab = prefab, share = 1f }).ToArray();
+                        EditorUtility.SetDirty(set);
+                    }
                     Log(name + ": avatar " + avatar.name + ", prefab " + AssetDatabase.GetAssetPath(prefab));
                 }
-                if (bare && list.guises.Length > 1) list.guises[0].share = 0f;
-                EditorUtility.SetDirty(list);
+                EnemyGuises list = EnemyCrowdBaker.OpenList();
+                if (bare && list.guises.Length > 1)
+                {
+                    list.guises[0].share = 0f;
+                    EditorUtility.SetDirty(list);
+                }
                 AssetDatabase.SaveAssets();
-                Log("OK, " + string.Join(", ", list.guises.Select(g => (g.prefab != null ? g.prefab.name : "-") + " " + g.share)));
+                foreach (EnemyGuises set in EnemyCrowdBaker.Sets())
+                    Log(AssetDatabase.GetAssetPath(set) + ": " + string.Join(", ", set.guises.Select(g => (g.prefab != null ? g.prefab.name : "-") + " " + g.share)));
+                Log("OK");
             }
             catch (Exception e)
             {
@@ -73,6 +89,51 @@ namespace Musou.EditorTools
 
         private static void Log(string line) => Report.AppendLine(line);
 
+        /// <summary>Набор этой папки. Для самой Guises это тестовый набор.</summary>
+        private static EnemyGuises Set(string folder)
+        {
+            if (folder == EnemyCrowdBaker.GuisesDir) return EnemyCrowdBaker.OpenList();
+            string path = folder + "/" + Path.GetFileName(folder) + ".asset";
+            var set = AssetDatabase.LoadAssetAtPath<EnemyGuises>(path);
+            if (set != null) return set;
+            set = ScriptableObject.CreateInstance<EnemyGuises>();
+            AssetDatabase.CreateAsset(set, path);
+            return set;
+        }
+
+        /// <summary>Селит набор на уровень.</summary>
+        private static void Settle(string level, string path)
+        {
+            try
+            {
+                var set = AssetDatabase.LoadAssetAtPath<EnemyGuises>(path);
+                if (set == null) throw new FileNotFoundException("Нет набора врагов", path);
+                Scene scene = SceneManager.GetSceneByPath(level);
+                bool opened = !scene.isLoaded;
+                if (opened) scene = EditorSceneManager.OpenScene(level, OpenSceneMode.Additive);
+                try
+                {
+                    bool hadEdits = scene.isDirty;
+                    EnemyCrowd crowd = scene.GetRootGameObjects().Select(g => g.GetComponentInChildren<EnemyCrowd>(true)).First(c => c != null);
+                    var link = new SerializedObject(crowd);
+                    link.FindProperty("guises").objectReferenceValue = set;
+                    link.ApplyModifiedPropertiesWithoutUndo();
+                    EditorSceneManager.MarkSceneDirty(scene);
+                    // Чужие несохранённые правки сами не сохраняем: это решает автор.
+                    Log(level + ": " + set.name + (hadEdits ? ", в сцене были несохранённые правки, сохраните её сами" : ", saved=" + EditorSceneManager.SaveScene(scene)));
+                }
+                finally
+                {
+                    if (opened) EditorSceneManager.CloseScene(scene, true);
+                }
+            }
+            catch (Exception e)
+            {
+                Log("FAILED " + e);
+                Debug.LogException(e);
+            }
+        }
+
         /// <summary>Файл с ручками вида. Создаётся один раз, дальше его крутят руками.</summary>
         private static void Book()
         {
@@ -81,17 +142,18 @@ namespace Musou.EditorTools
         }
 
         /// <summary>Материал на шейдере врагов: в нём только текстура, все ручки вида общие, в Resources/EnemyFlesh.asset.</summary>
-        private static Material Cloth(string name)
+        private static Material Cloth(string folder, string name)
         {
-            string path = EnemyCrowdBaker.GuisesDir + "/" + name + ".mat";
+            string path = folder + "/" + name + ".mat";
             var ready = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (ready != null && !ready.shader.name.StartsWith("HDRP/")) return ready;
-            string picture = new[] { ".jpg", ".png", ".tga" }.Select(e => EnemyCrowdBaker.GuisesDir + "/" + name + e).FirstOrDefault(File.Exists);
-            if (picture == null) throw new FileNotFoundException("Рядом с моделью нет текстуры", EnemyCrowdBaker.GuisesDir + "/" + name + ".jpg");
+            string picture = new[] { ".jpg", ".png", ".tga" }.Select(e => folder + "/" + name + e).FirstOrDefault(File.Exists);
+            if (picture == null) throw new FileNotFoundException("Рядом с моделью нет текстуры", folder + "/" + name + ".jpg");
             var importer = (TextureImporter)AssetImporter.GetAtPath(picture);
-            if (ready == null && (importer.textureCompression != TextureImporterCompression.CompressedHQ || importer.maxTextureSize != 1024)) // текстуры автора крутит сам автор
+            if (ready == null && importer.textureCompression != TextureImporterCompression.CompressedHQ) // дальше картинки крутит сам автор
             {
-                importer.maxTextureSize = 1024;
+                importer.maxTextureSize = 256; // крупный пиксель: так автор настроил первые облики
+                importer.filterMode = FilterMode.Point;
                 importer.textureCompression = TextureImporterCompression.CompressedHQ;
                 importer.SaveAndReimport();
             }
@@ -138,9 +200,9 @@ namespace Musou.EditorTools
         }
 
         /// <summary>Тот же Enemy.prefab, только модель другая. Поэтому всё, что меняют в Enemy.prefab, доходит и до обликов.</summary>
-        private static GameObject Variant(string name, string model)
+        private static GameObject Variant(string folder, string name, string model)
         {
-            string path = EnemyCrowdBaker.GuisesDir + "/Enemy_" + name + ".prefab";
+            string path = folder + "/Enemy_" + name + ".prefab";
             var ready = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             if (ready != null) return ready;
             Scene bench = EditorSceneManager.NewPreviewScene(); // не в открытой сцене, иначе она станет изменённой

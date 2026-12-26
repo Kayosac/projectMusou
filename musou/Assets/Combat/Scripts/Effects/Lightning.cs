@@ -16,10 +16,11 @@ namespace Musou
         [Header("Вид. Цвет и свет общие с огнём: Resources/Gun")]
         [Tooltip("Толщина разряда в восьми метрах от камеры, м")] public float thick = 0.07f;
         [Tooltip("Насколько выгибается вверх, м")] public float arch = 0.22f;
-        [Tooltip("Сколько секунд по телу ещё бегает ток, когда оно уже падает")] public float after = 0.28f;
+        [Tooltip("Сколько секунд по телу ещё бегает ток, когда оно уже падает")] public float after = 0.18f;
 
         public override string Name => "Молния";
         public override string Line => "Скачет с врага на врага";
+        public override UseGlow Glow => UseGlow.Volt;
 
         internal override Run Make(PlayerEffects owner, Press press, int count) => new Chains(this, owner, press, count);
 

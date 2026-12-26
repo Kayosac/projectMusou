@@ -8,7 +8,9 @@ namespace Musou
     /// <summary>
     /// Куда бежать и сколько осталось. У каждого испытания свой значок: кольцо, которое заполняется вместе с кругом. Вдали он висит над местом
     /// или прилипает к краю экрана, под ним расстояние. Внутри круга встаёт вверху посередине, и в нём видно, сколько осталось убить.
-    /// Когда открылся выход, остаётся один его значок. Над всем этим, вверху посередине, таймер вылазки. Ставит ShoreRun.
+    /// Значок выхода появляется, когда игрок сам увидел ворота, и висит до конца вылазки. Над всем этим, вверху посередине, таймер
+    /// до смертельной орды (после нуля он считает вверх), а рядом с ним ток, который она несёт: пока не взят первый источник, его нет. Под током модули, которые она несёт на базу. Слева от таймера Картограф пишет, далеко ли до полного источника.
+    /// Достался модуль или плата — под таймером на пару секунд встаёт плашка с названием. Ставит ShoreRun.
     /// </summary>
     [DefaultExecutionOrder(1200)] // после камеры
     public sealed class RunHud : MonoBehaviour
@@ -16,6 +18,9 @@ namespace Musou
         // Точки экрана высотой 1080.
         private const float Size = 46f, Big = 92f, Top = 126f, PlateTall = 28f;
         private const float ClockTop = 44f, ClockSize = 44f;
+        private const float CurrentAside = 84f, CurrentSize = 30f; // ток правее таймера
+        private const float LootSize = 23f, LootStep = 32f;        // модули столбиком под ним
+        private const float NewsTop = 205f, NewsTall = 104f, NewsTime = 3f, NewsIn = 0.16f, NewsOut = 0.25f; // плашка о находке
         private static readonly Vector4 Edges = new Vector4(70f, 70f, 104f, 215f); // поля слева, справа, сверху и снизу: внизу плашка уровней
         private static readonly Color Disc = UiPalette.Clear(UiPalette.Graphite, 0.72f), Track = UiPalette.Clear(UiPalette.Cream, 0.22f);
 
@@ -33,8 +38,14 @@ namespace Musou
         private readonly List<Mark> marks = new List<Mark>();
         private ShoreRun run;
         private Mark exit;
-        private TextMeshProUGUI clock;
-        private int shownLeft = -1;
+        private TextMeshProUGUI clock, current, loot, newsName, newsWords;
+        private RectTransform news;
+        private CanvasGroup newsGroup;
+        private int shownLoot, shownFar = -1;
+        private TextMeshProUGUI scout;
+        private float newsAge = NewsTime;
+        private int shownLeft = int.MinValue, shownCurrent;
+        private float gained;
         private RectTransform sheet;
         private Texture2D disc, ring;
         private Sprite discLook, ringLook;
@@ -65,6 +76,94 @@ namespace Musou
             clock.rectTransform.anchorMin = clock.rectTransform.anchorMax = new Vector2(0.5f, 1f);
             clock.rectTransform.sizeDelta = new Vector2(300f, ClockSize * 1.4f);
             clock.rectTransform.anchoredPosition = new Vector2(0f, -ClockTop);
+            current = UiKit.Text(transform, CurrentSize, UiPalette.Cream, TextAlignmentOptions.Left, true);
+            current.name = "Ток";
+            current.rectTransform.anchorMin = current.rectTransform.anchorMax = new Vector2(0.5f, 1f);
+            current.rectTransform.pivot = new Vector2(0f, 0.5f);
+            current.rectTransform.sizeDelta = new Vector2(260f, CurrentSize * 1.4f);
+            current.rectTransform.anchoredPosition = new Vector2(CurrentAside, -ClockTop);
+            current.alpha = 0f;
+            loot = UiKit.Text(transform, LootSize, UiPalette.Cream, TextAlignmentOptions.TopLeft);
+            loot.name = "Модули";
+            loot.rectTransform.anchorMin = loot.rectTransform.anchorMax = new Vector2(0.5f, 1f);
+            loot.rectTransform.pivot = new Vector2(0f, 1f);
+            loot.rectTransform.sizeDelta = new Vector2(300f, 90f);
+            loot.alpha = 0f;
+
+            scout = UiKit.Text(transform, LootSize, UiPalette.Cream, TextAlignmentOptions.Right);
+            scout.name = "Картограф";
+            scout.rectTransform.anchorMin = scout.rectTransform.anchorMax = new Vector2(0.5f, 1f);
+            scout.rectTransform.pivot = new Vector2(1f, 0.5f);
+            scout.rectTransform.sizeDelta = new Vector2(400f, LootSize * 1.4f);
+            scout.rectTransform.anchoredPosition = new Vector2(-CurrentAside, -ClockTop);
+            scout.alpha = 0f;
+
+            news = UiKit.Box("Находка", transform);
+            news.anchorMin = news.anchorMax = new Vector2(0.5f, 1f);
+            newsGroup = news.gameObject.AddComponent<CanvasGroup>();
+            newsGroup.blocksRaycasts = newsGroup.interactable = false;
+            newsGroup.alpha = 0f;
+            UiKit.Stretch(UiShape.Make("Фон", news, UiPalette.Cream).rectTransform);
+            newsName = UiKit.Text(news, 36f, UiPalette.Black, TextAlignmentOptions.Center, true);
+            newsWords = UiKit.Text(news, 23f, UiPalette.Graphite, TextAlignmentOptions.Center);
+            foreach ((TextMeshProUGUI text, float y) in new[] { (newsName, 18f), (newsWords, -26f) })
+            {
+                text.rectTransform.anchorMin = text.rectTransform.anchorMax = Vector2.one * 0.5f;
+                text.rectTransform.sizeDelta = new Vector2(1200f, 50f);
+                text.rectTransform.anchoredPosition = new Vector2(0f, y);
+            }
+        }
+
+        /// <summary>Достался модуль или плата для базы.</summary>
+        public void Tell(string title, string words)
+        {
+            newsName.text = title;
+            newsWords.text = words;
+            news.sizeDelta = new Vector2(Mathf.Max(newsName.preferredWidth, newsWords.preferredWidth) + 72f, NewsTall);
+            news.SetAsLastSibling(); // значки испытаний сделаны позже и легли бы сверху
+            newsAge = 0f;
+        }
+
+        /// <summary>Время игровое: откроется окно с роботами, и плашка его дождётся.</summary>
+        private void News(float dt)
+        {
+            newsAge = run.IsWon ? NewsTime : Mathf.Min(newsAge + dt, NewsTime);
+            float come = Mathf.Clamp01(newsAge / NewsIn), left = Mathf.Clamp01((NewsTime - newsAge) / NewsOut), ease = 1f - (1f - come) * (1f - come);
+            newsGroup.alpha = Mathf.Min(come, left);
+            news.anchoredPosition = new Vector2(0f, -NewsTop + 30f * (1f - ease));
+        }
+
+        /// <summary>Картограф: сколько до ближайшего полного источника. Полных на карте нет — так и пишет.</summary>
+        private void Scout(float dt)
+        {
+            bool shown = run.Scouts && !run.IsWon;
+            scout.alpha = Mathf.MoveTowards(scout.alpha, shown ? 1f : 0f, dt / 0.2f);
+            if (!shown) return;
+            float near = float.PositiveInfinity;
+            foreach (RunSources.Source source in run.Sources.All) if (source.IsFull) near = Mathf.Min(near, Vector3.Distance(run.Hero, source.Heart));
+            int far = float.IsInfinity(near) ? -2 : Mathf.RoundToInt(near / 5f) * 5;
+            if (far == shownFar) return;
+            shownFar = far;
+            scout.text = far == -2 ? "тока здесь нет" : "до тока " + far + "\u00A0м";
+        }
+
+        /// <summary>Что из модулей она несёт. Вышла или погибла — список гаснет.</summary>
+        private void Haul(float dt)
+        {
+            int count = run.Loot != null ? run.Loot.Carried.Count : 0;
+            if (count != shownLoot)
+            {
+                shownLoot = count;
+                if (count > 0)
+                {
+                    var words = new System.Text.StringBuilder();
+                    foreach (BaseBook.Module row in run.Loot.Carried) words.Append(words.Length > 0 ? "\n" : "").Append(row.title);
+                    loot.text = words.ToString();
+                }
+            }
+            loot.alpha = Mathf.MoveTowards(loot.alpha, count > 0 ? 1f : 0f, dt / 0.2f);
+            // Тока ещё нет — встаёт на его место.
+            loot.rectTransform.anchoredPosition = new Vector2(CurrentAside, -ClockTop + Mathf.Lerp(LootSize * 0.62f, -LootStep * 0.62f, current.alpha));
         }
 
         private void OnDestroy()
@@ -154,6 +253,10 @@ namespace Musou
         {
             if (run == null) return;
             Tick();
+            Carry(Mathf.Min(Time.unscaledDeltaTime, 0.05f));
+            Haul(Mathf.Min(Time.unscaledDeltaTime, 0.05f));
+            News(Time.deltaTime);
+            Scout(Mathf.Min(Time.unscaledDeltaTime, 0.05f));
             Camera eye = Camera.main;
             if (eye == null) return;
             float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
@@ -168,17 +271,32 @@ namespace Musou
             }
             // Вблизи ворота видно и так, а значок закрывал бы их.
             float near = Mathf.InverseLerp(10f, 22f, Vector3.Distance(run.Hero, run.ExitAt));
-            Show(exit, eye, run.ExitAt, false, run.IsOpen && !run.IsWon ? near : 0f, 1f, "", dt);
+            Show(exit, eye, run.ExitAt, false, run.ExitSeen && !run.IsWon ? near : 0f, 1f, "", dt);
         }
 
-        /// <summary>Сколько осталось до конца вылазки. Ноль появляется ровно тогда, когда она кончилась.</summary>
+        /// <summary>Сколько осталось до смертельной орды. Пришла — сколько игрок под ней держится: +0:12.</summary>
         private void Tick()
         {
-            clock.enabled = run.Limit > 0f;
             int left = Mathf.CeilToInt(run.TimeLeft);
             if (left == shownLeft) return;
             shownLeft = left;
-            clock.text = $"<mspace=0.6em>{left / 60}</mspace>:<mspace=0.6em>{left % 60:00}</mspace>"; // цифры одной ширины, иначе строка дрожит
+            int whole = Mathf.Abs(left);
+            clock.text = $"{(left > 0 ? "" : "+")}<mspace=0.6em>{whole / 60}</mspace>:<mspace=0.6em>{whole % 60:00}</mspace>"; // цифры одной ширины, иначе строка дрожит
+        }
+
+        /// <summary>Сколько тока она несёт. На каждом взятом источнике вздрагивает, а когда нести нечего, гаснет.</summary>
+        private void Carry(float dt)
+        {
+            int carried = run.Sources.Carried;
+            if (carried != shownCurrent)
+            {
+                if (carried > shownCurrent) gained = 1f;
+                shownCurrent = carried;
+                if (carried > 0) current.text = "ток\u00A0" + carried;
+            }
+            gained = Mathf.MoveTowards(gained, 0f, dt / 0.35f);
+            current.alpha = Mathf.MoveTowards(current.alpha, carried > 0 ? 1f : 0f, dt / 0.2f);
+            current.rectTransform.localScale = Vector3.one * (1f + 0.35f * gained * gained);
         }
 
         private void Show(Mark mark, Camera eye, Vector3 at, bool here, float shown, float share, string left, float dt)

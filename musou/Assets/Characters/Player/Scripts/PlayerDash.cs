@@ -59,6 +59,12 @@ namespace Musou
         public Vector3 Exit => stops ? Vector3.zero : Way * ends;
         /// <summary>Сколько длится: выход в бег короче, занос дольше.</summary>
         private float Whole => stops ? Choose + Skid : Length;
+        /// <summary>«Перекат»: катится на столько метров дальше. Ставит PlayerPerks. Сквозь врага путь прежний: за его спиной встаёт там же.</summary>
+        public float Farther { get; set; }
+        /// <summary>«Вязкий миг»: после «Сквозь» мир вязнет на столько секунд дольше. Ставит PlayerPerks.</summary>
+        public float Longer { get; set; }
+        /// <summary>От чьего удара уходит этим перекатом. Пусто — просто катится.</summary>
+        public EnemyBody Striker { get; private set; }
         /// <summary>Начался перекат.</summary>
         public event Action Dashed;
         /// <summary>«Сквозь» удался, увернулась от этого врага. Приходит после Dashed. Часть материальности возвращает PlayerVitals.</summary>
@@ -107,7 +113,7 @@ namespace Musou
             Leads = true;
             stops = touched = planted = false;
 
-            EnemyBody striker = FindStriker();
+            EnemyBody striker = Striker = FindStriker();
             Vector3 wish = player.Wish, to = striker != null ? striker.transform.position - transform.position : Vector3.zero;
             to.y = 0f;
             through = striker != null && (wish == Vector3.zero || Vector3.Angle(wish, to) <= aim);
@@ -125,7 +131,7 @@ namespace Musou
             DustFx.Kick(transform.position, Way * 16f, 1f);
             Dashed?.Invoke();
             if (striker == null) return;
-            WorldTime.Slow(slow, Length + slowHold.x, slowHold.y);
+            WorldTime.Slow(slow, Length + slowHold.x + Longer, slowHold.y);
             if (combat != null) combat.OfferReply(Length + reply, striker);
             Slipped?.Invoke(striker);
         }
@@ -135,7 +141,7 @@ namespace Musou
             bool steers = heading != Vector3.zero;
             Way = steers ? heading : transform.forward;
             ends = steers ? player.Pace : 0f;
-            Rush(steers ? ahead : fromRest);
+            Rush((steers ? ahead : fromRest) + Farther);
         }
 
         /// <summary>Враг, чей удар вот-вот придётся по героине. Если таких несколько, тот, кто ударит раньше.</summary>

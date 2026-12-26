@@ -89,6 +89,10 @@ float4 FleshSpot(float seed, uint n)
     return float4(at, size);
 }
 
+#ifdef FLESH_ROT
+static float FleshCalm = 0.0; // труп: 1 — нарыв спал и больше не надувается, стрелять по нему уже незачем
+#endif
+
 // Нарыв: у некоторых врагов один нарост время от времени надувается, и тогда по нему можно попасть из прицела.
 // По этой же арифметике попадание считает EnemyBoil.cs. Менять только вместе.
 // xyz середина в позе покоя, w нынешний радиус, 0 — нарыва нет или он спал, тогда враг выглядит как все. full: 0 спал, 1 надулся.
@@ -106,6 +110,9 @@ float4 FleshBoilOf(float seed, out float full)
     float now = _FleshMoment.y > 0.0 ? floor(_FleshMoment.x * _FleshMoment.y + frac(abs(seed) * 91.7)) / _FleshMoment.y : _FleshMoment.x;
     float t = frac(now / _FleshBoil.z + a.y) * _FleshBoil.z;
     full = smoothstep(0.0, 0.9, t) * (1.0 - smoothstep(0.9 + _FleshBoil.w, 1.4 + _FleshBoil.w, t));
+#ifdef FLESH_ROT
+    full *= 1.0 - FleshCalm;
+#endif
     if (seed < 0.0) full = 1.0; // лопнул: дыра остаётся навсегда
     return float4(at, _FleshBoil.y * lerp(0.85, 1.15, a.z) * full);
 }
@@ -321,31 +328,192 @@ float3 FleshColor(float3 cloth, FleshSkin skin, float3 p, float seed, float rise
     return lerp(color, lerp(_FleshMid.rgb, _FleshHot.rgb, 0.35 * skin.glow) * self.tint * (0.35 + 0.65 * light), saturate(skin.vein) * (1.0 - skin.lump));
 }
 
+// Бомба пухнет. Сначала шаром надувается живот, потом по всему телу один за другим выскакивают волдыри: рывком, с перелётом, и дрожат.
+struct FleshPuff
+{
+    float height;  // насколько выпирает, доли роста
+    float3 slope;  // наклон этой высоты по месту на теле
+    float dome;    // 1 на макушке волдыря, 0 на краю и вне его
+    float edge;    // 1 в складке вокруг волдыря
+    float lamp;    // сила накала этого волдыря, у каждого своя
+};
+
+static const float4 FleshSores[10] = // xyz место в позе покоя, w радиус
+{
+    float4(0.050, 0.625, 0.080, 0.085), float4(-0.065, 0.735, 0.060, 0.062), float4(0.110, 0.815, 0.000, 0.066), float4(-0.045, 0.640, -0.085, 0.080), float4(0.060, 0.755, -0.060, 0.060),
+    float4(-0.165, 0.790, 0.000, 0.052), float4(0.030, 0.930, 0.030, 0.055), float4(-0.070, 0.440, 0.035, 0.062), float4(0.075, 0.330, 0.020, 0.052), float4(0.260, 0.790, 0.000, 0.042)
+};
+
+FleshPuff FleshPuffAt(float3 p, float seed, float4 puff)
+{
+    FleshPuff o;
+    o.dome = 0.0; o.edge = 0.0; o.lamp = 0.0;
+    float ripe = puff.x, flip = FleshLuck(seed, 60u).x < 0.5 ? -1.0 : 1.0;
+    // Живот.
+    float3 wide = float3(1.0, 0.85, 1.0), q = (p - float3(0.0, 0.64, 0.0)) * wide;
+    float in_ = saturate(1.0 - dot(q, q) / 0.0441), full = 0.068 * smoothstep(0.0, 0.85, ripe) * (0.92 + 0.16 * puff.y);
+    o.height = full * in_ * in_ * (3.0 - 2.0 * in_);
+    o.slope = q * wide * (-full * 6.0 * in_ * (1.0 - in_) * 2.0 / 0.0441);
+    // Волдыри.
+    float best = 0.0, second = 0.0;
+    float3 lean = float3(0.0, 0.0, 0.0);
+    for (int i = 0; i < 10; i++)
+    {
+        float3 luck = FleshLuck(seed, 61u + uint(i));
+        float t = saturate((ripe - 0.06 - 0.066 * float(i)) / 0.26);
+        float size = FleshSores[i].w * (0.75 + 0.5 * luck.x) * (1.0 - exp(-6.0 * t) * cos(10.0 * t)) * (1.0 + 0.10 * (puff.y - 0.5) * (luck.y < 0.5 ? -1.0 : 1.0));
+        if (t <= 0.0 || size < 0.002) continue;
+        float3 d = p - FleshSores[i].xyz * float3(flip, 1.0, 1.0) - (luck - 0.5) * 0.03;
+        float near = 1.0 - dot(d, d) / (size * size);
+        o.edge = max(o.edge, smoothstep(-0.35, 0.0, near) * (1.0 - smoothstep(0.0, 0.18, near)));
+        if (near <= 0.0) continue;
+        float high = size * sqrt(near) * 0.85;
+        if (high > best)
+        {
+            second = best;
+            best = high;
+            lean = d * (-0.7225 / max(high, size * 0.35));
+            o.dome = near;
+            o.lamp = 0.55 + 0.45 * (luck.y < 0.5 ? puff.y : 1.0 - puff.y);
+        }
+        else second = max(second, high);
+    }
+    o.edge = max(o.edge, second > 0.0 ? smoothstep(0.012, 0.0, best - second) : 0.0);
+    o.height = (o.height + best) * puff.z;
+    o.slope = (o.slope + lean) * puff.z;
+    return o;
+}
+
 // Ток и жар на теле. shock: x ток, y жар изнутри, z побелело, w номер рисунка.
-// Ток: тело синеет, край горит, по нему бегут белые трещины, на каждом рисунке новые. Жар: идёт из груди и пробивается сквозь трещины.
-float3 FleshShock(float3 color, float4 shock, float3 p, float seed, float facing, float3 white, float3 volt, float3 fire)
+// Ток: тело темнеет до силуэта, горит только край, на каждом рисунке с другой силой. Сами разряды по телу рисует GunSim.
+// Жар: идёт из груди и расползается к рукам и ногам. Середина накалена, к краям тела остывает, поэтому видно, что светит изнутри.
+float3 FleshShock(float3 color, float4 shock, FleshPuff puff, float3 p, float seed, float facing, float3 white, float3 volt, float3 fire)
 {
     float edge = 1.0 - saturate(facing);
     FLESH_BRANCH if (shock.x > 0.0)
     {
-        float3 luck = FleshLuck(seed, uint(shock.w) + 40u);
-        float4 a = FleshNoise(p * 9.0 + luck * 60.0);
-        float crack = abs(a.x) / max(length(a.yzw) * 0.35, 0.25);
-        float vein = smoothstep(0.16, 0.05, crack), power = shock.x * (0.7 + 0.3 * luck.x);
-        color = lerp(color, volt * (0.10 + 0.75 * edge * edge), 0.85 * power);
-        color = lerp(color, white * 0.7, vein * power);
+        float power = shock.x * (0.55 + 0.45 * FleshLuck(seed, uint(shock.w) + 40u).x);
+        color = lerp(color, color * 0.35 + volt * 0.10, power);
+        color += (volt * (0.9 * edge * edge) + white * (0.35 * pow(edge, 5.0))) * power;
     }
     FLESH_BRANCH if (shock.y > 0.0)
     {
         float far = length((p - float3(0.0, 0.70, 0.0)) * float3(1.0, 0.8, 1.0));
-        float4 a = FleshNoise(p * 13.0 + FleshLuck(seed, 41u) * 60.0);
-        float vein = smoothstep(0.22, 0.02, abs(a.x) / max(length(a.yzw) * 0.35, 0.25));
-        float reach = saturate(1.0 - far / lerp(0.16, 0.85, shock.y)); // расползается от груди к рукам и ногам
-        float heat = shock.y * reach;
-        color = lerp(color, fire * (0.25 + 0.95 * heat) * (0.45 + 0.55 * saturate(facing)), saturate(heat * 1.7));
-        color += (fire * 1.3 + white * 0.25) * (vein * saturate(reach * 2.0) * shock.y);
+        float heat = shock.y * smoothstep(1.0, 0.0, far / lerp(0.18, 0.95, shock.y)), core = heat * saturate(facing);
+        color = color * (1.0 - 0.75 * heat) + fire * (heat * (0.14 + 0.85 * core) * (0.55 + 0.75 * shock.y * shock.y)) + white * (0.07 * core * core * core);
+        // Волдырь просвечивает: макушка тонкая и горит, к краю темнеет, вокруг тонкая тёмно-красная складка.
+        color = lerp(color, fire * (0.10 + 1.7 * puff.lamp * puff.dome * puff.dome * (0.35 + 0.65 * saturate(facing))) + white * (0.22 * pow(puff.dome, 6.0) * puff.lamp), smoothstep(0.0, 0.12, puff.dome));
+        color = lerp(color, fire * 0.05, 0.7 * puff.edge);
         color = lerp(color, white * 0.8, shock.z);
     }
     return color;
+}
+
+// Обгорает. Огонь начинает с груди и ползёт к рукам, ногам и голове: впереди раскалённая кромка, за ней чёрное, и в чёрном тлеют пятна.
+// burn: 0…1 чернота ползёт, дальше тело чёрное, а пятна тлеют и к тройке почти гаснут.
+float3 FleshChar(float3 color, float burn, float3 p, float seed, float picture, float facing, float3 white, float3 fire)
+{
+    float3 shift = FleshLuck(seed, 45u) * 60.0;
+    float4 rag = FleshNoise(p * 14.0 + shift);
+    float far = length((p - float3(0.0, 0.72, 0.03)) * float3(1.0, 0.8, 1.0)) + rag.x * 0.05;
+    float front = burn * 0.85 - 0.04 - far; // больше нуля — уже прошло
+    float eaten = smoothstep(0.0, 0.05, front), lip = smoothstep(-0.05, 0.0, front) * smoothstep(0.05, 0.0, front);
+    // Тлеющие пятна дышат: на каждом рисунке чуть другие.
+    float ember = FleshNoise(p * 21.0 + shift.zxy + picture * 0.13).x * 0.65 + rag.x * 0.35;
+    float glow = smoothstep(0.18, 0.55, ember) * eaten * lerp(1.0, 0.22, smoothstep(1.2, 3.0, burn));
+    color = lerp(color, color * 0.07 + fire * 0.012, eaten);
+    color += fire * (glow * 1.1 * (0.4 + 0.6 * saturate(facing))) + fire * (0.9 * lip);
+    return color;
+}
+
+// Лёд. Гладкая толстая глазурь: наплывы, у ступней намёрзло, с рук и подбородка висят сосульки. Граней на теле нет нарочно: форма гладкая, и свет это выдаёт.
+// Настоящие сколы появляются, только когда он разбивается, см. IceBreak.shader.
+struct FleshFrost
+{
+    float height; // толщина льда, доли роста
+    float3 slope; // наклон этой толщины по месту на теле
+    float on;     // 1 — здесь уже лёд
+    float lip;    // только что схватилось
+};
+
+// down — насколько поверхность смотрит вниз: там висят сосульки.
+FleshFrost FleshIceAt(float3 p, float seed, float cold, float down)
+{
+    FleshFrost o;
+    float3 shift = FleshLuck(seed, 70u) * 90.0;
+    float4 wave = FleshNoise(p * 8.0 + shift), drip = FleshNoise(p * float3(30.0, 9.0, 30.0) + shift.zxy);
+    float front = cold * 1.30 - p.y - 0.10 * (0.5 + 0.5 * wave.x), grown = smoothstep(0.0, 0.16, front); // от ног к голове
+    o.on = smoothstep(0.0, 0.03, front);
+    o.lip = o.on * smoothstep(0.14, 0.02, front);
+    float hang = saturate(drip.x * 1.5 - 0.15) * down;
+    o.height = (0.011 + 0.006 * wave.x + 0.055 * hang * hang + 0.022 * smoothstep(0.10, 0.0, p.y)) * grown;
+    o.slope = wave.yzw * (8.0 * 0.006 * grown);
+    return o;
+}
+
+// Что видно внутри льда. Луч преломляется на поверхности и идёт вглубь, по дороге встречает изогнутые трещины: это поверхности, на которых шум равен нулю.
+// Поэтому у них есть настоящая глубина: они сдвигаются относительно тела, когда смотришь сбоку, и вспыхивают, когда поймают свет.
+// q — место в метрах, едет вместе с телом. x трещины, y муть.
+float2 IceInside(float3 q, float3 N, float3 V)
+{
+    float3 ray = refract(-V, N, 0.76), half_ = normalize(V + float3(0.25, 0.9, 0.1));
+    float4 last = FleshNoise(q * 8.0);
+    float veil = 0.0, milk = 0.0;
+    for (int i = 1; i <= 5; i++)
+    {
+        float t = 0.034 * float(i);
+        float4 next = FleshNoise((q + ray * t) * 8.0);
+        if (last.x * next.x < 0.0)
+        {
+            float u = last.x / (last.x - next.x), deep = t - 0.034 * (1.0 - u);
+            float3 side = normalize(lerp(last.yzw, next.yzw, u) + 0.0001);
+            float edge = 1.0 - abs(dot(side, ray)), patch_ = smoothstep(-0.25, 0.35, FleshNoise((q + ray * deep) * 5.0 + 31.7).x);
+            veil += (0.10 + 0.9 * edge * edge + 1.1 * pow(abs(dot(side, half_)), 14.0)) * patch_ * exp(-deep * 9.0) * (1.0 - saturate(veil));
+        }
+        milk += saturate(next.x * 0.9 + 0.1) * exp(-t * 14.0);
+        last = next;
+    }
+    return float2(veil, milk * 0.3);
+}
+
+// Лёд поверх color. N — его поверхность, V — на камеру; Nin и Vin — то же в осях, в которых задано q (у куска они повёрнуты вместе с ним).
+float3 IceOver(float3 color, float3 N, float3 V, float3 q, float3 Nin, float3 Vin, float snow, float3 white, float3 ice)
+{
+    float facing = saturate(dot(N, V)), up = N.y * 0.5 + 0.5;
+    float path = min(0.045 / max(facing, 0.12), 0.24); // сквозь сколько льда смотрим, м: у края тела намного больше
+    float2 inside = IceInside(q, Nin, Vin);
+    float3 through = exp(-float3(15.0, 4.2, 1.7) * path);
+    float3 body = color * 0.62 * through + ice * ((1.0 - exp(-path * 7.0)) * (0.05 + 0.16 * up * up) + 0.10 * inside.y * up);
+    body += (ice * 0.22 + white * 0.13) * inside.x * (0.35 + 0.65 * up);
+    // Небо отражается сильнее у края, а верхний свет ложится чётким мокрым бликом.
+    float3 mirror = reflect(-V, N);
+    float fresnel = 0.03 + 0.97 * pow(1.0 - facing, 4.0), gloss = smoothstep(0.86, 0.90, dot(mirror, normalize(float3(0.35, 0.92, 0.10))));
+    body = lerp(body, ice * 0.10 + white * (0.02 + 0.17 * smoothstep(-0.2, 0.8, mirror.y)), fresnel * 0.8);
+    body += white * (0.20 * gloss);
+    // Иней лежит сверху: матовый, внутрь сквозь него не видно.
+    return lerp(body, ice * 0.10 + white * (0.05 + 0.13 * up), snow);
+}
+
+float3 FleshIced(float3 color, FleshFrost frost, float3 p, float seed, float3 N, float3 V, float3 q, float3 white, float3 ice)
+{
+    float grain = FleshNoise(p * 26.0 + FleshLuck(seed, 71u) * 50.0).x;
+    float snow = smoothstep(0.62, 0.95, N.y + 0.28 * grain) * 0.75;
+    return lerp(color, IceOver(color, N, V, q, N, V, snow, white, ice) + (white * 0.06 + ice * 0.25) * frost.lip, frost.on);
+}
+
+// Мятеж. От груди расходится другой цвет: одежда гаснет, а всё, что на нём наросло, загорается цветом мятежа вместо красного.
+float3 FleshTurn(float3 color, FleshSkin skin, float3 p, float seed, float turn, float facing, float3 white, float3 riot, out float turned)
+{
+    float rag = FleshNoise(p * 14.0 + FleshLuck(seed, 47u) * 60.0).x;
+    float front = turn * 0.90 - 0.04 - length((p - float3(0.0, 0.72, 0.03)) * float3(1.0, 0.8, 1.0)) - rag * 0.05;
+    turned = smoothstep(0.0, 0.05, front);
+    float lip = smoothstep(-0.05, 0.0, front) * smoothstep(0.08, 0.0, front) * step(turn, 0.999), edge = 1.0 - saturate(facing);
+    float grey = dot(color, float3(0.30, 0.55, 0.15)), grown = saturate(max(skin.lump, skin.vein));
+    // Тело гаснет почти до силуэта, а в груди горит: заросших слегка видно не хуже, чем заросших целиком.
+    float3 q = (p - float3(0.0, 0.70, 0.02)) * float3(1.0, 0.75, 1.0);
+    float heart = exp(-dot(q, q) * 130.0) * saturate(facing) * (0.75 + 0.25 * skin.glow) * (0.65 + 0.7 * smoothstep(-0.35, 0.45, rag));
+    float3 body = lerp(float3(grey, grey, grey), color, 0.4) * 0.12 + riot * (0.004 + 0.22 * edge * edge * edge * edge + 0.42 * heart * heart) + white * (0.04 * heart * heart);
+    float3 meat = riot * (0.12 + 1.7 * saturate(grey * 1.7) * (0.45 + 0.55 * skin.dome)) + white * (0.12 * pow(saturate(skin.dome), 5.0) * saturate(facing));
+    return lerp(color, lerp(body, meat * (1.0 - 0.85 * skin.dark), grown), turned) + (riot * 0.9 + white * 0.12) * lip;
 }
 #endif

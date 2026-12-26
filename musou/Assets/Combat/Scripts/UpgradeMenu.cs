@@ -121,6 +121,7 @@ namespace Musou
             list = EffectList.Make(transform, upgrades, input);
             for (int i = 0; i < cuts.Length; i++) cuts[i] = new CardCut(cut.Debris);
             for (int i = 0; i < 7; i++) spare.Push(new UpgradeCard(cut.Row, upgrades.Most)); // заранее, чтобы окно открылось без рывка
+            CardPaint.Warm();
             cut.Hide();
 
             shown = upgrades.Level + upgrades.Share;
@@ -403,14 +404,16 @@ namespace Musou
 
         private void Draw(float dt)
         {
+            CardPaint.Aim(input.Pointer);
+            build.Hint(cards.Count > 0 && on < cards.Count ? cards[on].Upgrade : null);
             float wide = Between * Mathf.Max(cards.Count - 1, 0);
-            for (int i = 0; i < cards.Count; i++) wide += cards[i].Width + (i < cards.Count - 1 ? UpgradeCard.Shade * cards[i].Grown : 0f);
+            for (int i = 0; i < cards.Count; i++) wide += cards[i].Width + (i < cards.Count - 1 ? cards[i].Side : 0f);
             float from = First + Mathf.Max(Band - wide, 0f) * 0.5f * (cards.Count < 3 ? 1f : 0f); // двоих роботов ставим посередине
             for (int i = 0; i < cards.Count; i++)
             {
                 cards[i].Step(dt, from, i == on);
                 cards[i].Paint(age, i == taken, age >= guard || guard < GuardGift);
-                from += cards[i].Width + Between + UpgradeCard.Shade * cards[i].Grown; // у крупной справа тень, соседке нужно место
+                from += cards[i].Width + Between + cards[i].Side; // у крупной справа тень, соседке нужно место
                 if (i == on) cards[i].Box.SetAsLastSibling();
             }
             for (int i = gone.Count - 1; i >= 0; i--)

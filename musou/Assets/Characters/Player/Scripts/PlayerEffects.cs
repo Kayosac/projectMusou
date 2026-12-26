@@ -33,6 +33,13 @@ namespace Musou
         [SerializeField] private Fire fire = new Fire();
         [SerializeField] private Bomb bomb = new Bomb();
         [SerializeField] private Cannonball cannonball = new Cannonball();
+        [SerializeField] private Mutiny mutiny = new Mutiny();
+        [SerializeField] private Petals petals = new Petals();
+
+        [Header("Пассивные: работают сами, без кнопки")]
+        [SerializeField] private Spikes spikes = new Spikes();
+        [SerializeField] private Echo echo = new Echo();
+        [SerializeField] private Mines mines = new Mines();
 
         private const float PathStep = 0.4f; // м между точками, по которым запоминаем путь переката
         private const float Leap = 5f;       // дальше этого за кадр не бегают: героиню перенесло
@@ -51,36 +58,49 @@ namespace Musou
         private readonly List<Cast> casts = new List<Cast>();
         private readonly List<Vector3> path = new List<Vector3>();
         private List<Effect> all;
+        private List<Passive> passives;
         private EffectView view;
         private PlayerUpgrades upgrades;
         private PlayerController player;
         private PlayerDash dash;
+        private PlayerCombat combat;
         private PlayerVitals vitals;
         private EnemyCrowd crowd;
         private ShoreSpace space;
-        private bool rolling, planted;
+        private bool rolling, planted, slipped; // slipped — этот перекат был «Сквозь»
+        private float rolled; // когда начала катиться
         private int left, turn;
 
-        /// <summary>Все эффекты по порядку.</summary>
-        public IReadOnlyList<Effect> All
+        /// <summary>Все эффекты для кнопок, по порядку.</summary>
+        public IReadOnlyList<Effect> All => all ??= Fields<Effect>();
+        /// <summary>Все пассивные.</summary>
+        public IReadOnlyList<Passive> Passives => passives ??= Fields<Passive>();
+
+        private List<T> Fields<T>() where T : class
         {
-            get
-            {
-                if (all != null) return all;
-                all = new List<Effect>();
-                foreach (FieldInfo field in GetType().GetFields(BindingFlags.Instance | BindingFlags.NonPublic))
-                    if (typeof(Effect).IsAssignableFrom(field.FieldType)) all.Add((Effect)field.GetValue(this));
-                return all;
-            }
+            var found = new List<T>();
+            foreach (FieldInfo field in GetType().GetFields(BindingFlags.Instance | BindingFlags.NonPublic))
+                if (typeof(T).IsAssignableFrom(field.FieldType)) found.Add((T)field.GetValue(this));
+            return found;
         }
 
         public EffectView View => view;
+        /// <summary>Призраки для эха. Пусто, пока его ни разу не брали.</summary>
+        public HeroGhosts Ghosts { get; private set; }
+        /// <summary>Часы эффектов: секунды мира, на паузе стоят.</summary>
+        public float Clock { get; private set; }
+        /// <summary>Часы героини: мир может вязнуть, а она нет. На паузе стоят тоже.</summary>
+        public float Beat { get; private set; }
         /// <summary>Сколько нажатий ещё доигрывают свои эффекты.</summary>
         public int Playing => casts.Count;
         /// <summary>Эффект закончил: какой кнопки, какой и скольких зацепил.</summary>
         public event Action<PressKey, Effect, int> Ended;
+        /// <summary>Пассивный отработал раз и столько зацепил врагов (минирование — убило), а эхо столько повторило нажатий.</summary>
+        public event Action<Passive, int> Worked;
 
-        /// <summary>Сколько врагов цепляет одно нажатие этой кнопки. На нулевом уровне никого.</summary>
+        internal void Report(Passive passive, int taken) => Worked?.Invoke(passive, taken);
+
+        /// <summary>Сколько врагов цепляет одно нажатие этой кнопки по таблице, без карточек «Канонада» и «Цепкость». На нулевом уровне никого.</summary>
         public int Count(Effect effect, PressKey key, int level)
         {
             if (level <= 0) return 0;
@@ -88,23 +108,53 @@ namespace Musou
             return Mathf.CeilToInt(row[Mathf.Min(level, row.Length) - 1] * effect.Share - 0.001f);
         }
 
+        /// <summary>То же вместе со второй карточкой: каждый добавленный ею снаряд это ещё одно число из строки ЛКМ.</summary>
+        /// <param name="row">Из какой строки таблицы брать число: у робота это ЛКМ, хотя эффекты у него с ПКМ.</param>
+        public int Count(Effect effect, PressKey key, PressKey row, int level, int extra)
+        {
+            if (level <= 0) return 0;
+            int added = effect.Extra != null ? effect.Extra.Many(key, extra) - effect.Extra.Many(key, 0) : 0;
+            return Count(effect, row, level) + added * Count(effect, PressKey.Attack, level) + Grip;
+        }
+
+        /// <summary>«Цепкость»: столько врагов сверх таблицы цепляет каждый эффект за одно срабатывание. Ставит PlayerPerks.</summary>
+        public int Grip { get; set; }
+
         // ───────── Нажатие ─────────
 
         /// <summary>Нажатие кого-то достало. Звать до урона: бомбе нужно тело, которое ещё не разрубили.</summary>
-        public void Begin(Press press)
+        public void Begin(Press press) => Begin(press, true);
+
+        /// <param name="counts">Узнают ли о нём пассивные: сам перекат «Сквозь» эхо не повторяет.</param>
+        private void Begin(Press press, bool counts)
         {
-            if (vitals != null && vitals.IsDead) return;
+            Follow();
+            if (!press.IsRobot) press.From = transform.position;
+            if (!press.IsRobot && counts && Lives)
+                foreach (PlayerUpgrades.Upgrade upgrade in upgrades.Passives)
+                    if (upgrade.Level > 0) upgrade.Passive.Pressed(this, press);
+            Repeat(press);
+        }
+
+        private bool Lives => vitals == null || !vitals.IsDead;
+
+        /// <summary>Запускает эффекты кнопки, и только: пассивные о нажатии не узнают. Так эхо повторяет нажатия, а само себя нет.</summary>
+        internal void Repeat(Press press)
+        {
+            if (!Lives) return;
             Cast cast = null;
             foreach (PlayerUpgrades.Upgrade upgrade in upgrades.All)
             {
                 if (upgrade.Key != press.Key || upgrade.Level <= 0) continue;
                 cast ??= new Cast { Key = press.Key };
-                cast.Runs.Add(upgrade.Effect.Make(this, press, upgrade.CountAt(upgrade.Level)));
+                int extra = upgrade.Extra != null ? upgrade.Extra.Level : 0;
+                Run run = upgrade.Effect.Make(this, press, Count(upgrade.Effect, press.Key, press.Row, upgrade.Level, extra));
+                if (upgrade.Extra != null) run.Many = upgrade.Effect.Extra.Many(press.Key, extra);
+                cast.Runs.Add(run);
                 cast.Of.Add(upgrade.Effect);
                 cast.Turns.Add(Turn.Waits);
             }
             if (cast == null) return;
-            Follow();
             foreach (Run run in cast.Runs) run.Hold();
             casts.Add(cast);
         }
@@ -113,19 +163,35 @@ namespace Musou
         {
             if (rolling) Roll();
             rolling = true;
-            planted = false;
+            planted = slipped = false;
+            rolled = Beat;
             path.Clear();
             path.Add(transform.position);
         }
 
         private void OnPlanted() => planted = true;
 
+        private void OnSlipped(EnemyBody striker)
+        {
+            slipped = true;
+            if (!Lives) return;
+            foreach (PlayerUpgrades.Upgrade upgrade in upgrades.Passives) upgrade.Passive.Slipped(this, upgrade.CountAt(upgrade.Level));
+        }
+
+        private void OnContacted(string name, int index, int victims)
+        {
+            // Это не касания: катана прилетела или застряла, тишина перед щелчком, чужой нарыв.
+            if (name == "Katana_Stuck" || name == "Katana_Home" || name == "Draft_Hush" || name == "Boil_Burst") return;
+            foreach (PlayerUpgrades.Upgrade upgrade in upgrades.Passives)
+                if (upgrade.Level > 0) upgrade.Passive.Touched(this, victims);
+        }
+
         /// <summary>Перекатилась: эффект расходится вдоль всего пути.</summary>
         private void Roll()
         {
             rolling = false;
             path.Add(transform.position);
-            Begin(new Press(path.ToArray(), dash.Way));
+            Begin(new Press(path.ToArray(), dash.Way) { Took = Beat - rolled }, !slipped);
         }
 
         private void OnLanded(Vector3 at) => Begin(new Press(PressKey.Jump, at, transform.forward, null));
@@ -136,7 +202,10 @@ namespace Musou
         {
             float dt = WorldTime.DeltaTime;
             if (dt <= 0f) return; // пауза: открыто окно
+            Clock += dt;
+            Beat += Time.deltaTime;
             view.Begin();
+            Haunt();
             if (rolling)
             {
                 Vector3 step = transform.position - path[path.Count - 1];
@@ -150,6 +219,11 @@ namespace Musou
             turn = count > 0 ? (turn + 1) % count : 0;
             for (int i = 0; i < count && casts.Count == count; i++) Play(casts[(turn + i) % count], dt);
             casts.RemoveAll(c => c.Turns.TrueForAll(t => t == Turn.Done));
+            foreach (PlayerUpgrades.Upgrade upgrade in upgrades.Passives)
+            {
+                upgrade.Passive.Level = upgrade.Level;
+                upgrade.Passive.Step(this, Lives ? upgrade.CountAt(upgrade.Level) : 0, dt);
+            }
         }
 
         private void Play(Cast cast, float dt)
@@ -184,7 +258,25 @@ namespace Musou
         private void LateUpdate()
         {
             float dt = WorldTime.DeltaTime;
-            if (dt > 0f) view.Draw(dt);
+            if (dt <= 0f) return;
+            view.Draw(dt);
+            Ghosts?.Stand();
+        }
+
+        /// <summary>Пока эхо взято, помним её последние движения.</summary>
+        private void Haunt()
+        {
+            int wanted = 0;
+            foreach (PlayerUpgrades.Upgrade upgrade in upgrades.Passives)
+                if (upgrade.Passive == echo) wanted = upgrade.CountAt(upgrade.Level);
+            if (Ghosts == null)
+            {
+                var weapons = wanted > 0 ? GetComponentInChildren<PlayerWeapons>() : null;
+                if (weapons == null) return;
+                Ghosts = new HeroGhosts(weapons, echo.color);
+            }
+            Ghosts.Wanted = wanted;
+            if (wanted > 0 || Ghosts.Shown > 0) Ghosts.Tick(Beat);
         }
 
         /// <summary>Убирает всё начатое: новая вылазка, смерть, героиня на другом куске.</summary>
@@ -198,7 +290,9 @@ namespace Musou
                     cast.Runs[i].End();
                 }
             casts.Clear();
+            foreach (Passive passive in Passives) passive.Clear();
             rolling = false;
+            Ghosts?.Clear();
             view.Clear();
         }
 
@@ -206,6 +300,30 @@ namespace Musou
 
         /// <summary>Можно ли тронуть ещё одного врага в этом кадре.</summary>
         public bool Allow() => left-- > 0;
+
+        /// <summary>Стоит ли на кнопке хоть один эффект.</summary>
+        public bool IsSet(PressKey key) => upgrades.On(key) > 0;
+
+        /// <summary>Есть ли живой враг не дальше radius от места нажатия, а у переката от его пути.</summary>
+        public bool HasNear(Press press, float radius)
+        {
+            foreach (EnemyBody enemy in EnemyBody.All)
+                if (enemy.IsAlive && Far(enemy.transform.position, press.Closest(enemy.transform.position)) < radius * radius) return true;
+            return false;
+        }
+
+        /// <summary>Где стоят все живые враги вокруг места, настоящие и нарисованные. Никого не будит.</summary>
+        public void Around(Vector3 feet, float radius, List<Vector3> into)
+        {
+            foreach (EnemyBody enemy in EnemyBody.All)
+                if (enemy.IsAlive && Far(enemy.transform.position, feet) < radius * radius) into.Add(enemy.transform.position);
+            if (crowd == null || crowd.View == null) return;
+            for (int i = 0; i < crowd.Count; i++)
+            {
+                CrowdAgent agent = crowd[i];
+                if (agent.Held == 0 && agent.Birth == 0 && Far(agent.ShownPos, feet) < radius * radius && !crowd.View.IsLive(i)) into.Add(agent.ShownPos);
+            }
+        }
 
         /// <summary>Урон от эффекта. Обычный враг от него гибнет всегда. still — падает там, где стоял.</summary>
         public void Hurt(EnemyBody enemy, Vector3 way, float push, float lift, float freeze, bool still) =>
@@ -247,7 +365,8 @@ namespace Musou
         /// Ближайший к месту на земле, кого ещё можно взять: горящих, бомбы и прочих занятых пропускает. Если это нарисованный враг толпы,
         /// оживляет его одного. Пусто — рядом никого.
         /// </summary>
-        public EnemyBody Nearest(Vector3 feet, float radius, HashSet<EnemyBody> except = null, Pick pick = Pick.Any, float from = 0f)
+        /// <param name="where">Годится ли место, на котором он стоит. Пусто — любое.</param>
+        public EnemyBody Nearest(Vector3 feet, float radius, HashSet<EnemyBody> except = null, Pick pick = Pick.Any, float from = 0f, Func<Vector3, bool> where = null)
         {
             EnemyBody best = null;
             float nearest = radius * radius, inner = from * from;
@@ -256,7 +375,7 @@ namespace Musou
                 EnemyBody enemy = EnemyBody.All[i];
                 if (!Fits(enemy, except, pick)) continue;
                 float far = Far(enemy.transform.position, feet);
-                if (far >= nearest || far < inner) continue;
+                if (far >= nearest || far < inner || (where != null && !where(enemy.transform.position))) continue;
                 nearest = far;
                 best = enemy;
             }
@@ -268,7 +387,7 @@ namespace Musou
                 CrowdAgent agent = crowd[i];
                 if (agent.Held != 0 || agent.Birth != 0) continue;
                 float far = Far(agent.ShownPos, feet);
-                if (far >= nearest || far < inner || crowd.View.IsLive(i)) continue;
+                if (far >= nearest || far < inner || crowd.View.IsLive(i) || (where != null && !where(agent.ShownPos))) continue;
                 nearest = far;
                 spot = agent.Pos;
                 shown = agent.ShownPos;
@@ -314,6 +433,7 @@ namespace Musou
             upgrades = GetComponent<PlayerUpgrades>();
             player = GetComponent<PlayerController>();
             dash = GetComponent<PlayerDash>();
+            combat = GetComponent<PlayerCombat>();
             vitals = GetComponent<PlayerVitals>();
         }
 
@@ -322,9 +442,11 @@ namespace Musou
         private void OnEnable()
         {
             player.Landed += OnLanded;
+            combat.Contacted += OnContacted;
             if (dash != null)
             {
                 dash.Dashed += OnDashed;
+                dash.Slipped += OnSlipped;
                 dash.Planted += OnPlanted;
             }
             if (vitals == null) return;
@@ -336,9 +458,11 @@ namespace Musou
         {
             Clear();
             player.Landed -= OnLanded;
+            combat.Contacted -= OnContacted;
             if (dash != null)
             {
                 dash.Dashed -= OnDashed;
+                dash.Slipped -= OnSlipped;
                 dash.Planted -= OnPlanted;
             }
             if (space != null) space.Caught -= OnCaught;
@@ -348,7 +472,11 @@ namespace Musou
             vitals.Died -= Clear;
         }
 
-        private void OnDestroy() => view.Dispose();
+        private void OnDestroy()
+        {
+            view.Dispose();
+            Ghosts?.Dispose();
+        }
 
         /// <summary>Уровень из кусков собирает себя сам и позже нас, поэтому ищем его, когда уже есть что убирать.</summary>
         private void Follow()

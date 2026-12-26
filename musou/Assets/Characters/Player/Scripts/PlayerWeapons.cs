@@ -17,7 +17,7 @@ namespace Musou
     {
         [SerializeField] private Transform gun;
         [SerializeField] private Transform sword;
-        [SerializeField, Tooltip("Ось прокрутки в координатах пистолета: спусковая скоба")] private Vector3 gunSpinPivot = new Vector3(0f, 0f, 0.1f);
+        [SerializeField, Tooltip("Ось прокрутки в координатах револьвера: указательный палец в спусковой скобе")] private Vector3 gunSpinPivot = new Vector3(0f, 0.0225f, 0.0625f);
 
         private static readonly int GunSpinId = Animator.StringToHash("GunSpin");
         private static readonly int SwordTiltId = Animator.StringToHash("SwordTilt");

@@ -7,7 +7,7 @@ namespace Musou
 {
     /// <summary>
     /// Прототип базальтового берега: на старте собирает карту из хранилища и ещё трёх островов, ставит героиню и отдаёт карту толпе.
-    /// Когда героиня погибла, вылазка начинается заново на новой карте. R — новая карта, T — живое пространство или ровное, для сравнения. Число карты видно на экране, его же можно вписать в Seed.
+    /// Когда вылазка кончилась, открывает базу (BaseScreen), а с неё начинается новая на новой карте. R — новая карта сразу, мимо базы, T — живое пространство или ровное, для сравнения. Число карты видно на экране, его же можно вписать в Seed.
     /// Форма кусков в ShorePieces, столбы в ShoreSlab, материалы и детали в ShoreKit. Раскладка ровного мира в ShoreLayout, живого в ShoreDrift.
     /// Дрейф и гравитация живого в ShoreSpace. Испытания, выход и экран в конце ведёт ShoreRun.
     /// </summary>
@@ -24,7 +24,8 @@ namespace Musou
         [SerializeField, Tooltip("Время растаскивает мир, испытания стягивают")] private ShoreTide.Pace pace = ShoreTide.Pace.Default;
         [SerializeField, Tooltip("Как бьются друг об друга летучие куски. Можно крутить прямо в игре")] private ShoreClash.Feel clash = ShoreClash.Feel.Default;
         [SerializeField, Tooltip("Удержание, напор толпы и волна. Можно крутить прямо в игре")] private ShoreRun.Rules runRules = ShoreRun.Rules.Default;
-        [SerializeField, Min(0f), Tooltip("Жёсткий предел вылазки, минут. Время вышло — она кончается удачно, даже если не пройдена до конца. 0 — без предела")] private float runMinutes = 15f;
+        [SerializeField, Tooltip("Источники тока: откуда достаёт удар и какой от них разряд. Где стоят и сколько в них — в ShoreSources")] private RunSources.Rules sources = RunSources.Rules.Default;
+        [SerializeField, Tooltip("Ступени орды по минутам. Можно крутить прямо в игре")] private RunHorde.Stage[] horde = RunHorde.Default;
         [SerializeField, Range(-70f, 0f), Tooltip("Насколько высоко можно задрать взгляд, градусы: соседние куски висят над головой")] private float lookUp = -42f;
         [SerializeField, Tooltip("Любой материал HDRP/Lit, от него делаются все остальные")] private Material source;
         [SerializeField] private EnemyCrowd crowd;
@@ -43,10 +44,13 @@ namespace Musou
 
         private readonly List<Refuge> refuges = new List<Refuge>();
         private readonly List<ShoreArena> arenas = new List<ShoreArena>();
+        private readonly List<(ShorePiece piece, Transform home)> isles = new List<(ShorePiece, Transform)>(); // все острова карты
         private PlayerController player;
         private PlayerCamera eye;
         private PlayerVitals vitals;
-        private bool over; // вылазка кончилась, пора начинать заново
+        private bool over, departs; // вылазка кончилась, пора на базу; с базы пора на новую карту
+        private bool ready;         // игра началась с базы: карта под ней уже собрана, и на ней ещё не играли
+        private ShoreFall fall;
         private ShoreKit kit;
         private Transform root;
         private Bounds bounds;
@@ -67,6 +71,8 @@ namespace Musou
         public ShoreTide Tide { get; private set; }
         /// <summary>Испытания, выход и итог вылазки.</summary>
         public ShoreRun Run { get; private set; }
+        /// <summary>База между вылазками.</summary>
+        public BaseScreen Base { get; private set; }
         public bool Living => living;
         public int Seed => seed;
         public Font Font => font;
@@ -82,6 +88,7 @@ namespace Musou
             {
                 Run = gameObject.AddComponent<ShoreRun>();
                 Run.Bind(this, player, crowd);
+                Base = BaseScreen.Make(Run.Purse, player, () => departs = true);
             }
             Build();
         }
@@ -89,7 +96,9 @@ namespace Musou
         private void Start()
         {
             WakeCrowd();
-            StartRun();
+            // Рабочая плата уже есть — игра начинается с базы. Открываем её в первом кадре, когда проснулись и шкалы, и окна.
+            ready = over = Base != null && !BaseStore.Off && Base.Store.CanBuild;
+            if (!ready) StartRun();
         }
 
         /// <summary>Расставляет испытания. Звать, когда карта и толпа готовы.</summary>
@@ -97,8 +106,12 @@ namespace Musou
         {
             if (Run == null) return;
             Run.Settings = runRules;
-            Run.Limit = runMinutes * 60f;
-            Run.Open(arenas, living ? Drift.Start.Piece : Layout.Start.Piece, pace.trials, seed);
+            Run.Horde.Stages = horde;
+            Run.Sources.Settings = sources;
+            Base.Equip();
+            Run.Open(arenas, living ? Drift.Start.Piece : Layout.Start.Piece, pace.trials, seed, isles, kit);
+            Base.Close();
+            if (fall != null) fall.enabled = true;
         }
 
         /// <summary>Толпа снимает карту с готовых кусков. Это самая долгая часть загрузки, поэтому время пишем в консоль.</summary>
@@ -121,17 +134,30 @@ namespace Musou
             if (over)
             {
                 over = false;
-                Next();
-                if (TryGetComponent(out ShoreFall fall)) fall.Cover();
+                if (BaseStore.Off)
+                {
+                    Next();
+                    if (TryGetComponent(out ShoreFall veil)) veil.Cover();
+                }
+                else GoHome();
+            }
+            if (Base != null && !BaseStore.Off) Base.Store.Tick(Time.unscaledDeltaTime); // прокачка идёт и на вылазке, и в паузе
+            if (departs)
+            {
+                departs = false;
+                if (ready) Depart();
+                else Next();
             }
             if (Input.GetKeyDown(KeyCode.R)) Next();
             if (Input.GetKeyDown(KeyCode.T)) Toggle();
             if (Input.GetKeyDown(KeyCode.G) && Run != null) Run.Skip(); // для проб: ближайшее испытание сразу пройдено
-            if (Input.GetKeyDown(KeyCode.F6) && Run != null) Run.Hurry(10f); // для проб: на таймере остаётся десять секунд
+            if (Input.GetKeyDown(KeyCode.F6) && Run != null) Run.Hurry(5f); // для проб: до следующей ступени орды пять секунд
+            if (Input.GetKeyDown(KeyCode.F12) && Run != null) Run.Sources.Refill(); // для проб: все источники снова полные, тока ноль
             if (Run != null)
             {
                 Run.Settings = runRules;
-                Run.Limit = runMinutes * 60f;
+                Run.Sources.Settings = sources;
+                Run.Horde.Stages = horde;
             }
             if (eye != null) eye.Skyward = living ? lookUp : 0f;
             if (living)
@@ -148,7 +174,15 @@ namespace Musou
 
         private void OnEnded() => over = true;
 
-        /// <summary>Вылазка кончилась, начать новую на новой карте. Делается в начале следующего кадра.</summary>
+        /// <summary>Вылазка кончилась. Что несла и не вынесла, пропало, дальше база, а новая карта собирается уже с неё.</summary>
+        private void GoHome()
+        {
+            Run.Close();
+            if (TryGetComponent(out fall)) fall.enabled = false; // его туман рисуется поверх всего и на стоящем времени не рассеялся бы
+            Base.Open();
+        }
+
+        /// <summary>Вылазка кончилась, на базу. Делается в начале следующего кадра.</summary>
         public void Again() => over = true;
 
         /// <summary>Встряхнуть кадр. 1 — как от толчка, когда мир расходится.</summary>
@@ -181,8 +215,17 @@ namespace Musou
             Rebuild();
         }
 
+        /// <summary>С базы, открытой при запуске: карта уже стоит, собирать новую незачем.</summary>
+        private void Depart()
+        {
+            ready = false;
+            StartRun();
+            if (eye != null) eye.Snap();
+        }
+
         private void Rebuild()
         {
+            ready = false;
             if (Run != null) Run.Close();
             if (vitals != null) vitals.Begin(); // раньше, чем уйдёт толпа: оборванный удар ещё может кого-то задеть
             crowd.End();
@@ -203,6 +246,7 @@ namespace Musou
             kit = new ShoreKit(source);
             refuges.Clear();
             arenas.Clear();
+            isles.Clear();
             root = new GameObject("Берег " + seed).transform;
             root.SetParent(transform, false);
             if (living) BuildLiving();
@@ -530,6 +574,7 @@ namespace Musou
             ShoreSlab slab = spot.Piece.Build();
             Pour(slab, home, true);
             spot.Piece.Dress(kit);
+            isles.Add((spot.Piece, home));
             return slab;
         }
 

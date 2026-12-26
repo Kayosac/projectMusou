@@ -19,10 +19,11 @@ namespace Musou
         [Tooltip("С какой скоростью волна расходится, м/с")] public float speed = 24f;
 
         [Header("Вид")]
-        [Tooltip("Во сколько раз раздувается тело")] public float swell = 1.5f;
+        [Range(0f, 1.6f), Tooltip("Насколько сильно тело пухнет: живот и волдыри. Рисует шейдер врага")] public float bloat = 1f;
 
         public override string Name => "Бомба";
         public override string Line => "Задетый взрывается";
+        public override UseGlow Glow => UseGlow.Heat;
 
         internal override Run Make(PlayerEffects owner, Press press, int count) => new Charge(this, owner, press, count);
 
@@ -94,9 +95,9 @@ namespace Musou
                     if (!Holds(shell)) continue; // тело пропало: рванёт там, где его видели
                     shell.At = Chest(shell.Body);
                     shell.Feet = shell.Body.transform.position;
-                    shell.Body.Swell(Mathf.Lerp(1f, rules.swell, ripe * ripe));
+                    shell.Body.Swell(Mathf.Lerp(1f, 1.08f, ripe * ripe)); // остальное делает шейдер
                     shell.Body.Daze(0.2f);
-                    GunFx.Fuse(shell.Body, ripe);
+                    GunFx.Fuse(shell.Body, ripe, rules.bloat);
                 }
                 if (ripe >= 1f) Blow();
                 return true;

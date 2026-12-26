@@ -7,18 +7,8 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
-      name: Weapon_Accent
-    second: {fileID: 2100000, guid: 851507c7fb7bd0441b5c87e96b405645, type: 2}
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: Weapon_Dark
-    second: {fileID: 2100000, guid: 15ee39012376e3744a7592d84ca505e0, type: 2}
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: Weapon_Steel
-    second: {fileID: 2100000, guid: 6c87956fcf2ef554988d8b9773be0c04, type: 2}
+      name: Weapon_Gun
+    second: {fileID: 2100000, guid: 08fcf9d546d94c83d22dfe63475ac979, type: 2}
   materials:
     materialImportMode: 2
     materialName: 0

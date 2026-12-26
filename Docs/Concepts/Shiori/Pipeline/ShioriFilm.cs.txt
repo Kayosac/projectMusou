@@ -1,0 +1,161 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.Playables;
+using UnityEngine.Rendering.Universal;
+
+namespace Musou.EditorTools
+{
+    /// <summary>Временная проверка Сиори: импорт, аватар, клипы и кадры настоящим шейдером. Удалить после проверки.</summary>
+    internal static class ShioriCheck
+    {
+        private const string Home = "Assets/Characters/Shiori/";
+        private static readonly string[] Names = { "Idle", "Talk", "Walk", "Greet", "Twirl", "Worry", "Point" };
+
+        internal static string Run()
+        {
+            var said = new StringBuilder();
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>(Home + "Shiori.fbx");
+            if (model == null) return "нет модели";
+            var scene = EditorSceneManager.NewPreviewScene();
+            var her = Object.Instantiate(model);
+            var body = her.GetComponent<Animator>();
+            UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(her, scene);
+            HeroForms.Dress(her);
+            foreach (var skin in her.GetComponentsInChildren<SkinnedMeshRenderer>()) { skin.forceMatrixRecalculationPerRender = true; skin.updateWhenOffscreen = true; }
+            said.AppendLine($"аватар {body.avatar != null && body.avatar.isValid}, человек {body.avatar != null && body.avatar.isHuman}, челюсть {(body.GetBoneTransform(HumanBodyBones.Jaw) != null ? "есть" : "нет")}, рост кости {body.humanScale:0.000}");
+            foreach (var skin in her.GetComponentsInChildren<SkinnedMeshRenderer>())
+                said.AppendLine($"{skin.name}: {skin.sharedMesh.vertexCount} вершин, {skin.sharedMesh.triangles.Length / 3} тр., костей {skin.bones.Length}, форм {skin.sharedMesh.blendShapeCount}, {skin.sharedMaterial.name} / {skin.sharedMaterial.shader.name}, книга форм {HeroForms.Book.entries.Any(e => e.mesh == skin.sharedMesh)} {HeroForms.Book.entries.Where(e => e.mesh == skin.sharedMesh).Select(e => e.kind.ToString()).FirstOrDefault()}, границы {skin.bounds.min:0.00}..{skin.bounds.max:0.00}");
+            var eye = new GameObject("cam").AddComponent<Camera>();
+            UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(eye.gameObject, scene);
+            eye.scene = scene; eye.clearFlags = CameraClearFlags.SolidColor; eye.backgroundColor = new Color(0.80f, 0.80f, 0.86f); eye.fieldOfView = 20f; eye.nearClipPlane = 0.05f; eye.farClipPlane = 40f; eye.allowHDR = true;
+            var sun = new GameObject("sun").AddComponent<Light>();
+            UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(sun.gameObject, scene);
+            sun.type = LightType.Directional; sun.intensity = 1.6f; sun.color = new Color(1f, 0.97f, 0.93f); sun.shadows = LightShadows.Soft; sun.transform.rotation = Quaternion.Euler(38f, 150f, 0f);
+            Directory.CreateDirectory("Logs/Shiori");
+            try
+            {
+                Shot(eye, her, 0f, 6f, 0.86f, 1.95f, 700, 1000, "rest_front");
+                Shot(eye, her, 180f, 6f, 0.86f, 1.95f, 700, 1000, "rest_back");
+                Shot(eye, her, 25f, 2f, 1.50f, 0.46f, 900, 900, "rest_face");
+                var face = her.GetComponentsInChildren<SkinnedMeshRenderer>().First(s => s.name.EndsWith("_Face"));
+                foreach (string name in Names)
+                {
+                    var clip = AssetDatabase.LoadAllAssetsAtPath(Home + "Animations/Shiori_" + name + ".fbx").OfType<AnimationClip>().FirstOrDefault(c => !c.name.StartsWith("__"));
+                    if (clip == null) { said.AppendLine(name + ": нет клипа"); continue; }
+                    var paths = AnimationUtility.GetCurveBindings(clip).Select(c => c.path).Distinct().ToArray();
+                    said.AppendLine($"{name}: {clip.length:0.00} с, человек {clip.humanMotion}, повтор {clip.isLooping}, путей {paths.Length}, юбка {paths.Count(p => p.Contains("Skirt_"))}, волосы {paths.Count(p => p.Contains("Hair_"))}, рукава {paths.Count(p => p.Contains("Sleeve_"))}");
+                    var graph = PlayableGraph.Create("shiori");
+                    graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                    var play = AnimationClipPlayable.Create(graph, clip);
+                    play.SetApplyFootIK(false);
+                    AnimationPlayableOutput.Create(graph, "o", body).SetSourcePlayable(play);
+                    for (int i = 0; i < 12; i++)
+                    {
+                        play.SetTime(clip.length * i / 12f);
+                        graph.Evaluate(0f);
+                        Shot(eye, her, name == "Walk" ? 40f : 15f, 6f, 0.86f, 1.95f, 420, 600, name + "_" + i);
+                    }
+                    graph.Destroy();
+                }
+                body.Rebind();
+                int Shape(string s) => face.sharedMesh.GetBlendShapeIndex(s);
+                void Set(params string[] on) { for (int i = 0; i < face.sharedMesh.blendShapeCount; i++) face.SetBlendShapeWeight(i, 0f); foreach (string s in on) { if (Shape(s) < 0) said.AppendLine("нет формы " + s); else face.SetBlendShapeWeight(Shape(s), 100f); } }
+                var moods = new Dictionary<string, string[]> { ["joy"] = new[] { "EyeJoy_L", "EyeJoy_R", "Mouth_Grin", "Blush" }, ["blink"] = new[] { "Blink_L", "Blink_R" }, ["a"] = new[] { "Mouth_A" }, ["sad"] = new[] { "BrowSad", "EyeHalf_L", "EyeHalf_R", "Mouth_Frown" }, ["wow"] = new[] { "EyeWide_L", "EyeWide_R", "BrowUp_L", "BrowUp_R", "Mouth_O" } };
+                foreach (var mood in moods) { Set(mood.Value); Shot(eye, her, 12f, 2f, 1.50f, 0.42f, 600, 600, "face_" + mood.Key); }
+            }
+            finally { EditorSceneManager.ClosePreviewScene(scene); }
+            File.WriteAllText("Logs/Shiori/check.txt", said.ToString());
+            return said.ToString();
+        }
+
+        internal static string Film()
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            var scene = EditorSceneManager.NewPreviewScene();
+            var her = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(Home + "Shiori.fbx"));
+            UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(her, scene);
+            HeroForms.Dress(her);
+            foreach (var skin in her.GetComponentsInChildren<SkinnedMeshRenderer>()) { skin.forceMatrixRecalculationPerRender = true; skin.updateWhenOffscreen = true; }
+            var body = her.GetComponent<Animator>();
+            var face = her.GetComponentsInChildren<SkinnedMeshRenderer>().First(s => s.name.EndsWith("_Face"));
+            var eye = new GameObject("cam").AddComponent<Camera>();
+            UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(eye.gameObject, scene);
+            eye.scene = scene; eye.clearFlags = CameraClearFlags.SolidColor; eye.backgroundColor = new Color(0.84f, 0.84f, 0.90f); eye.fieldOfView = 20f; eye.nearClipPlane = 0.05f; eye.farClipPlane = 40f; eye.allowHDR = true;
+            var sun = new GameObject("sun").AddComponent<Light>();
+            UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(sun.gameObject, scene);
+            sun.type = LightType.Directional; sun.intensity = 1.5f; sun.color = new Color(1f, 0.97f, 0.94f); sun.shadows = LightShadows.Soft;
+            Directory.CreateDirectory("Logs/Shiori/film");
+            string now = ""; int done = 0; PlayableGraph graph = default; AnimationClipPlayable play = default; AnimationClip clip = null;
+            void Load(string name)
+            {
+                if (name == now) return;
+                now = name;
+                if (graph.IsValid()) graph.Destroy();
+                clip = AssetDatabase.LoadAllAssetsAtPath(Home + "Animations/Shiori_" + name + ".fbx").OfType<AnimationClip>().First(c => !c.name.StartsWith("__"));
+                graph = PlayableGraph.Create("film"); graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                play = AnimationClipPlayable.Create(graph, clip); play.SetApplyFootIK(false);
+                AnimationPlayableOutput.Create(graph, "o", body).SetSourcePlayable(play);
+            }
+            Quaternion Turn(float down, float side, float yaw) => Quaternion.AngleAxis(-yaw, Vector3.up) * Quaternion.AngleAxis(down, Vector3.right) * Quaternion.AngleAxis(side, Vector3.forward);
+            try
+            {
+                foreach (string line in File.ReadAllLines("Temp/shiori_film.txt"))
+                {
+                    string[] p = line.Split(' ');
+                    bool close = p[0] == "face";
+                    float N(int i) => float.Parse(p[i], inv);
+                    Load(close || p[1] == "Turn" ? "Idle" : p[1]);
+                    play.SetTime(close ? 0.0 : N(3) % clip.length);
+                    graph.Evaluate(0f);
+                    for (int i = 0; i < face.sharedMesh.blendShapeCount; i++) face.SetBlendShapeWeight(i, 0f);
+                    foreach (string one in p[close ? 8 : 6].Split(';'))
+                    {
+                        int eq = one.IndexOf('=');
+                        if (eq > 0) face.SetBlendShapeWeight(face.sharedMesh.GetBlendShapeIndex(one.Substring(0, eq)), float.Parse(one.Substring(eq + 1), inv));
+                    }
+                    if (close)
+                    {
+                        Transform neck = body.GetBoneTransform(HumanBodyBones.Neck), head = body.GetBoneTransform(HumanBodyBones.Head);
+                        float a = N(3) - 4f, b = N(4) - 3f, c = N(5) - 4f;
+                        neck.rotation = Turn(a * 0.38f, b * 0.38f, c * 0.38f) * neck.rotation;
+                        head.rotation = Turn(a * 0.62f, b * 0.62f, c * 0.62f) * head.rotation;
+                        foreach (var bone in new[] { HumanBodyBones.LeftEye, HumanBodyBones.RightEye }) { Transform t = body.GetBoneTransform(bone); t.rotation = Turn(-N(7), 0f, N(6)) * t.rotation; }
+                    }
+                    float turn = close ? 8f : N(4);
+                    sun.transform.rotation = Quaternion.Euler(34f, 180f - turn - 24f, 0f);
+                    if (close) Shot(eye, her, turn, 1f, 1.552f, 0.485f, 520, 520, "film/Face_" + p[2]);
+                    else Shot(eye, her, turn, N(5), 0.87f, 1.94f, 420, 504, "film/" + p[1] + "_" + p[2]);
+                    done++;
+                }
+            }
+            finally { if (graph.IsValid()) graph.Destroy(); EditorSceneManager.ClosePreviewScene(scene); }
+            File.WriteAllText("Logs/Shiori/film.done", "снято " + done);
+            return "снято " + done;
+        }
+
+        private static void Shot(Camera eye, GameObject her, float turn, float down, float high, float tall, int w, int h, string name)
+        {
+            float far = tall * 0.5f / Mathf.Tan(eye.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            var look = Quaternion.Euler(down, 180f - turn, 0f);
+            Vector3 at = new Vector3(0f, high, 0f);
+            eye.transform.SetPositionAndRotation(at - look * Vector3.forward * far, look);
+            var target = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 4 };
+            eye.targetTexture = target;
+            for (int i = 0; i < 2; i++) eye.Render();
+            eye.targetTexture = null;
+            RenderTexture.active = target;
+            var picture = new Texture2D(w, h, TextureFormat.RGB24, false);
+            picture.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+            RenderTexture.active = null;
+            if (name.StartsWith("film")) File.WriteAllBytes("Logs/Shiori/" + name + ".jpg", picture.EncodeToJPG(93)); else File.WriteAllBytes("Logs/Shiori/" + name + ".png", picture.EncodeToPNG());
+            Object.DestroyImmediate(picture);
+            target.Release();
+        }
+    }
+}

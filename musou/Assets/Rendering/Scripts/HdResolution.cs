@@ -39,6 +39,7 @@ namespace Musou.Rendering
                 asset.renderScale = 1f; // её картинка нужного размера сразу, доля кадра к ней не относится. Игровая камера вернёт свою сама
                 return;
             }
+            if (cameras.Count == 1 && cameras[0] == HdFeature.Blank) return;
             float most = 0f;
             foreach (Camera camera in cameras)
                 if (camera.cameraType == CameraType.Game) most = Mathf.Max(most, (float)camera.pixelWidth * camera.pixelHeight);

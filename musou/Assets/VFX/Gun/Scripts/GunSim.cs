@@ -8,7 +8,7 @@ namespace Musou
         public float4 place; // xyz середина, w половина ширины
         public float4 look;  // x возраст 0…1, y зерно, z вид (см. GunSim.Kind), w освещённость солнцем
         public float4 way;   // xyz куда вытянут, w половина длины
-        public float4 heat;  // x жар: от 1 фигура белая, меньше огненная; у клуба сколько его ещё горит, ниже нуля одна пыль; y картинка по счёту; zw у блика длина лучей вверх и толщина, у остальных z насколько ближе к камере, w цвет молнии (у разряда толщина)
+        public float4 heat;  // x жар: от 1 фигура белая, меньше огненная; у клуба сколько его ещё горит, ниже нуля одна пыль; y картинка по счёту; zw у блика длина лучей вверх и толщина, у остальных z насколько ближе к камере, w цвет, см. Tone (у разряда толщина)
     }
 
     /// <summary>Каким выглядит один выстрел. Таблица лежит в Resources/Gun.</summary>
@@ -32,7 +32,7 @@ namespace Musou
     /// </summary>
     public sealed partial class GunSim
     {
-        public enum Kind { Tongue, Star, Puff, Line, Flame, Glow, Glint, Bolt }
+        public enum Kind { Tongue, Star, Puff, Line, Flame, Glow, Glint, Bolt, Mote, Well, Funnel }
 
         /// <summary>Вспышка света, которую GunSystem показывает настоящим источником.</summary>
         public struct Flash
@@ -40,7 +40,7 @@ namespace Musou
             public float3 at;
             public float power, range, age, life;
             public bool shade; // сильная: пока горит, даёт тени
-            public bool cold;  // молния, а не огонь
+            public int tone;   // цвет: огонь, молния, воронка
         }
 
         private const float ShadeFrom = 4f; // взрыв, «В упор», «Занавес», прицельный выстрел
@@ -52,8 +52,10 @@ namespace Musou
             public float2 heat;              // жар в начале и в конце
             public float extra, thin;        // у блика: длина лучей вверх (вбок в lit) и их толщина, доли половины
             public float age, life, seed, drag, fall, floor, lit, layer;
+            public float3 heart, off;        // у пылинки: куда летит и откуда, считая от этой точки
+            public float orbit;              // у пылинки: на сколько завернёт по дороге, радианы
             public float bias;               // на сколько метров ближе к камере рисуется: чужие тела перед ним его не закрывают
-            public bool cold;                // цвет молнии вместо огня
+            public int tone;                 // цвет: огонь, молния, воронка
             public Kind kind;
             public bool world;               // живёт во времени мира: вязнет вместе с врагами
             public bool rides;               // вытянут туда, куда летит
@@ -74,6 +76,9 @@ namespace Musou
         public float Size = 1f, Life = 1f, Sparks = 1f, Smoke = 1f;
         /// <summary>Сколько рисунков в секунду у огня и дыма. 0 — плавно.</summary>
         public float Drawn = 16f;
+        public const int Volt = 1, Void = 2, Frost = 3, Riot = 4, Blood = 5, Steel = 6, Amber = 7; // 0 огонь; Amber это бомба и мины: янтарь, чтобы не путать с огнём
+        /// <summary>Пока не ноль, всё новое рождается этого цвета: выстрел с молнией на ПКМ голубой целиком.</summary>
+        public int Tone;
 
         public GunSim(int capacity, uint seed = 7)
         {
@@ -323,9 +328,9 @@ namespace Musou
         private void Halo(float3 at, float radius, float power, float life, bool world) =>
             Add(new Bit { kind = Kind.Glow, at = at, way = new float3(0f, 1f, 0f), length = new float2(radius * 0.85f, radius), width = new float2(radius * 0.85f, radius), heat = power, life = life, layer = -0.6f, world = world });
 
-        private void Light(float3 at, float power, float range, float life) => Light(at, power, range, life, false, power >= ShadeFrom);
+        private void Light(float3 at, float power, float range, float life) => Light(at, power, range, life, 0, power >= ShadeFrom);
 
-        private void Light(float3 at, float power, float range, float life, bool cold, bool shade)
+        private void Light(float3 at, float power, float range, float life, int tone, bool shade)
         {
             if (power <= 0f) return;
             int slot = 0;
@@ -334,14 +339,15 @@ namespace Musou
                 if (Flashes[i].life <= 0f) { slot = i; break; }
                 if (Flashes[i].power < Flashes[slot].power) slot = i;
             }
-            Flashes[slot] = new Flash { at = at, power = power, range = range, life = life, shade = shade, cold = cold };
+            Flashes[slot] = new Flash { at = at, power = power, range = range, life = life, shade = shade, tone = tone == 0 ? Tone : tone };
         }
 
         private void Add(Bit bit)
         {
             if (Count >= bits.Length) return;
+            if (bit.tone == 0) bit.tone = Tone;
             if (bit.seed == 0f) bit.seed = random.NextFloat(0.001f, 1f);
-            if (bit.life > 0f && bit.kind != Kind.Tongue && bit.kind != Kind.Star && bit.kind != Kind.Glint && bit.kind != Kind.Bolt) bit.life *= Life;
+            if (bit.life > 0f && bit.kind != Kind.Tongue && bit.kind != Kind.Star && bit.kind != Kind.Glint && bit.kind < Kind.Bolt) bit.life *= Life;
             bits[Count++] = bit;
         }
 
@@ -384,6 +390,11 @@ namespace Musou
                     bits[i] = bits[--Count];
                     continue;
                 }
+                if (b.kind == Kind.Mote)
+                {
+                    Fall(ref b, step);
+                    continue;
+                }
                 b.velocity *= math.exp(-b.drag * step);
                 b.velocity.y -= b.fall * step;
                 b.at += b.velocity * step;
@@ -410,14 +421,14 @@ namespace Musou
                 float age = held ? 0f : b.age, picture = held ? b.age * math.max(Drawn, 1f) : age * math.max(Drawn, 1f);
                 // Рисованный огонь меняет фигуру не каждый кадр, а Drawn раз в секунду. Летит при этом плавно.
                 if (!held && Drawn > 0f && (b.kind == Kind.Puff || b.kind == Kind.Flame)) age = math.floor(age * Drawn) / Drawn;
-                float t = held ? 0f : math.saturate(age / b.life), open = b.kind == Kind.Star || b.kind == Kind.Glint ? t * t : 1f - (1f - t) * (1f - t) * (1f - t);
+                float t = held ? b.kind == Kind.Bolt ? 0.25f : 0f : math.saturate(age / b.life), open = b.kind == Kind.Star || b.kind == Kind.Glint ? t * t : b.kind >= Kind.Mote ? 0f : 1f - (1f - t) * (1f - t) * (1f - t);
                 keys[shown] = -(math.distance(b.at, eye) - b.layer);
                 into[shown++] = new GunBitData
                 {
                     place = new float4(b.at, math.lerp(b.width.x, b.width.y, open)),
                     look = new float4(t, b.seed, (float)b.kind, b.lit),
                     way = new float4(b.way, math.lerp(b.length.x, b.length.y, open)),
-                    heat = new float4(math.lerp(b.heat.x, b.heat.y, b.kind == Kind.Puff ? math.pow(t, 0.62f) : t), math.floor(picture), b.kind == Kind.Glint ? b.extra : b.bias, b.kind == Kind.Glint || b.kind == Kind.Bolt ? b.thin : b.cold ? 1f : 0f),
+                    heat = new float4(math.lerp(b.heat.x, b.heat.y, b.kind == Kind.Puff ? math.pow(t, 0.62f) : t), math.floor(picture), b.kind == Kind.Glint ? b.extra : b.bias, b.kind == Kind.Glint || b.kind == Kind.Bolt ? b.thin : b.tone),
                 };
             }
             System.Array.Sort(keys, into, 0, shown);

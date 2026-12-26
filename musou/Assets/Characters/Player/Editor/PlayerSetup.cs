@@ -18,9 +18,7 @@ namespace Musou.EditorTools
     public static class PlayerSetup
     {
         private const string Root = "Assets/Characters/Player";
-        /// <summary>Скелет, на котором записаны все клипы. Самой героини на нём больше не видно.</summary>
-        private const string ModelPath = Root + "/Model/XBot.fbx";
-        /// <summary>Как выглядит героиня. Клипы с X Bot на неё переносит Humanoid.</summary>
+        /// <summary>Героиня. Все клипы записаны на её же скелете, с её пропорциями и каблуками.</summary>
         private const string BodyPath = "Assets/Characters/RedJacket/RedJacket.fbx";
         private const string AnimationsDir = Root + "/Animations";
         private const string WeaponsDir = Root + "/Weapons";
@@ -101,12 +99,11 @@ namespace Musou.EditorTools
             Report.Clear();
             try
             {
-                Avatar avatar = ImportModel();
+                Avatar avatar = LoadAvatar();
                 ImportWeapons();
                 combat = JsonUtility.FromJson<CombatData>(File.ReadAllText(CombatPath)).clips;
                 foreach (var clip in Clips) ImportClip(clip.name, clip.loop, avatar);
                 foreach (CombatClip clip in combat) ImportClip(clip.name, clip.loop, avatar);
-                FitClips(avatar);
                 AnimatorController controller = BuildController();
                 GameObject prefab = BuildPrefab(controller);
                 BuildTestScene(prefab);
@@ -145,35 +142,13 @@ namespace Musou.EditorTools
 
         private static void Log(string line) => Report.AppendLine(line);
 
-        private static Avatar ImportModel()
+        private static Avatar LoadAvatar()
         {
-            var importer = (ModelImporter)AssetImporter.GetAtPath(ModelPath);
-            if (importer == null) throw new FileNotFoundException("Нет модели", ModelPath);
-            importer.animationType = ModelImporterAnimationType.Human;
-            importer.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
-            importer.importAnimation = false;
-            importer.importCameras = false;
-            importer.importLights = false;
-            importer.SaveAndReimport();
-
-            Avatar avatar = AssetDatabase.LoadAllAssetsAtPath(ModelPath).OfType<Avatar>().FirstOrDefault();
+            Avatar avatar = AssetDatabase.LoadAllAssetsAtPath(BodyPath).OfType<Avatar>().FirstOrDefault();
             if (avatar == null || !avatar.isValid || !avatar.isHuman)
-                throw new InvalidOperationException("Unity не собрал Humanoid-аватар для " + ModelPath);
+                throw new InvalidOperationException("Нет Humanoid-аватара у " + BodyPath);
             Log("avatar " + avatar.name + " human=" + avatar.isHuman + " valid=" + avatar.isValid);
             return avatar;
-        }
-
-        /// <summary>Новые и поменявшиеся клипы меряет на фигуре героини и вписывает в них поправки. Остальные уже подогнаны.</summary>
-        private static void FitClips(Avatar avatar)
-        {
-            PlayerFitting.Forget();
-            var all = Clips.Concat(combat.Select(c => (c.name, c.loop))).ToArray();
-            string[] stale = PlayerFitting.Stale(all.Select(c => c.name), ClipPath, ModelPath, BodyPath);
-            Log("fit " + (stale.Length == 0 ? "kept" : string.Join(" ", stale)));
-            if (stale.Length == 0) return;
-            PlayerFitting.Measure(stale, ClipPath, LoadClip, (name, curve) => combat.FirstOrDefault(c => c.name == name)?.curves.FirstOrDefault(c => c.name == curve)?.values,
-                (name, length) => SwordTiltCurve(name, length), ModelPath, BodyPath);
-            foreach (var clip in all.Where(c => stale.Contains(c.name))) ImportClip(clip.name, clip.loop, avatar);
         }
 
         private static string ClipPath(string name) => AnimationsDir + "/Player_" + name + ".fbx";
@@ -185,6 +160,7 @@ namespace Musou.EditorTools
             var importer = (ModelImporter)AssetImporter.GetAtPath(path);
             if (importer == null) throw new FileNotFoundException("Нет клипа", path);
             importer.preserveHierarchy = true;
+            importer.bakeAxisConversion = false; // как у самой модели, иначе она встанет спиной
             importer.materialImportMode = ModelImporterMaterialImportMode.None;
             importer.importAnimation = true;
             importer.animationType = ModelImporterAnimationType.Human;
@@ -214,29 +190,13 @@ namespace Musou.EditorTools
                 new ClipAnimationInfoCurve { name = "SwordTilt", curve = SwordTiltCurve(name, length) },
             };
             CombatClip attack = combat.FirstOrDefault(c => c.name == name);
-            PlayerFitting.Fit fit = PlayerFitting.Of(name);
-            if (attack != null) curves.AddRange(attack.curves.Select(c => new ClipAnimationInfoCurve { name = c.name, curve = FrameCurve(Fitted(attack, c, fit)) }));
-            foreach (string curve in PlayerFitting.Curves) // поправки под её фигуру, их применяет PlayerFit
-                curves.Add(new ClipAnimationInfoCurve { name = curve, curve = fit != null ? SparseCurve(fit.Of(curve), 0.0007f) : AnimationCurve.Constant(0f, 1f, 0f) });
+            if (attack != null) curves.AddRange(attack.curves.Select(c => new ClipAnimationInfoCurve { name = c.name, curve = FrameCurve(c.values) }));
             clip.curves = curves.ToArray();
             importer.clipAnimations = clips;
             importer.SaveAndReimport();
 
             AnimationClip result = LoadClip(name);
             Log("clip " + name + " length=" + result.length.ToString("F3") + " loop=" + result.isLooping + " human=" + result.humanMotion);
-        }
-
-        /// <summary>Путь оружия вне руки записан для кисти X Bot. Сдвигаем его так, чтобы он начинался и кончался в её ладони.</summary>
-        private static float[] Fitted(CombatClip clip, CombatCurve curve, PlayerFitting.Fit fit)
-        {
-            if (fit == null) return curve.values;
-            foreach (var (weight, prefix, way) in new[] { ("SwordFree", "Sword", fit.sword), ("GunAir", "GunAir", fit.gun) })
-            {
-                int axis = curve.name.Length == prefix.Length + 1 && curve.name.StartsWith(prefix) ? "XYZ".IndexOf(curve.name[prefix.Length]) : -1;
-                float[] free = axis < 0 ? null : clip.curves.FirstOrDefault(c => c.name == weight)?.values;
-                if (free != null) return PlayerFitting.Shift(curve.values, free, way, axis);
-            }
-            return curve.values;
         }
 
         private static AnimationCurve GunSpinCurve(string clip, float length)
@@ -275,70 +235,23 @@ namespace Musou.EditorTools
             return new AnimationCurve(keys);
         }
 
-        /// <summary>То же, но без кадров, которые и так лежат на прямой между соседями с точностью до slack.</summary>
-        private static AnimationCurve SparseCurve(float[] values, float slack)
-        {
-            int last = values.Length - 1;
-            var kept = new SortedSet<int> { 0, last };
-            Split(0, last);
-            int[] at = kept.ToArray();
-            var keys = new Keyframe[at.Length];
-            for (int i = 0; i < at.Length; i++)
-            {
-                float before = i > 0 ? (values[at[i]] - values[at[i - 1]]) * last / (at[i] - at[i - 1]) : 0f;
-                float after = i < at.Length - 1 ? (values[at[i + 1]] - values[at[i]]) * last / (at[i + 1] - at[i]) : 0f;
-                keys[i] = new Keyframe((float)at[i] / last, values[at[i]], before, after);
-            }
-            return new AnimationCurve(keys);
-
-            void Split(int a, int b)
-            {
-                int worst = -1;
-                float most = slack;
-                for (int i = a + 1; i < b; i++)
-                {
-                    float off = Mathf.Abs(values[i] - Mathf.Lerp(values[a], values[b], (float)(i - a) / (b - a)));
-                    if (off > most) (most, worst) = (off, i);
-                }
-                if (worst < 0) return;
-                kept.Add(worst);
-                Split(a, worst);
-                Split(worst, b);
-            }
-        }
-
         private static void ImportWeapons()
         {
-            Material dark = WeaponMaterial("Weapon_Dark", new Color(0.05f, 0.05f, 0.06f), 0.6f, 0.45f);
-            Material steel = WeaponMaterial("Weapon_Steel", new Color(0.82f, 0.84f, 0.90f), 0.35f, 0.55f);
-            Material accent = WeaponMaterial("Weapon_Accent", new Color(0.55f, 0.02f, 0.05f), 0.2f, 0.6f);
             foreach (string name in new[] { "Weapon_Gun", "Weapon_Sword" })
             {
                 string path = WeaponsDir + "/" + name + ".fbx";
                 var importer = (ModelImporter)AssetImporter.GetAtPath(path);
-                if (importer == null) throw new FileNotFoundException("Нет оружия", path);
+                var skin = AssetDatabase.LoadAssetAtPath<Material>(WeaponsDir + "/" + name + ".mat"); // один материал на оружие, зовут так же
+                if (importer == null || skin == null) throw new FileNotFoundException("Нет оружия или его материала", path);
                 importer.animationType = ModelImporterAnimationType.None;
                 importer.importAnimation = false;
-                foreach (Material m in new[] { dark, steel, accent })
-                    importer.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), m.name), m);
+                foreach (AssetImporter.SourceAssetIdentifier old in importer.GetExternalObjectMap().Keys.ToArray()) importer.RemoveRemap(old);
+                importer.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), name), skin);
                 importer.SaveAndReimport();
                 var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
                 Mesh mesh = asset.GetComponentInChildren<MeshFilter>().sharedMesh;
                 Log(name + " min=" + mesh.bounds.min.ToString("F3") + " max=" + mesh.bounds.max.ToString("F3") + " scale=" + asset.transform.localScale + " rot=" + asset.transform.eulerAngles);
             }
-        }
-
-        private static Material WeaponMaterial(string name, Color color, float metallic, float smoothness)
-        {
-            string path = WeaponsDir + "/" + name + ".mat";
-            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (material != null) return material;
-            material = new Material(Shader.Find("Musou/HD Lit")) { name = name };
-            material.SetColor("_BaseColor", color);
-            material.SetFloat("_Metallic", metallic);
-            material.SetFloat("_Smoothness", smoothness);
-            AssetDatabase.CreateAsset(material, path);
-            return material;
         }
 
         private static AnimationClip LoadClip(string name)
@@ -374,7 +287,6 @@ namespace Musou.EditorTools
             controller.AddParameter(new AnimatorControllerParameter { name = "AimRate", type = AnimatorControllerParameterType.Float, defaultFloat = 1f });
             controller.AddParameter("GunSpin", AnimatorControllerParameterType.Float); // эти две ведут кривые клипов
             controller.AddParameter("SwordTilt", AnimatorControllerParameterType.Float);
-            foreach (string curve in PlayerFitting.Curves) controller.AddParameter(curve, AnimatorControllerParameterType.Float);
             foreach (string curve in combat.SelectMany(c => c.curves).Select(c => c.name).Distinct()) // и эти тоже
                 controller.AddParameter(curve, AnimatorControllerParameterType.Float);
 
@@ -525,11 +437,10 @@ namespace Musou.EditorTools
                         AddFlight(contents);
                         ResetMovement(contents.GetComponent<PlayerController>());
                     }
-                    bool fits = contents.GetComponent<PlayerFit>() != null && contents.GetComponent<PlayerCreases>() != null && contents.GetComponent<PlayerHair>() != null;
-                    if (contents.GetComponent<PlayerFit>() == null) contents.AddComponent<PlayerFit>();
+                    bool dressy = contents.GetComponent<PlayerCreases>() != null && contents.GetComponent<PlayerHair>() != null;
                     if (contents.GetComponent<PlayerCreases>() == null) contents.AddComponent<PlayerCreases>();
                     if (contents.GetComponent<PlayerHair>() == null) contents.AddComponent<PlayerHair>();
-                    bool kept = armed && flying && fits && !dressed;
+                    bool kept = armed && flying && dressy && !dressed;
                     if (!kept) PrefabUtility.SaveAsPrefabAsset(contents, PrefabPath);
                     Log(kept ? "prefab kept" : "prefab updated");
                 }
@@ -560,7 +471,6 @@ namespace Musou.EditorTools
                 animator.applyRootMotion = false;
                 Equip(root);
                 AddFlight(root);
-                root.AddComponent<PlayerFit>();
                 root.AddComponent<PlayerCreases>();
                 root.AddComponent<PlayerHair>();
                 GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
@@ -642,13 +552,13 @@ namespace Musou.EditorTools
 
         // Середина хвата от кисти в T-позе, лицом к +Z, ладони вниз: вдоль пальцев, вниз из ладони, к большому пальцу.
         private static readonly Vector3 SwordGrip = new Vector3(-0.086f, -0.032f, 0.006f), GunGrip = new Vector3(0.084f, -0.030f, 0.003f);
-        private const float Palm = 0.0955f; // от запястья X Bot до костяшки среднего пальца
+        private const float Palm = 0.0955f; // от запястья до костяшки среднего пальца у ладони, с которой снят хват
 
         // Базовый хват катаны по диагонали ладони. Дальше угол в каждом клипе меняет кривая SwordTilt.
         private static readonly Quaternion Diagonal = Quaternion.AngleAxis(35f, Vector3.Cross(Vector3.forward, Vector3.left));
 
-        /// <summary>Кость кисти, место хвата и поворот оружия в её осях. Хват снят с ладони X Bot, у длинной ладони он настолько же дальше от запястья.</summary>
-        internal static (Transform hand, Vector3 at, Quaternion turn) Grip(Animator animator, bool sword)
+        /// <summary>Кость кисти, место хвата и поворот оружия в её осях. Чем длиннее ладонь, тем дальше хват от запястья.</summary>
+        private static (Transform hand, Vector3 at, Quaternion turn) Grip(Animator animator, bool sword)
         {
             HumanDescription body = animator.avatar.humanDescription;
             string bone = body.human.First(b => b.humanName == (sword ? "LeftHand" : "RightHand")).boneName;

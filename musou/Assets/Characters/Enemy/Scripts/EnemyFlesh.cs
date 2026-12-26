@@ -56,6 +56,12 @@ namespace Musou
         [Range(1f, 6f), Tooltip("Во сколько раз ярче, пока игрок целится. 1 — не подсвечивать. Без прицела он всегда такой же, как остальные наросты")] public float boilAimed = 2.2f;
         [Tooltip("Кровь взрыва. Сила волны и радиус лежат у героини: PlayerCombat, раздел «Нарыв»")] public BloodEffect burst;
 
+        [Header("Трупы: незаметно тают в своей крови")]
+        [Tooltip("Сколько секунд лежит, пока не начнёт таять: от и до. Ещё 1,3 с до этого он падает. Кто к этому времени за кадром, пропадает сразу")] public Vector2 lie = new Vector2(1.3f, 2.3f);
+        [Range(0.3f, 8f), Tooltip("За сколько секунд тает. Больше — незаметнее")] public float melt = 2.6f;
+        [Range(10, 300), Tooltip("Сколько трупов лежит сразу. Лишние исчезают раньше: сначала те, кого не видно, потом самые старые")] public int corpses = 100;
+        [Tooltip("Лужа, которая натекает под тающим, если под ним сухо")] public BloodEffect pool;
+
         /// <summary>Личное число врага в материале. У отрубленных кусков оно идёт массивом, под вторым именем.</summary>
         public static readonly int SeedId = Shader.PropertyToID("_Seed"), PieceSeedId = Shader.PropertyToID("_PieceSeed");
 

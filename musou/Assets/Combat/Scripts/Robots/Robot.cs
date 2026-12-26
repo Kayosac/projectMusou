@@ -8,7 +8,7 @@ namespace Musou
     /// Парящий робот с одной пушкой. Держит его PlayerRobots: зовёт Tick каждый кадр и Volley на каждый выстрел героини по ПКМ.
     /// Живёт в её времени, а не во времени мира: когда враги вязнут, он нет.
     /// Убитые им считаются как её собственные: он бьёт тем же EnemyBody.TakeHit, оттуда же приходят опыт и материальность.
-    /// Своих карточек у роботов нет: качает их то, что стоит на ПКМ.
+    /// Своих карточек у роботов нет: бьют они эффектами, которые стоят на ПКМ, числа берут из строки ЛКМ.
     /// Новый робот: наследник, значение в RobotKind, строка в PlayerRobots.Known и строка в PlayerRobots.Make.
     /// </summary>
     public abstract class Robot
@@ -62,8 +62,10 @@ namespace Musou
         /// <summary>Попал.</summary>
         /// <param name="move">Имя удара для крови и разрезов.</param>
         /// <param name="cuts">Режет, а не дырявит: убитый разваливается.</param>
-        protected void Hit(EnemyBody enemy, Vector3 way, int damage, float push, float lift, string move, bool cuts, bool volley)
+        /// <param name="sparks">Этот выстрел запускает эффекты с ПКМ. Залп вместе с ней не запускает: их уже запустила она.</param>
+        protected void Hit(EnemyBody enemy, Vector3 way, int damage, float push, float lift, string move, bool cuts, bool volley, bool sparks)
         {
+            if (sparks && enemy.IsAlive) Owner.Spark(enemy, way, Body.position); // до урона: бомбе и ядру нужно целое тело
             bool alive = enemy.IsAlive;
             enemy.TakeHit(way, damage, push, lift, 0f);
             bool killed = alive && !enemy.IsAlive;

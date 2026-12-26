@@ -38,9 +38,17 @@ namespace Musou.EditorTools
         }
 
         [MenuItem("Musou/Enemy/Нарезать врага")]
-        private static void BakeFromMenu() => Bake();
+        private static void BakeFromMenu()
+        {
+            Bake(null);
+            EnemyCrowdBaker.Link();
+        }
 
-        public static void Bake()
+        private static string PathOf(GameObject prefab) => Folder + "/Cuts_" + prefab.name + ".asset";
+        internal static EnemyGuiseCuts CutsOf(GameObject prefab) => AssetDatabase.LoadAssetAtPath<EnemyGuiseCuts>(PathOf(prefab));
+
+        /// <param name="fresh">У кого новая облегчённая модель. Остальных режем, только если они ещё не нарезаны. Пусто — режем всех заново.</param>
+        internal static void Bake(ICollection<GameObject> fresh)
         {
             Report.Clear();
             var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -48,32 +56,45 @@ namespace Musou.EditorTools
             {
                 var crowd = AssetDatabase.LoadAssetAtPath<EnemyCrowdBake>(EnemyCrowdBaker.BakePath);
                 if (crowd == null || !crowd.IsReady) throw new FileNotFoundException("Сначала нужна запечённая толпа", EnemyCrowdBaker.BakePath);
-                EnemyCuts book = OpenAsset();
-                book.flesh = EnemyCrowdBaker.Keep(book, Flesh());
-                var guises = new List<EnemyGuiseCuts>();
-                foreach (EnemyGuiseBake guise in crowd.guises)
+                var book = AssetDatabase.LoadAssetAtPath<EnemyCuts>(AssetPath);
+                bool all = fresh == null || book == null || book.version != Version || book.flesh == null;
+                if (all)
                 {
-                    EditorUtility.DisplayProgressBar("Расчленёнка", guise.prefab.name, (float)guises.Count / crowd.guises.Length);
-                    Log("== " + guise.prefab.name);
-                    GameObject body = UnityEngine.Object.Instantiate(guise.prefab, Vector3.zero, Quaternion.identity);
+                    book = OpenAsset();
+                    book.flesh = EnemyCrowdBaker.Keep(book, Flesh());
+                }
+                GameObject[] prefabs = EnemyCrowdBaker.Wanted().Select(w => w.Key).ToArray();
+                int done = 0;
+                for (int i = 0; i < prefabs.Length; i++)
+                {
+                    GameObject prefab = prefabs[i];
+                    EnemyGuiseCuts ready = CutsOf(prefab);
+                    if (!all && !fresh.Contains(prefab) && ready != null && ready.prefab == prefab && ready.cuts.Length > 0) continue;
+                    EnemyGuiseBake guise = EnemyCrowdBaker.BakeOf(prefab);
+                    if (guise == null) throw new FileNotFoundException("Облик не запечён для толпы", prefab.name);
+                    EditorUtility.DisplayProgressBar("Расчленёнка", prefab.name, (float)i / prefabs.Length);
+                    Log("== " + prefab.name);
+                    GameObject body = UnityEngine.Object.Instantiate(prefab, Vector3.zero, Quaternion.identity);
                     body.hideFlags = HideFlags.HideAndDontSave;
                     try
                     {
-                        guises.Add(Bake(body, guise, book.flesh));
+                        Bake(body, guise, book.flesh);
+                        done++;
                     }
                     finally
                     {
                         UnityEngine.Object.DestroyImmediate(body);
                     }
                 }
-                book.guises = guises.ToArray();
-                book.list = crowd.list;
-                book.pieceFall = Splash();
-                book.version = Version;
-                EditorUtility.SetDirty(book);
-                AssetDatabase.SaveAssetIfDirty(book);
-                EnemyCrowdBaker.Tidy(Folder, "Cuts_", guises.Select(AssetDatabase.GetAssetPath));
-                Log("OK, " + watch.ElapsedMilliseconds + " ms");
+                if (all)
+                {
+                    book.pieceFall = Splash();
+                    book.version = Version;
+                    EditorUtility.SetDirty(book);
+                    AssetDatabase.SaveAssetIfDirty(book);
+                }
+                EnemyCrowdBaker.Tidy(Folder, "Cuts_", prefabs.Select(PathOf));
+                Log("OK, cut " + done + " of " + prefabs.Length + ", " + watch.ElapsedMilliseconds + " ms");
             }
             catch (Exception e)
             {
@@ -125,7 +146,7 @@ namespace Musou.EditorTools
                 LeftLeg = Chain(HumanBodyBones.LeftUpperLeg), RightLeg = Chain(HumanBodyBones.RightUpperLeg),
             };
 
-            EnemyGuiseCuts book = EnemyCrowdBaker.Open<EnemyGuiseCuts>(Folder + "/Cuts_" + crowd.prefab.name + ".asset");
+            EnemyGuiseCuts book = EnemyCrowdBaker.Open<EnemyGuiseCuts>(PathOf(crowd.prefab));
             Material[][] worn = renderers.Select(r => r.sharedMaterials).ToArray();
             Material[] unique = worn.SelectMany(m => m).Distinct().ToArray();
             bool textured = unique.Any(m => m.GetTexturePropertyNames().Any(t => m.GetTexture(t) != null));
@@ -451,7 +472,7 @@ namespace Musou.EditorTools
         {
             if (EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode) return;
             EditorApplication.update -= Soon;
-            Bake();
+            BakeFromMenu();
         }
     }
 }

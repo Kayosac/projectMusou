@@ -124,7 +124,13 @@ MonoBehaviour:
   omen: 0.35
   white: {r: 1, g: 1, b: 1, a: 1}
   fire: {r: 1, g: 0.36, b: 0.07, a: 1}
-  volt: {r: 0.1, g: 0.42, b: 1, a: 1}
+  volt: {r: 0.16, g: 0.5, b: 1, a: 1}
+  wind: {r: 0.52, g: 0.2, b: 1, a: 1}
+  frost: {r: 0.4, g: 0.8, b: 1, a: 1}
+  riot: {r: 0.12, g: 1, b: 0.42, a: 1}
+  blood: {r: 0.85, g: 0.03, b: 0.06, a: 1}
+  bloodHot: {r: 1, g: 0.1, b: 0.09, a: 1}
+  steel: {r: 0.9, g: 0.95, b: 1, a: 1}
   smokeLight: {r: 1, g: 1, b: 1, a: 1}
   smokeDark: {r: 0.43, g: 0.51, b: 0.66, a: 1}
   glow: 1.9
@@ -134,7 +140,16 @@ MonoBehaviour:
   shadows: 1
   lightColor: {r: 1, g: 0.55, b: 0.22, a: 1}
   voltLight: {r: 0.45, g: 0.68, b: 1, a: 1}
+  windLight: {r: 0.66, g: 0.45, b: 1, a: 1}
+  frostLight: {r: 0.62, g: 0.86, b: 1, a: 1}
+  riotLight: {r: 0.2, g: 0.72, b: 0.32, a: 1}
+  bloodLight: {r: 1, g: 0.16, b: 0.12, a: 1}
+  steelLight: {r: 0.88, g: 0.94, b: 1, a: 1}
   crowd: 1
   near: {x: 0.9, y: 2.3}
-  maxBits: 1800
+  maxBits: 2400
   shader: {fileID: 4800000, guid: a86688103ed24c738c715da493ece021, type: 3}
+  ice: {fileID: 4800000, guid: 5c1e8a7d2b9f4c63a0d47e915bd3f260, type: 3}
+  thorn: {fileID: 4800000, guid: 8d3f6b20c7a94e15b2e6107fa95c4d38, type: 3}
+  shuriken: {fileID: 4800000, guid: e90a5c37d4b84f12a6c1735d28fb06e4, type: 3}
+  hotBody: {fileID: 4800000, guid: 1aa05cb4b2404e958bac9f8f9c061513, type: 3}

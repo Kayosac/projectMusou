@@ -7,7 +7,7 @@ namespace Musou
     /// <summary>
     /// Роботы героини: кто уже летает рядом, чья очередь за награду и всё, что им нужно знать о бое. Диздок, раздел «Роботы».
     /// Даёт их пройденное испытание (ShoreRun.Passed): пока не хватает двоих, игрок выбирает в окне UpgradeMenu, последний прилетает сам.
-    /// Своих карточек у них нет. Новая вылазка — снова без роботов.
+    /// Своих карточек у них нет: бьют эффектами с ПКМ. Новая вылазка — снова без роботов.
     /// Роботы общие для всех персонажей, поэтому о самой героине отсюда знают только её клинок и выстрел на ПКМ.
     /// </summary>
     [DefaultExecutionOrder(15)] // после героини и врагов этого кадра, до шага толпы
@@ -58,6 +58,7 @@ namespace Musou
         private readonly List<Gift> choice = new List<Gift>();
         private RobotShape shape;
         private PlayerCombat combat;
+        private PlayerEffects effects;
         private PlayerVitals vitals;
         private PlayerCamera eye;
         private ShoreRun run;
@@ -75,7 +76,11 @@ namespace Musou
 
         // ───────── Что знают роботы ─────────
 
-        public float Every => Mathf.Max(every, 0.1f);
+        public float Every => EveryWith(Sooner);
+        /// <summary>«Напарник»: на столько секунд чаще. Ставит PlayerPerks.</summary>
+        public float Sooner { get; set; }
+        /// <summary>Раз в сколько секунд он бил бы, если чаще на sooner секунд.</summary>
+        public float EveryWith(float sooner) => Mathf.Max(every - sooner, 0.1f);
         public RobotGun.Rules Gun => gun;
         public RobotSaw.Rules Saw => saw;
         public EnemyCrowd Crowd { get; private set; }
@@ -151,6 +156,12 @@ namespace Musou
             }
         }
 
+        /// <summary>Робот попал: от этого врага расходятся эффекты, которые стоят на ПКМ. Звать до урона, один раз на очередь или укус.</summary>
+        public void Spark(EnemyBody enemy, Vector3 way, Vector3 from)
+        {
+            if (effects != null) effects.Begin(Press.ByRobot(enemy, way, from));
+        }
+
         /// <summary>Между этими точками камень.</summary>
         public bool Walled(Vector3 from, Vector3 to)
         {
@@ -164,6 +175,7 @@ namespace Musou
         private void Awake()
         {
             combat = GetComponent<PlayerCombat>();
+            effects = GetComponent<PlayerEffects>();
             vitals = GetComponent<PlayerVitals>();
             shape = new RobotShape();
         }
@@ -202,9 +214,13 @@ namespace Musou
             Vector3 step = transform.position - last;
             last = transform.position;
             if (step.sqrMagnitude > Leap * Leap)
+            {
                 foreach (Robot robot in flying) robot.Shift(step);
+                for (int i = 0; i < volleys.Count; i++) volleys[i] = (volleys[i].due, volleys[i].mark, volleys[i].at + step);
+            }
             if (dt <= 0f) return;
             bool alive = vitals == null || !vitals.IsDead;
+            Again(dt, alive);
             // «Сквозняк»: разрезанные стоят и ещё не знают об этом, пуля в спину сломала бы щелчок.
             bool fights = alive && !combat.RidesBlade;
             Camera sight = Camera.main;
@@ -222,10 +238,30 @@ namespace Musou
             Calls = choice.Count > 0;
         }
 
+        /// <summary>Сколько залпов даёт каждый робот на один ПКМ. Ставят модули базы, см. BaseGear.</summary>
+        public int Volleys { get; set; } = 1;
+        private const float VolleyGap = 0.5f; // следующий начинается, когда прежний отстрелялся, с
+        private readonly List<(float due, EnemyBody mark, Vector3 at)> volleys = new List<(float, EnemyBody, Vector3)>();
+
         private void OnFired(EnemyBody mark, Vector3 at)
         {
             if (vitals != null && vitals.IsDead) return;
             foreach (Robot robot in flying) robot.Volley(mark, at);
+            for (int i = 1; i < Volleys && flying.Count > 0; i++) volleys.Add((VolleyGap * i, mark, at));
+        }
+
+        private void Again(float dt, bool alive)
+        {
+            if (!alive) volleys.Clear();
+            for (int i = 0; i < volleys.Count; i++)
+            {
+                (float due, EnemyBody mark, Vector3 at) = volleys[i];
+                due -= dt;
+                volleys[i] = (due, mark, at);
+                if (due > 0f) continue;
+                volleys.RemoveAt(i--);
+                foreach (Robot robot in flying) robot.Volley(mark, at);
+            }
         }
 
         // ───────── Награда ─────────
@@ -238,6 +274,15 @@ namespace Musou
             owed++;
             Settle();
             if (choice.Count > 0) callIn = showAfter;
+        }
+
+        /// <summary>Вылазка начинается с роботов: с выбора одного или сразу со всех. Ставит модуль базы, см. BaseGear.</summary>
+        public void Bring(bool all)
+        {
+            if (!all) Earn();
+            else
+                foreach (Gift gift in Known)
+                    if (!flying.Exists(r => r.Kind == gift.Kind)) Give(gift, false);
         }
 
         /// <summary>Игрок выбрал.</summary>
@@ -264,6 +309,7 @@ namespace Musou
                 Give(choice[0], true);
             }
             if (owed > 0 && choice.Count > 1) return;
+            owed = 0; // все уже летают: роботом эту награду не взять
             choice.Clear();
             Calls = false;
             callIn = -1f;
@@ -285,6 +331,7 @@ namespace Musou
             flying.Clear();
             since.Clear();
             choice.Clear();
+            volleys.Clear();
             owed = 0;
             callIn = -1f;
             Calls = false;

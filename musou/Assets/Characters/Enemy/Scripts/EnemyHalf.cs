@@ -18,9 +18,8 @@ namespace Musou
             Topple,
         }
 
-        private enum Phase { Free, Hold, Slide, Go, Lie, Sink }
+        private enum Phase { Free, Hold, Slide, Go, Lie }
 
-        public const float SinkSeconds = 0.9f;
         private const float Gravity = 28f, SlideSeconds = 0.24f, SlidePull = 11f;
         private static readonly int AirId = Animator.StringToHash("Air"), DeathId = Animator.StringToHash("Death");
         private static readonly int AirborneId = Animator.StringToHash("Airborne"), DeadId = Animator.StringToHash("Dead");
@@ -45,8 +44,15 @@ namespace Musou
         private float timer, blend, blendSeconds, shake, angle, spin, size, yawRate, dip, tempo = 1f;
 
         public bool IsFree => phase == Phase.Free;
-        public bool IsSinking => phase == Phase.Sink;
+        /// <summary>Упала и замерла: дальше она труп, и ведёт её EnemyCorpses.</summary>
+        public bool IsStill => phase == Phase.Lie && !acts && dip >= 0f;
+        public bool IsDown => phase == Phase.Lie;
+        /// <summary>Земля под ней. Поваленная набок лежит на плече, корень у неё выше пола.</summary>
+        public float Floor => way == Way.Topple ? start.y : Root.position.y;
         public int BoneCount => bones.Length;
+        /// <summary>Какие голова, руки и ноги остались на ней: номера в EnemyPieces.</summary>
+        public int[] Limbs { get; set; }
+        public Transform Bone(HumanBodyBones bone) => animator.GetBoneTransform(bone);
 
         public EnemyHalf(Animator source, Transform parent)
         {
@@ -84,7 +90,8 @@ namespace Musou
             }
             for (int i = 0; i < own.Length; i++)
                 for (int k = 0; k < own[i].Length; k++)
-                    if (own[i][k] != worn[i][k]) own[i][k].SetFloat(EnemyFlesh.SeedId, worn[i][k].GetFloat(EnemyFlesh.SeedId));
+                    // Во льду, ядром и мятежником он одет в чужой материал, личного числа в нём нет.
+                    if (own[i][k] != worn[i][k] && worn[i][k].HasProperty(EnemyFlesh.SeedId) && own[i][k].HasProperty(EnemyFlesh.SeedId)) own[i][k].SetFloat(EnemyFlesh.SeedId, worn[i][k].GetFloat(EnemyFlesh.SeedId));
             return own;
         }
 
@@ -176,7 +183,7 @@ namespace Musou
                     else Skid(7f, dt);
                     blend = Mathf.Max(0f, blend - dt);
                     timer += dt;
-                    if (way == Way.Drop && timer > 3.2f) Lie();
+                    if (way == Way.Drop && timer * tempo > 2.1f) Lie(0f); // клип Death доиграл
                     break;
                 case Phase.Lie:
                     Level(dt);
@@ -186,11 +193,6 @@ namespace Musou
                         blend = Mathf.Max(0f, blend - dt);
                         if ((timer -= dt) <= 0f) acts = false; // улёгся: дальше ничего не стоит
                     }
-                    break;
-                case Phase.Sink:
-                    timer += dt;
-                    Root.position += Vector3.down * (0.55f * size / SinkSeconds * dt);
-                    if (timer >= SinkSeconds) Free();
                     break;
             }
         }
@@ -262,7 +264,7 @@ namespace Musou
                 BloodFx.Fall(next, velocity, true);
                 animator.SetBool(AirborneId, false);
                 frames.Snap(true);
-                Lie();
+                Lie(1.35f); // Fall доигрывает лёжа
                 return;
             }
             Root.position = next;
@@ -292,7 +294,7 @@ namespace Musou
             if (!down) return;
             if (timer < 100f) BloodFx.Fall(pivot + sideways * (0.9f * size), velocity, true);
             timer = 100f; // лужа одна, даже если подскочит
-            if (Mathf.Abs(spin) < 40f) Lie();
+            if (Mathf.Abs(spin) < 40f) Lie(0f);
         }
 
         private void Skid(float friction, float dt)
@@ -308,17 +310,10 @@ namespace Musou
             Root.position = next;
         }
 
-        private void Lie()
+        private void Lie(float settles)
         {
             phase = Phase.Lie;
-            timer = 1.6f; // Fall доигрывает лёжа
-        }
-
-        public void Sink()
-        {
-            if (phase == Phase.Free || phase == Phase.Sink) return;
-            phase = Phase.Sink;
-            timer = 0f;
+            timer = settles;
         }
 
         public void Free()

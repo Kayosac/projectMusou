@@ -1,0 +1,39 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 754cbe72d9ff146c29a0f4c053d2fb7d, type: 3}
+  m_Name: Shore
+  m_EditorClassIdentifier: Assembly-CSharp::Musou.EnemyGuises
+  guises:
+  - prefab: {fileID: 3329350571017105480, guid: f9a113e88502c4ce98e939df82408025, type: 3}
+    share: 1
+    bake: {fileID: 11400000, guid: d7a8f99b8f10149c18922da43d6e09fa, type: 2}
+    cuts: {fileID: 11400000, guid: 9b7e8bb8407f04d54ac1f36824f5191b, type: 2}
+  - prefab: {fileID: 658938290269383065, guid: 2d30543910bbc46fe90a255d66997f2f, type: 3}
+    share: 1
+    bake: {fileID: 11400000, guid: 0e40b9fbd55b342c0ae7bfea790cadcc, type: 2}
+    cuts: {fileID: 11400000, guid: ac8cd5add03ab4a7a90de85dea47a0e7, type: 2}
+  - prefab: {fileID: 6194991677858999982, guid: bdc1a1379414541e2aa7301839068233, type: 3}
+    share: 1
+    bake: {fileID: 11400000, guid: 904fc7dee429c42e3b0227b8a1fe5a60, type: 2}
+    cuts: {fileID: 11400000, guid: d02160454e2e143dea9afea3df2731b2, type: 2}
+  - prefab: {fileID: 7589332951050996109, guid: b62896ed91fd44c6c99710070552c575, type: 3}
+    share: 1
+    bake: {fileID: 11400000, guid: 1335fb4664c074ce9902254cf1db987a, type: 2}
+    cuts: {fileID: 11400000, guid: 2fac7e73385bc4f578ffca68ba1d1e40, type: 2}
+  - prefab: {fileID: 2111455641073196765, guid: fca592bce2a7e470fb0502b20b95fdeb, type: 3}
+    share: 1
+    bake: {fileID: 11400000, guid: 98a8242e8df7a40ec8ccc3081f87b6f7, type: 2}
+    cuts: {fileID: 11400000, guid: 063277eaf5d9649ae8b251bca9875cd1, type: 2}
+  - prefab: {fileID: 3066906552339541090, guid: 4bed87051a44445b1a04f7a50c0df3dd, type: 3}
+    share: 1
+    bake: {fileID: 11400000, guid: bca82e645217a403cab21c5804c867db, type: 2}
+    cuts: {fileID: 11400000, guid: 141ce657c0248419cab7419c127dcb07, type: 2}

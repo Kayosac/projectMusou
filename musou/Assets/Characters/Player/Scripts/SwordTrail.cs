@@ -100,6 +100,8 @@ namespace Musou
         {
             vertices.Clear();
             triangles.Clear();
+            // «Размах»: лента выходит за кончик, но держится за клинок. На весь прирост удара её не тянем: оторвётся и летает сама по себе.
+            float end = blade.y + 0.4f * combat.Wider, full = blade.y - blade.x + 0.3f * combat.Wider;
             for (int i = samples.Count - 1; i > 0; i--)
             {
                 Sample near = samples[i], far = samples[i - 1];
@@ -112,8 +114,8 @@ namespace Musou
                     Quaternion rotation = Quaternion.Slerp(near.rotation, far.rotation, t);
                     float age = Mathf.Clamp01((clock - Mathf.Lerp(near.time, far.time, t)) / life);
                     float share = Mathf.Lerp(near.strength, far.strength, t) * width * Mathf.Pow(1f - age, 0.8f);
-                    vertices.Add(Point(position, rotation, blade.y));
-                    vertices.Add(Point(position, rotation, Mathf.Lerp(blade.y, blade.x, share)));
+                    vertices.Add(Point(position, rotation, end));
+                    vertices.Add(Point(position, rotation, end - full * share));
                     if (k == 0) continue;
                     int a = vertices.Count - 4;
                     Face(a, a + 1, a + 2);

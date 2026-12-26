@@ -402,7 +402,7 @@ namespace Musou
             foreach (EnemyBody enemy in hurt)
             {
                 bool runs = strike == launchRun;
-                Bite(enemy, blow, 0, runs ? transform.forward : Away(enemy), blow.damage);
+                Bite(enemy, blow, 0, runs ? transform.forward : Away(enemy), blow.damage, true);
                 // Взлетают не от неё, а вместе с ней: наверху все висят перед ней кучно, на клинке следующего удара.
                 Vector3 from = enemy.transform.position - transform.position;
                 float carried = (Gone(strike, strike.timing.hold) - Gone(strike, time)) * (runs ? stretch : 1f);
@@ -424,7 +424,7 @@ namespace Musou
                 // Того, кого везёт, не добивает: он нужен третьему удару.
                 int damage = rides ? Mathf.Min(blow.damage, Mathf.Max(enemy.Health - 1, 0)) : blow.damage;
                 Vector3 way = rides ? transform.forward : Away(enemy);
-                Bite(enemy, blow, last ? 1 : 0, way, damage);
+                Bite(enemy, blow, last ? 1 : 0, way, damage, rides);
                 if (last && enemy.IsAloft) enemy.Loft(way * (rides ? 5f : blow.push), 0.4f, 0.12f, loftWait);
                 float size = enemy.transform.localScale.y;
                 Slash(enemy.transform.position + Vector3.up * (Random.Range(0.6f, 1.4f) * size), Random.Range(0.9f, 1.5f) * size);
@@ -446,7 +446,7 @@ namespace Musou
                     riders.Add(enemy);
                     riderSeats.Add(new Vector3(Random.Range(-0.6f, 0.6f), Random.Range(-0.3f, 0.3f), Random.Range(0f, 0.4f)));
                 }
-                Bite(enemy, blow, 0, transform.forward, 0);
+                Bite(enemy, blow, 0, transform.forward, 0, true);
             }
         }
 
@@ -462,7 +462,7 @@ namespace Musou
             for (int i = 0; i < hurt.Count; i++)
             {
                 EnemyBody enemy = hurt[i];
-                Bite(enemy, blow, 1, i < thrown ? transform.forward : Away(enemy), blow.damage);
+                Bite(enemy, blow, 1, i < thrown ? transform.forward : Away(enemy), blow.damage, i < thrown);
                 waved.Add(enemy);
                 if (i < thrown) enemy.Slam(transform.forward * 3f, slamSpeed, i == 0 ? slammed : null);
             }
@@ -476,7 +476,7 @@ namespace Musou
         /// <summary>Волна по толпе от того места, куда вбили врага.</summary>
         private void Wave(Vector3 at)
         {
-            float wide = slamWave.reach;
+            float wide = slamWave.reach + Wider;
             if (crowd != null) crowd.Wake(at - transform.forward * 0.5f, at + transform.forward * 0.5f, wide);
             int victims = 0;
             for (int i = EnemyBody.All.Count - 1; i >= 0; i--)
@@ -488,7 +488,8 @@ namespace Musou
                 if (to.magnitude - EnemyBody.Radius > wide) continue;
                 Vector3 way = to.sqrMagnitude > 0.0001f ? to.normalized : transform.forward;
                 bool alive = enemy.IsAlive;
-                enemy.TakeHit(way, slamWave.damage, slamWave.push, slamWave.lift, slamWave.freeze);
+                int harm = Harm(enemy, slamWave.damage);
+                enemy.TakeHit(way, harm, slamWave.push, slamWave.lift, slamWave.freeze);
                 BloodFx.Wound("Air_Slam", 0, enemy.transform, way, alive && !enemy.IsAlive, 0f);
                 waved.Add(enemy);
                 victims++;
@@ -499,10 +500,12 @@ namespace Musou
             Touch("Air_Slam", 0, victims + 1);
         }
 
-        private void Bite(EnemyBody enemy, Blow blow, int slot, Vector3 way, int damage)
+        /// <param name="kept">Она везёт его с собой: ждёт следующего удара, поэтому «Тяжёлая рука» его не трогает.</param>
+        private void Bite(EnemyBody enemy, Blow blow, int slot, Vector3 way, int damage, bool kept)
         {
             bool alive = enemy.IsAlive;
-            enemy.TakeHit(way, damage, blow.push, blow.lift, blow.freeze);
+            int harm = kept ? damage : Harm(enemy, damage);
+            enemy.TakeHit(way, harm, blow.push, blow.lift, blow.freeze);
             bool killed = alive && !enemy.IsAlive;
             Transform rest = killed ? EnemyPieces.Cut(enemy, strike.name, slot, way, blow.push, blow.lift, blow.freeze) : null;
             BloodFx.Wound(strike.name, slot, rest != null ? rest : enemy.transform, way, killed && rest == null, blow.freeze);
@@ -566,7 +569,8 @@ namespace Musou
                 bool alive = best.IsAlive;
                 Vector3 way = Away(best);
                 Spark(PressKey.Shot, best, way);
-                best.TakeHit(way, blow.damage, blow.push, blow.lift, blow.freeze);
+                int harm = Harm(best, blow.damage);
+                best.TakeHit(way, harm, blow.push, blow.lift, blow.freeze);
                 BloodFx.Wound(rain.name, 0, best.transform, way, alive && !best.IsAlive, blow.freeze);
                 landed++;
             }

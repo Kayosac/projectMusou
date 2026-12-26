@@ -47,7 +47,7 @@ namespace Musou
             public Vector3 At;     // его грудь
             public int Total, Fired, Harm;
             public float Beat, Due;
-            public bool IsVolley;
+            public bool IsVolley, Sparked; // эффекты этой очереди уже пошли
         }
 
         private readonly List<Burst> bursts = new List<Burst>();
@@ -169,7 +169,8 @@ namespace Musou
             if (burst.Mark == null || way.sqrMagnitude < 0.01f || Owner.Walled(from, end)) return;
             way.y = 0f;
             way = way.sqrMagnitude > 0.0001f ? way.normalized : Owner.Ahead;
-            Hit(burst.Mark, way, harm, R.push, burst.Mark.IsAloft ? Juggle : 0f, Wound, false, burst.IsVolley);
+            Hit(burst.Mark, way, harm, R.push, burst.Mark.IsAloft ? Juggle : 0f, Wound, false, burst.IsVolley, !burst.IsVolley && !burst.Sparked);
+            burst.Sparked = true;
         }
 
         // ───────── Кого ─────────

@@ -36,6 +36,7 @@ namespace Musou
         private Vector3 home;
         private Quaternion facing;
         private bool ended;
+        private float moreBlows;
 
         /// <summary>От 0 до 1.</summary>
         public float Materiality { get; private set; } = 1f;
@@ -45,11 +46,36 @@ namespace Musou
         /// <summary>Сколько секунд идёт вылазка.</summary>
         public float RunTime { get; private set; }
         public bool Mortal { get => mortal; set => mortal = value; }
+        /// <summary>На сколько ударов базового врага хватает здоровья, пока Sting равен единице. Без карточки «Живучесть».</summary>
+        public float Blows => blows;
+        /// <summary>«Живучесть»: ещё на столько ударов. Прибавленное здоровье сразу целое. Ставит PlayerPerks.</summary>
+        public float MoreBlows
+        {
+            get => moreBlows;
+            set
+            {
+                float was = blows + moreBlows, now = Mathf.Max(blows + value, 1f);
+                moreBlows = value;
+                if (!IsDead) Health = Mathf.Clamp01((Health * was + Mathf.Max(now - was, 0f)) / now);
+            }
+        }
+        /// <summary>«Плотность»: материальность тает на столько секунд дольше. Ставит PlayerPerks.</summary>
+        public float MoreFade { get; set; }
+        /// <summary>Во сколько раз больнее обычного бьют враги. Ставит уровень.</summary>
+        public float Sting { get; set; } = 1f;
+        /// <summary>Сколько раз за вылазку ещё встанет вместо смерти. Ставит модуль базы, см. BaseGear.</summary>
+        public int Lives { get; set; }
+        /// <summary>С чем тогда встаёт: здоровье и материальность, доли от полных.</summary>
+        public Vector2 RiseWith { get; set; } = new Vector2(1f / 3f, 0.5f);
+        /// <summary>Какую долю здоровья возвращает испытание. Пусто — своё число. Ставит модуль базы, см. BaseGear.</summary>
+        public float? Cure { get; set; }
         /// <summary>Какую долю материальности возвращает убийство базового врага.</summary>
         public float PerKill => perKill;
 
         /// <summary>Здоровье кончилось. Дальше PlayerReel играет смерть и зовёт End.</summary>
         public event Action Died;
+        /// <summary>Здоровье кончилось, но она встала вместо смерти. PlayerReel роняет её и поднимает, ShoreRun раскидывает толпу.</summary>
+        public event Action Rose;
         /// <summary>Вылазка началась: всё снова целое.</summary>
         public event Action Began;
         /// <summary>Вылазка кончилась смертью. Уровень, который умеет собрать новую карту, делает это и зовёт Begin. Если никто не взялся, она встаёт там, где начинала.</summary>
@@ -93,7 +119,7 @@ namespace Musou
             float dt = Time.deltaTime;
             if (IsDead || !mortal || dt <= 0f) return;
             RunTime += dt;
-            float whole = Mathf.Lerp(fadeTime.x, fadeTime.y, RunTime / Mathf.Max(fadeMinutes * 60f, 1f));
+            float whole = Mathf.Lerp(fadeTime.x, fadeTime.y, RunTime / Mathf.Max(fadeMinutes * 60f, 1f)) + MoreFade;
             bool aims = combat != null && combat.IsAiming;
             Materiality = Mathf.Max(Materiality - dt / Mathf.Max(whole, 0.1f) * (aims ? aimRate : 1f), 0f);
             if (Materiality <= 0f) Harm(dt / Mathf.Max(starveTime, 0.1f));
@@ -122,13 +148,23 @@ namespace Musou
             if (IsDead || !mortal) return;
             Health -= share;
             if (Health > 0.0001f) return; // двадцать ударов по 1/20 не складываются ровно в единицу
+            if (Lives > 0)
+            {
+                Lives--;
+                (Health, Materiality) = (RiseWith.x, RiseWith.y);
+                Rose?.Invoke();
+                return;
+            }
             Health = 0f;
             IsDead = true;
             Died?.Invoke();
         }
 
         /// <summary>По ней попали.</summary>
-        public void TakeBlow(bool big) => Harm((big ? bigBlow : 1f) / Mathf.Max(blows, 1f));
+        public void TakeBlow(bool big) => Harm((big ? bigBlow : 1f) * Sting / Mathf.Max(blows + moreBlows, 1f));
+
+        /// <summary>Перемотать вылазку до этой секунды, для проб: материальность дальше тает так, как к этому времени.</summary>
+        public void Hurry(float seconds) => RunTime = Mathf.Max(RunTime, seconds);
 
         /// <summary>Упала в разрыв, и пустота её выбросила.</summary>
         public void Fall()
@@ -145,7 +181,7 @@ namespace Musou
         }
 
         /// <summary>Прошла испытание. Самих испытаний ещё нет, звать отсюда.</summary>
-        public void PassTrial() => Mend(perTrial);
+        public void PassTrial() => Mend(Cure ?? perTrial);
 
         /// <summary>Смерть доиграла. Вылазку перезапускаем со следующего кадра, пока никто не посреди своей работы.</summary>
         public void End() => ended = true;
@@ -159,6 +195,7 @@ namespace Musou
             if (charges != null) charges.Fill();
             Heal.Clear();
             BloodFx.Wash(transform);
+            BloodFx.Dry();
             Began?.Invoke();
         }
 

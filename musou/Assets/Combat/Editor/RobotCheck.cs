@@ -82,6 +82,7 @@ namespace Musou.EditorTools
             failed = 0;
             until = 0f;
             Application.runInBackground = true;
+            EditorApplication.LockReloadAssemblies(); // рядом работают другие: их пересборка подождёт конца проверки
             Directory.CreateDirectory(Shots);
             Application.logMessageReceived += OnLog;
             steps = Steps();
@@ -123,6 +124,7 @@ namespace Musou.EditorTools
         {
             EditorApplication.update -= Tick;
             Application.logMessageReceived -= OnLog;
+            EditorApplication.UnlockReloadAssemblies();
             if (why != null) report.AppendLine("ПРЕРВАНО: " + why);
             report.AppendLine(why == null && failed == 0 ? "ВСЁ СОШЛОСЬ" : "НЕ СОШЛОСЬ: " + failed);
             File.WriteAllText(LogPath, report.ToString());
@@ -348,6 +350,82 @@ namespace Musou.EditorTools
             robots.enabled = true;
             Say($"     цена двоих: кадр {with / 3f:0.0} мс с ними и {without / 3f:0.0} без них, врагов {UnityEngine.Object.FindFirstObjectByType<EnemyCrowd>().Count}");
             foreach (float wait in Volleys(gun, flying[1])) yield return wait;
+
+            // ───────── Эффекты с ПКМ ─────────
+            var effects = robots.GetComponent<PlayerEffects>();
+            var runs = new Dictionary<Effect, int>();
+            var most = new Dictionary<Effect, int>();
+            int hers = 0;
+            Action<PressKey, Effect, int> look = (key, effect, taken) =>
+            {
+                runs[effect] = (runs.TryGetValue(effect, out int had) ? had : 0) + 1;
+                most[effect] = Mathf.Max(most.TryGetValue(effect, out int top) ? top : 0, taken);
+                if (key == PressKey.Shot) hers++;
+            };
+            effects.Ended += look;
+            foreach (Effect effect in effects.All)
+            {
+                foreach (float wait in Gather(35)) yield return wait;
+                foreach (PlayerUpgrades.Upgrade upgrade in upgrades.All) upgrades.Put(upgrade, upgrade.Key == PressKey.Shot && upgrade.Effect == effect ? 1 : 0);
+                float began = Time.time;
+                for (int shots = 0; Time.time - began < 7f;)
+                {
+                    if (shots < 3 && Time.time - began > 2f + shots * 0.6f) Shot($"09_{effect.GetType().Name}_{shots++}");
+                    yield return 0f;
+                }
+                foreach (PlayerUpgrades.Upgrade upgrade in upgrades.All) upgrades.Put(upgrade, 0);
+                for (float waited = 0f; waited < 9f && effects.Playing > 0; waited += 0.1f) yield return 0.1f;
+                int times = runs.TryGetValue(effect, out int got) ? got : 0, top = most.TryGetValue(effect, out int best) ? best : 0, row = effects.Count(effect, PressKey.Attack, 1);
+                Is(times >= 6 && top > 0 && top <= row, $"роботы бьют эффектом с ПКМ, {effect.Name}: за 7 с сработал {times} раз, цепляет до {top} из {row}");
+            }
+            // Ядро с «Канонадой»: роботы стреляют столькими же, сколько она с ПКМ.
+            foreach (float wait in Gather(35)) yield return wait;
+            foreach (PlayerUpgrades.Upgrade extra in upgrades.Extras)
+                if (extra.Key == PressKey.Shot)
+                {
+                    upgrades.Put(extra.Main, 1);
+                    upgrades.Put(extra, 5);
+                    most[extra.Effect] = 0;
+                    float began = Time.time;
+                    for (int shots = 0; Time.time - began < 7f;)
+                    {
+                        if (shots < 3 && Time.time - began > 2f + shots * 0.6f) Shot($"09_volley_{shots++}");
+                        yield return 0f;
+                    }
+                    upgrades.Put(extra.Main, 0);
+                    for (float waited = 0f; waited < 9f && effects.Playing > 0; waited += 0.1f) yield return 0.1f;
+                    int alone = effects.Count(extra.Effect, PressKey.Attack, 1), all = effects.Count(extra.Effect, PressKey.Shot, PressKey.Attack, 1, 5);
+                    Is(most[extra.Effect] > alone && most[extra.Effect] <= all, $"роботы бьют и вторую карточку, {extra.Name}: цепляет до {most[extra.Effect]} из {all}, без неё {alone}");
+                }
+            // Залп вместе с ней второй раз не запускает.
+            FieldInfo pace = typeof(PlayerRobots).GetField("every", Hidden);
+            object every = pace.GetValue(robots);
+            pace.SetValue(robots, 60f);
+            yield return 2f;
+            foreach (PlayerUpgrades.Upgrade upgrade in upgrades.All) upgrades.Put(upgrade, upgrade.Key == PressKey.Shot && upgrade.Effect is Lightning ? 1 : 0);
+            hers = 0;
+            // Не сошлось: по строке видно, был ли выстрел, в кого и сколько оставалось зарядов.
+            int fired = 0;
+            string how = "";
+            Action<EnemyBody, Vector3> onFired = (mark, at) =>
+            {
+                fired++;
+                how += mark != null ? $" в цель за {Flat(mark.transform.position, hero.position):0.0} м;" : " мимо;";
+            };
+            combat.Fired += onFired;
+            for (int i = 0; i < 9 && fired < 3; i++) // кулак врага срывает и начатый выстрел
+            {
+                foreach (float wait in Gather(35)) yield return wait;
+                how += $" [{Close(6f)} рядом, зарядов {hero.GetComponent<PlayerCharges>().Left}]";
+                input.ShotPressed = true;
+                yield return 0f;
+                yield return 2f;
+            }
+            combat.Fired -= onFired;
+            Is(fired == 3 && hers == 3, $"три ПКМ вместе с двумя роботами: молния сработала {hers} раза, выстрелов {fired}:{how}");
+            pace.SetValue(robots, every);
+            effects.Ended -= look;
+            foreach (PlayerUpgrades.Upgrade upgrade in upgrades.All) upgrades.Put(upgrade, 0);
 
             // ───────── Бег ─────────
             input.Move = Vector2.up;

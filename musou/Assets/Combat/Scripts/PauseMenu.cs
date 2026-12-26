@@ -5,7 +5,7 @@ using UnityEngine.UI;
 namespace Musou
 {
     /// <summary>
-    /// Пауза на Esc. Катана рубит экран сверху вниз: слева на застывшем кадре меню, справа на бумаге героиня и билд, четыре кнопки по два места.
+    /// Пауза на Esc. Катана рубит экран сверху вниз: слева на застывшем кадре меню, справа на бумаге героиня и билд: четыре кнопки, у каждой место под один эффект, и под ними пассивные.
     /// Героиня отвечает на всё лицом и телом: на выбранную строку, на «Точно?», на карточку под мышью. Навели на карточку — та вырастает и рассказывает, что делает, соседние сжимаются.
     /// Меню слушает мышь, W и S, стрелки, Enter и Пробел. То, что обрывает вылазку, переспрашивает. Билд берёт из BuildSheet.
     /// Ставить в сцену ничего не нужно: появляется сам там, где есть PlayerInputReader.
@@ -16,9 +16,11 @@ namespace Musou
         // Места в точках экрана 1920 × 1080 от середины, время настоящее.
         // Настроение героини под каждую строку и под карточку по уровню, сцены в HeroMoods.txt. Вторые — когда переспросили.
         private static readonly string[] Moods = { "пауза", "заново", "выйти" }, Doubts = { "пауза", "заново_точно", "выйти_точно" }, Tastes = { "место_1", "место_2", "место_3" };
-        private static readonly Vector2 MenuAt = new Vector2(-960f, 250f), GridAt = new Vector2(172f, 356f), SignAt = new Vector2(70f, -40f);
+        private static readonly Vector2 MenuAt = new Vector2(-960f, 250f), GridAt = new Vector2(192f, 356f), SignAt = new Vector2(70f, -40f);
         private const float Step = 92f, Plate = 520f;                      // строка меню и плашка под выбранной
         private const float KeyWide = 142f, Gap = 14f;                     // подпись кнопки и просвет между местами
+        private const float Whole = EffectCard.Wide * 2f + Gap;            // ширина ряда: одно место кнопки или все пассивные
+        private static readonly Vector2 SimpleSize = new Vector2(KeyWide + Whole, 80f); // место под простые карточки: до нижнего края экрана
         private const float Quick = 26f;                                   // как быстро карточки растут и сжимаются
         private const float Guard = 0.25f;                                 // столько не принимает выбор: Esc жмут посреди драки
 
@@ -31,16 +33,17 @@ namespace Musou
             public float On;
         }
 
-        private sealed class Button
+        /// <summary>Ряд билда: кнопка со своими местами или, последним, пассивные.</summary>
+        private sealed class Row
         {
             public TextMeshProUGUI Name;
-            public readonly EffectCard[] Cards = new EffectCard[BuildSheet.Slots];
-            public readonly float[] Wide = new float[BuildSheet.Slots];
+            public EffectCard[] Cards;
+            public float[] Grown; // насколько каждая выросла под мышью
             public float Tall;
         }
 
         private readonly Line[] lines = new Line[3];
-        private readonly Button[] buttons = new Button[BuildSheet.Buttons];
+        private readonly Row[] rows = new Row[BuildSheet.Buttons + 1];
         private PlayerInputReader input;
         private PlayerVitals vitals;
         private PlayerRobots robots;
@@ -48,9 +51,11 @@ namespace Musou
         private UpgradeMenu cards;
         private CutScreen cut;
         private RectTransform menu, grid, sign;
-        private int on, sure = -1, over = -1; // выбранная строка; та, о которой переспросили; место под мышью, кнопка × 2 + место
+        private TextMeshProUGUI simple; // простые карточки строкой под билдом
+        private int on, sure = -1;           // выбранная строка; та, о которой переспросили
+        private int row = -1, place;         // место под мышью: ряд и номер в нём. Мышь мимо — ряд меньше нуля
         private float pace = 1f;
-        private bool shutting;
+        private bool shutting, bare;         // закрывается; в билде пока ничего
         private System.Action after;          // что сделать, когда экран захлопнется
         private Vector2 resting;
 
@@ -58,7 +63,9 @@ namespace Musou
 
         /// <summary>Где на экране строка меню и место билда: для проверок без рук.</summary>
         public RectTransform LineAt(int place) => lines[place].Box;
-        public RectTransform SlotAt(int button, int slot) => buttons[button].Cards[slot].Box;
+        public RectTransform SlotAt(int button, int slot) => rows[button].Cards[slot].Box;
+        /// <summary>То же для пассивных.</summary>
+        public RectTransform AsideAt(int index) => rows[BuildSheet.Buttons].Cards[index].Box;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Prepare()
@@ -99,7 +106,7 @@ namespace Musou
             sign = name.rectTransform;
             sign.sizeDelta = Vector2.one * 1400f;
 
-            menu = Tilted("Меню", MenuAt);
+            menu = Tilted("Меню", MenuAt, cut.Behind); // героиня стоит перед ним: клинок и рукав ложатся поверх плашки
             string[] names = { "Продолжить", "Новая вылазка", "Выйти" };
             for (int i = 0; i < lines.Length; i++)
             {
@@ -109,35 +116,41 @@ namespace Musou
                 line.Back = UiShape.Make("Плашка", line.Box, UiPalette.Cream, 15f);
                 line.Back.rectTransform.anchorMin = line.Back.rectTransform.anchorMax = line.Back.rectTransform.pivot = new Vector2(0f, 0.5f);
                 line.Back.rectTransform.anchoredPosition = new Vector2(-120f, 0f);
-                line.Text = UiKit.Text(line.Box, 48f, UiPalette.Cream, TextAlignmentOptions.Left, true);
+                line.Text = UiKit.Text(line.Box, 43f, UiPalette.Cream, TextAlignmentOptions.Left, true);
                 UiKit.Stretch(line.Text.rectTransform);
-                line.Text.rectTransform.offsetMin = new Vector2(62f, 0f);
+                line.Text.rectTransform.offsetMin = new Vector2(54f, 0f);
                 line.Text.text = names[i];
             }
 
-            grid = Tilted("Билд", GridAt);
-            for (int i = 0; i < buttons.Length; i++)
+            grid = Tilted("Билд", GridAt, cut.Front);
+            for (int i = 0; i < rows.Length; i++)
             {
-                var button = buttons[i] = new Button { Tall = EffectCard.Tall };
-                button.Name = UiKit.Text(grid, BuildSheet.NameOf(i).Length > 5 ? 37f : 46f, UiPalette.Black, TextAlignmentOptions.BaselineRight, true);
-                button.Name.text = BuildSheet.NameOf(i);
-                button.Name.rectTransform.anchorMin = button.Name.rectTransform.anchorMax = Vector2.up;
-                button.Name.rectTransform.pivot = new Vector2(1f, 0.5f);
-                button.Name.rectTransform.sizeDelta = new Vector2(300f, 0f);
-                for (int slot = 0; slot < BuildSheet.Slots; slot++)
-                {
-                    button.Cards[slot] = new EffectCard(grid);
-                    button.Wide[slot] = EffectCard.Wide;
-                }
+                string title = i < BuildSheet.Buttons ? BuildSheet.NameOf(i) : "Пассивно";
+                int places = i < BuildSheet.Buttons ? BuildSheet.Slots : BuildSheet.Asides;
+                Row made = rows[i] = new Row { Tall = EffectCard.Tall, Cards = new EffectCard[places], Grown = new float[places] };
+                made.Name = UiKit.Text(grid, title.Length > 6 ? 28f : title.Length > 5 ? 37f : 46f, UiPalette.Black, TextAlignmentOptions.BaselineRight, true);
+                made.Name.text = title;
+                made.Name.rectTransform.anchorMin = made.Name.rectTransform.anchorMax = Vector2.up;
+                made.Name.rectTransform.pivot = new Vector2(1f, 0.5f);
+                made.Name.rectTransform.sizeDelta = new Vector2(300f, 0f);
+                for (int slot = 0; slot < places; slot++) made.Cards[slot] = new EffectCard(grid);
             }
+            simple = UiKit.Text(grid, 24f, UiPalette.Black, TextAlignmentOptions.TopLeft);
+            simple.textWrappingMode = TextWrappingModes.Normal;
+            simple.lineSpacing = -12f;
+            simple.enableAutoSizing = true; // взято много — мельче, чтобы влезло всё
+            simple.fontSizeMax = 24f;
+            simple.fontSizeMin = 15f;
+            simple.rectTransform.anchorMin = simple.rectTransform.anchorMax = simple.rectTransform.pivot = Vector2.up;
+            simple.rectTransform.sizeDelta = SimpleSize;
             cut.Hide();
             if (vitals != null) vitals.Began += OnBegan;
         }
 
         /// <summary>Пустышка вдоль того же наклона, что и слово: левый верхний угол в точке at.</summary>
-        private RectTransform Tilted(string title, Vector2 at)
+        private static RectTransform Tilted(string title, Vector2 at, RectTransform layer)
         {
-            RectTransform box = UiKit.Box(title, cut.Front);
+            RectTransform box = UiKit.Box(title, layer);
             box.anchorMin = box.anchorMax = Vector2.one * 0.5f;
             box.pivot = Vector2.up;
             box.sizeDelta = Vector2.zero;
@@ -183,10 +196,16 @@ namespace Musou
             shutting = false;
             after = null;
             on = 0;
-            sure = over = -1;
+            sure = row = -1;
             resting = input.Pointer;
-            for (int i = 0; i < buttons.Length; i++)
-                for (int slot = 0; slot < BuildSheet.Slots; slot++) buttons[i].Cards[slot].Fill(i, BuildSheet.At(i, slot));
+            bare = true;
+            for (int i = 0; i < rows.Length; i++)
+                for (int slot = 0; slot < rows[i].Cards.Length; slot++)
+                {
+                    rows[i].Cards[slot].Fill(i, i < BuildSheet.Buttons ? BuildSheet.At(i, slot) : BuildSheet.PassiveAt(slot));
+                    bare &= rows[i].Cards[slot].Effect == null;
+                }
+            simple.text = BuildSheet.Simple?.Invoke() ?? "";
             foreach (Line line in lines) line.On = 0f;
             Write();
             pace = Time.timeScale;
@@ -264,12 +283,10 @@ namespace Musou
                 Write();
             }
 
-            over = -1;
-            for (int i = 0; i < buttons.Length * BuildSheet.Slots; i++)
-            {
-                EffectCard card = buttons[i / BuildSheet.Slots].Cards[i % BuildSheet.Slots];
-                if (card.Effect != null && Under(card.Box)) over = i;
-            }
+            row = -1;
+            for (int i = 0; i < rows.Length; i++)
+                for (int slot = 0; slot < rows[i].Cards.Length; slot++)
+                    if (rows[i].Cards[slot].Effect != null && Under(rows[i].Cards[slot].Box)) (row, place) = (i, slot);
             if (cut.Clock < Guard) return;
             if (input.ConfirmPressed || (input.Clicked && under >= 0)) Press(input.ConfirmPressed ? on : under);
         }
@@ -312,7 +329,7 @@ namespace Musou
                 line.Back.color = i == sure ? UiPalette.Red : UiPalette.Cream;
                 line.Text.color = i == sure ? UiPalette.Cream : Color.Lerp(UiPalette.Cream, UiPalette.Black, line.On);
             }
-            if (!shutting) cut.Mood(over >= 0 ? Tastes[buttons[over / BuildSheet.Slots].Cards[over % BuildSheet.Slots].Depth] : on == sure ? Doubts[on] : Moods[on]);
+            if (!shutting) cut.Mood(row >= 0 ? Tastes[rows[row].Cards[place].Depth] : on == sure ? Doubts[on] : on == 0 && bare ? "пусто" : Moods[on]);
             sign.anchoredPosition = SignAt + new Vector2(500f * (1f - Come(0.05f, 0.4f)), 0f);
             Spread(soft);
         }
@@ -320,24 +337,36 @@ namespace Musou
         /// <summary>Раскладывает билд. Общая высота и ширина всегда одни: одна карточка растёт за счёт остальных.</summary>
         private void Spread(float soft)
         {
-            int row = over / BuildSheet.Slots, place = over % BuildSheet.Slots;
-            float tight = (EffectCard.Tall * buttons.Length - EffectCard.TallOn) / (buttons.Length - 1), down = 0f;
-            for (int i = 0; i < buttons.Length; i++)
+            float tight = (EffectCard.Tall * rows.Length - EffectCard.TallOn) / (rows.Length - 1), down = 0f;
+            for (int i = 0; i < rows.Length; i++)
             {
-                Button button = buttons[i];
-                bool mine = over >= 0 && i == row;
-                button.Tall = Mathf.Lerp(button.Tall, over < 0 ? EffectCard.Tall : mine ? EffectCard.TallOn : tight, soft);
+                Row line = rows[i];
+                bool mine = i == row;
+                line.Tall = Mathf.Lerp(line.Tall, row < 0 ? EffectCard.Tall : mine ? EffectCard.TallOn : tight, soft);
                 float come = 1f - Come(0.12f + 0.035f * i, 0.24f), right = KeyWide + 1400f * come;
-                for (int slot = 0; slot < BuildSheet.Slots; slot++)
+                int many = line.Cards.Length;
+                float even = (Whole - Gap * (many - 1)) / many, most = 0f;
+                for (int slot = 0; slot < many; slot++)
                 {
-                    button.Wide[slot] = Mathf.Lerp(button.Wide[slot], !mine ? EffectCard.Wide : slot == place ? EffectCard.WideOn : EffectCard.Wide * BuildSheet.Slots - EffectCard.WideOn, soft);
-                    button.Cards[slot].Lay(new Vector2(right, -down), button.Wide[slot], button.Tall);
-                    right += button.Wide[slot] + Gap;
+                    line.Grown[slot] = Mathf.Lerp(line.Grown[slot], mine && slot == place ? 1f : 0f, soft);
+                    most += line.Grown[slot];
                 }
-                button.Name.rectTransform.anchoredPosition = new Vector2(KeyWide - 16f + 1400f * come, -down - button.Tall + 12f);
-                button.Name.color = Color.Lerp(button.Name.color, mine ? UiPalette.Red : UiPalette.Black, soft);
-                down += button.Tall + Gap;
+                // Место одно — растёт только вверх. Соседки делят ряд по длине названий, а та, на которую навели, растёт за счёт остальных.
+                float whole = even * many, over = 0f, tightest = (whole - EffectCard.WideOn) / Mathf.Max(many - 1, 1);
+                for (int slot = 0; slot < many; slot++) over += line.Cards[slot].Wish - EffectCard.Least;
+                float spare = whole - EffectCard.Least * many, part = over > spare ? spare / over : 1f, bonus = Mathf.Max(spare - over, 0f) / many;
+                for (int slot = 0; slot < many; slot++)
+                {
+                    float rest = EffectCard.Least + (line.Cards[slot].Wish - EffectCard.Least) * part + bonus;
+                    float wide = many == 1 ? even : rest + (EffectCard.WideOn - rest) * line.Grown[slot] - (rest - tightest) * (most - line.Grown[slot]);
+                    line.Cards[slot].Lay(new Vector2(right, -down), wide, line.Tall, line.Grown[slot]);
+                    right += wide + Gap;
+                }
+                line.Name.rectTransform.anchoredPosition = new Vector2(KeyWide - 16f + 1400f * come, -down - line.Tall + 12f);
+                line.Name.color = Color.Lerp(line.Name.color, mine ? UiPalette.Red : UiPalette.Black, soft);
+                down += line.Tall + Gap;
             }
+            simple.rectTransform.anchoredPosition = new Vector2(1400f * (1f - Come(0.12f + 0.035f * rows.Length, 0.24f)), -down);
         }
 
         /// <summary>Насколько на месте то, что прилетает через delay секунд: от 0 до 1. На закрытии всё уходит разом.</summary>

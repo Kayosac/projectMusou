@@ -1,7 +1,9 @@
 using System.Collections;
 using System.Collections.Generic;
+using Musou.Rendering;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 
 namespace Musou
@@ -12,7 +14,7 @@ namespace Musou
     /// <summary>
     /// «Разрез»: экран разрублен катаной. Застывший кадр расходится двумя половинами, под ним бумага, на ней живая героиня (HeroStage).
     /// Что лежит на бумаге, решает хозяин окна. В разрезе вдоль кладёт своё в Row, он уже наклонён; в разрезе сверху вниз — в Under (под героиню) и Front (поверх всего).
-    /// Время здесь своё, игровое в окне стоит.
+    /// Время здесь своё, игровое в окне стоит. Игровая камера, пока окно открыто, не рисует: игру целиком закрывают снимок и бумага. Просыпается, как только половины пошли навстречу.
     /// Вся раскладка в точках экрана 1920 × 1080, считая от середины. На узком экране сцена ужимается, на широком половины просто длиннее.
     /// </summary>
     [DefaultExecutionOrder(31)] // после хозяина окна
@@ -25,6 +27,7 @@ namespace Musou
         private const float Frame = 0.034f;                   // длиннее этого шаг не бывает: первый кадр окна тяжёлый, и без предела он съел бы начало
         private const float Edge = 23f;                       // толщина красной кромки
         private static readonly Vector2 Along = Way(Angle);
+        private static readonly Vector2 Calm = new Vector2(6.85f, 11.6f); // спокойный кусок айдла, через стык круга: в остальном она вскидывает револьвер и клинок ложится на кнопки
 
         /// <summary>Всё, чем отличаются два разреза. Места в точках от середины экрана, у героини это левый верхний угол картинки.</summary>
         private sealed class Plan
@@ -32,6 +35,7 @@ namespace Musou
             public Vector2 Through, First, Second;            // через что проходит разрез и куда уходят половины: та, что выше или левее, и другая
             public float Angle;
             public Vector2 HeroHome, HeroSize, HeroHide, WordHome;
+            public float WordSize;
             public HeroStage.View View;
             public Vector2 Face;                              // где на экране её лицо
         }
@@ -41,16 +45,16 @@ namespace Musou
             new Plan
             {
                 Through = new Vector2(0f, Seam), Angle = Angle, First = new Vector2(-113f, 266f), Second = new Vector2(113f, -266f),
-                HeroHome = new Vector2(-1092f, 520f), HeroSize = new Vector2(1050f, 1260f), HeroHide = new Vector2(-90f, -980f), WordHome = new Vector2(-893f, -494f),
-                View = new HeroStage.View { Pose = "Idle", Mood = "карточки", Entry = "влетела", Turn = 25f, Tall = 0.89f, Middle = new Vector2(-0.06f, 1.37f), Neck = new Vector2(-0.8f, 0.12f) },
-                Face = new Vector2(-520f, 150f),
+                HeroHome = new Vector2(-1092f, 540f), HeroSize = new Vector2(1280f, 1280f), HeroHide = new Vector2(-90f, -980f), WordHome = new Vector2(-893f, -494f), WordSize = 140f,
+                View = new HeroStage.View { Pose = "Idle", Span = Calm, Mood = "карточки", Entry = "влетела", Turn = 25f, Tall = 0.905f, Middle = new Vector2(-0.039f, 1.345f), Neck = new Vector2(-0.8f, 0.12f) },
+                Face = new Vector2(-430f, 210f),
             },
             new Plan
             {
                 Through = new Vector2(-360f, 0f), Angle = Angle + 90f, First = new Vector2(-60f, -20f), Second = new Vector2(1720f, 180f),
-                HeroHome = new Vector2(-750f, 540f), HeroSize = new Vector2(1000f, 1080f), HeroHide = new Vector2(1250f, 0f), WordHome = new Vector2(-898f, -494f),
-                View = new HeroStage.View { Pose = "Idle", Mood = "пауза", Entry = "застали", Turn = 25f, Tall = 1.15f, Middle = new Vector2(0f, 1.25f), Neck = new Vector2(-0.6f, 0.12f) },
-                Face = new Vector2(-290f, 300f),
+                HeroHome = new Vector2(-878f, 540f), HeroSize = new Vector2(1300f, 1080f), HeroHide = new Vector2(1250f, 0f), WordHome = new Vector2(-898f, -486f), WordSize = 122f,
+                View = new HeroStage.View { Pose = "Idle", Span = Calm, Mood = "пауза", Turn = 25f, Tall = 1.2f, Middle = new Vector2(-0.045f, 1.25f), Neck = new Vector2(-0.6f, 0.12f) },
+                Face = new Vector2(-215f, 285f),
             },
         };
 
@@ -88,6 +92,8 @@ namespace Musou
         private Coroutine freezing;
         private bool shutting, lit;                       // закрывается; героиня сейчас стоит у этого окна, а не у соседнего
         private int waited;
+        private static Camera blank;                      // рисует пустоту в углу под окном: совсем без камер редактор пишет поверх экрана, что их нет
+        private Camera asleep;                            // игровая камера, пока не рисует. Camera.main в это время null
         private float clock, shake, shakeTime;
         private float apart, dark, rise, slide;           // где сейчас: половины, цвет кадра, героиня, слово
         private Vector4 left;                             // и где они были, когда начали закрывать
@@ -98,6 +104,8 @@ namespace Musou
         public RectTransform Debris { get; private set; }
         /// <summary>Вся сцена, 1920 × 1080 от середины: на бумаге под героиней и поверх всего.</summary>
         public RectTransform Under { get; private set; }
+        /// <summary>В разрезе сверху вниз: поверх застывшего кадра, но за героиней.</summary>
+        public RectTransform Behind { get; private set; }
         public RectTransform Front { get; private set; }
         /// <summary>Насколько окно раскрыто: от 0 до 1, на закрытии обратно. По нему хозяин убирает своё.</summary>
         public float Shown => slide;
@@ -107,6 +115,10 @@ namespace Musou
         public bool IsShut { get; private set; }
         /// <summary>Сколько прошло с открытия, а при закрытии с его начала.</summary>
         public float Clock => clock;
+        /// <summary>Для замеров: нет — игра под окном рисуется, как до 25 декабря.</summary>
+        public static bool Rests { get; set; } = true;
+        /// <summary>Игра под окном сейчас не рисуется.</summary>
+        public bool IsResting => asleep != null;
         /// <summary>Шаг времени окна в этом кадре.</summary>
         public static float Step => Mathf.Min(Time.unscaledDeltaTime, Frame);
 
@@ -135,27 +147,45 @@ namespace Musou
             lip = UiShape.Make("Кромка", top.transform, UiPalette.Red);
             lip.rectTransform.anchoredPosition = plan.Through + Side(plan.Angle) * (Edge * 0.5f);
             lip.rectTransform.localRotation = Quaternion.Euler(0f, 0f, plan.Angle);
-            if (down) bottom = Half("Вторая половина"); // улетает раньше, чем героиня встаёт на место, и её не закрывает
+            if (down)
+            {
+                bottom = Half("Вторая половина"); // улетает раньше, чем героиня встаёт на место, и её не закрывает
+                Title();
+                Behind = Centred("За героиней", stage);
+            }
 
             heroBox = Centred("Героиня", stage);
             heroBox.pivot = Vector2.up;
             heroBox.sizeDelta = plan.HeroSize;
             hero = heroBox.gameObject.AddComponent<RawImage>();
             heroine = HeroStage.Get();
-            if (heroine != null) heroine.Hang(hero);
+            if (heroine != null)
+            {
+                heroine.Hang(hero);
+                float dot = Screen.height / 1080f; // то же, что насчитают холст и Fit
+                heroine.Warm(plan.View, plan.HeroSize * (dot * Mathf.Min(1f, Screen.width / dot / 1920f)));
+            }
             else hero.enabled = false;
 
-            if (!down) bottom = Half("Вторая половина"); // героиня встаёт из-за неё
-            word = UiKit.Text(stage, 140f, UiPalette.Cream, TextAlignmentOptions.BaselineLeft, true);
-            wordBox = word.rectTransform;
-            wordBox.pivot = new Vector2(0f, 0.5f);
-            wordBox.sizeDelta = new Vector2(1600f, 0f);
-            wordBox.localRotation = Quaternion.Euler(0f, 0f, Angle);
+            if (!down)
+            {
+                bottom = Half("Вторая половина"); // героиня встаёт из-за неё
+                Title();
+            }
 
             Row = Band("Ряд");
             Front = Centred("Поверх героини", stage);
             Debris = Band("Обломки");
             over = Centred("Поверх", transform); // не в сцене: последний взмах догорает, когда окна уже нет
+        }
+
+        private void Title()
+        {
+            word = UiKit.Text(stage, plan.WordSize, UiPalette.Cream, TextAlignmentOptions.BaselineLeft, true);
+            wordBox = word.rectTransform;
+            wordBox.pivot = new Vector2(0f, 0.5f);
+            wordBox.sizeDelta = new Vector2(1600f, 0f);
+            wordBox.localRotation = Quaternion.Euler(0f, 0f, Angle);
         }
 
         private static Vector2 Way(float angle) => new Vector2(Mathf.Cos(angle * Mathf.Deg2Rad), Mathf.Sin(angle * Mathf.Deg2Rad));
@@ -223,6 +253,7 @@ namespace Musou
         {
             if (shutting) return;
             left = new Vector4(apart, dark, rise, slide);
+            Wake(); // к концу захлопывания сглаживание и достройка кадра успевают собраться заново
             shutting = true;
             clock = 0f;
         }
@@ -232,6 +263,7 @@ namespace Musou
         {
             if (freezing != null) StopCoroutine(freezing);
             freezing = null;
+            Wake();
             foreach (Canvas other in hidden)
                 if (other != null) other.enabled = true;
             hidden.Clear();
@@ -254,6 +286,35 @@ namespace Musou
             }
             ScreenCapture.CaptureScreenshotIntoRenderTexture(shot);
             Begin();
+            Rest();
+        }
+
+        /// <summary>Снимок есть, под окном игру больше не видно: рисовать её незачем, а это самая дорогая часть кадра.</summary>
+        private void Rest()
+        {
+            if (!Rests || asleep != null || (asleep = Camera.main) == null) return;
+            asleep.enabled = false;
+            if (blank == null)
+            {
+                blank = new GameObject("Пусто под окном").AddComponent<Camera>();
+                blank.cullingMask = 0;
+                blank.clearFlags = CameraClearFlags.SolidColor;
+                blank.backgroundColor = Color.black;
+                blank.rect = new Rect(0f, 0f, 0.01f, 0.01f);
+                blank.allowHDR = blank.allowMSAA = blank.useOcclusionCulling = false;
+                UniversalAdditionalCameraData own = blank.GetUniversalAdditionalCameraData();
+                own.renderPostProcessing = own.renderShadows = false;
+                own.volumeLayerMask = 0;
+            }
+            HdFeature.Blank = blank;
+            blank.enabled = true;
+        }
+
+        private void Wake()
+        {
+            if (asleep != null) asleep.enabled = true;
+            asleep = null;
+            if (blank != null) blank.enabled = false;
         }
 
         private void Begin()
@@ -371,7 +432,6 @@ namespace Musou
         {
             if (heroine != null && lit)
             {
-                heroine.Strike("Katana_1", 0.13f, 0.03f, 0.55f);
                 heroine.Play("взяла");
             }
             shake = strength;

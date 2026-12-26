@@ -62,7 +62,7 @@ namespace Musou
         /// <summary>Радиус круга, м.</summary>
         public float Ring => Owner.Blade + R.beyond;
         /// <summary>За сколько секунд ныряет и поднимается. С прокачкой быстрее, иначе не успевала бы за своим темпом.</summary>
-        private Vector2 Dip => R.dive;
+        private Vector2 Dip => R.dive * Mathf.Sqrt(Every / Owner.EveryWith(0f));
         /// <summary>Летит на ПКМ.</summary>
         public bool IsFlying => state == State.Out || state == State.Hang || state == State.Back;
 
@@ -103,7 +103,7 @@ namespace Musou
                     Vector3 along = point - from;
                     along.y = 0f;
                     along = along.sqrMagnitude > 0.0001f ? along.normalized : Tangent(angle);
-                    Hit(victim, along, R.damage, 5f, 3.5f, Move, true, false);
+                    Hit(victim, along, R.damage, 5f, 3.5f, Move, true, false, true);
                     victim = null;
                     Enter(State.Rise, Dip.y);
                     break;
@@ -258,7 +258,7 @@ namespace Musou
                 // Туда толкает по ходу, обратно только в стороны: под ноги героине тела не сыплем.
                 Vector3 aside = offset.sqrMagnitude > 0.0001f ? offset.normalized : Vector3.Cross(Vector3.up, move);
                 Vector3 push = outward ? (aside * 0.6f + move).normalized : aside;
-                Hit(enemy, push, R.flightDamage, R.force.x, R.force.y, Move, true, true);
+                Hit(enemy, push, R.flightDamage, R.force.x, R.force.y, Move, true, true, false);
             }
         }
 

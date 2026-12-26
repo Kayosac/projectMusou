@@ -47,15 +47,14 @@ Shader "Musou/Hero Picture"
                 return output;
             }
 
-            // Есть ли она не дальше r точек отсюда.
-            float Near(float2 uv, float2 dot1, float r)
+            // Насколько здесь она, если раздуть силуэт на r точек. Уменьшенный снимок сглаживает край сам, поэтому хватает немногих проб.
+            float Swell(float2 uv, float2 dot1, float r, int count, float lod)
             {
                 float most = 0.0;
-                [unroll] for (int i = 0; i < 16; i++)
+                [loop] for (int i = 0; i < count; i++)
                 {
-                    float angle = 0.39269908 * i;
-                    float2 way = float2(cos(angle), sin(angle)) * dot1;
-                    most = max(most, tex2Dlod(_MainTex, float4(uv + way * r, 0.0, 0.0)).a);
+                    float angle = 6.2831853 * i / count;
+                    most = max(most, tex2Dlod(_MainTex, float4(uv + float2(cos(angle), sin(angle)) * dot1 * r, 0.0, lod)).a);
                 }
                 return most;
             }
@@ -65,19 +64,17 @@ Shader "Musou/Hero Picture"
                 float2 dot1 = float2(_MainTex_TexelSize.x * _MainTex_TexelSize.w, 1.0) / _Tall; // одна точка экрана в долях картинки
                 float4 seen = tex2D(_MainTex, input.uv);
                 float4 paint = seen;
-                if (seen.a < 0.999)
+                // Самая мелкая копия сразу отвечает, есть ли она вообще поблизости: пустую бумагу дальше не считаем.
+                if (seen.a < 0.999 && tex2Dlod(_MainTex, float4(input.uv, 0.0, 6.0)).a + tex2Dlod(_MainTex, float4(input.uv - _Shift.xy * dot1, 0.0, 6.0)).a > 0.0)
                 {
-                    float ring = max(Near(input.uv, dot1, _Wide.x * 0.5), Near(input.uv, dot1, _Wide.x));
-                    float line1 = max(ring, Near(input.uv, dot1, _Wide.y));
+                    float lod = max(log2(_MainTex_TexelSize.w / _Tall), 0.0); // пробы размером в точку экрана
+                    float ring = smoothstep(0.25, 0.75, max(Swell(input.uv, dot1, _Wide.x, 22, lod), Swell(input.uv, dot1, _Wide.x * 0.45, 9, lod)));
+                    float edge = ring > 0.999 ? 1.0 : max(ring, smoothstep(0.25, 0.75, Swell(input.uv, dot1, _Wide.y, 28, lod)));
                     float fall = 0.0;
-                    [unroll] for (int i = 1; i <= 10; i++)
-                    {
-                        float2 at = input.uv - _Shift.xy * dot1 * (i / 10.0);
-                        fall = max(fall, tex2Dlod(_MainTex, float4(at, 0.0, 0.0)).a);
-                    }
-                    fall = max(fall, Near(input.uv - _Shift.xy * dot1, dot1, _Wide.x));
+                    if (edge < 0.999)
+                        fall = smoothstep(0.25, 0.75, max(Swell(input.uv - _Shift.xy * dot1, dot1, _Wide.y * 0.8, 20, lod), Swell(input.uv - _Shift.xy * dot1 * 0.55, dot1, _Wide.y * 0.8, 20, lod)));
                     float4 under = float4(_Shadow.rgb, 1.0) * fall;
-                    under = lerp(under, float4(_Ink.rgb, 1.0), line1);
+                    under = lerp(under, float4(_Ink.rgb, 1.0), edge);
                     under = lerp(under, float4(_Paper.rgb, 1.0), ring);
                     paint = seen + under * (1.0 - seen.a);
                 }

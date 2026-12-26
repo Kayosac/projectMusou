@@ -40,6 +40,7 @@ namespace Musou
         private bool landing;
         private float landingTime, landingLength, fromPitch, toPitch, fromSpin, toSpin;
         private bool floated;
+        private float before; // с какого наклона начала этот взлёт: у второго прыжка в воздухе она уже летит боком
         private float pitchRate, spinRateBack; // как быстро приём в воздухе ставит её прямо
 
         public float Pitch => pitch;
@@ -50,6 +51,18 @@ namespace Musou
             lean = GetComponent<PlayerLean>();
             combat = GetComponent<PlayerCombat>();
             animator = GetComponentInChildren<Animator>();
+        }
+
+        private void OnEnable() => player.LeaptAgain += Restart;
+        private void OnDisable() => player.LeaptAgain -= Restart;
+
+        /// <summary>Прыгнула ещё раз, не касаясь земли: снова носом вверх, а начатый кувырок отменён.</summary>
+        private void Restart()
+        {
+            landing = false;
+            animator.SetBool(LandingId, false);
+            airTime = 0f;
+            before = Mathf.DeltaAngle(0f, pitch);
         }
 
         private void LateUpdate()
@@ -85,7 +98,7 @@ namespace Musou
             // Вертикальная скорость меняется равномерно, поэтому и наклон идёт плавной дугой.
             float n = Mathf.Clamp(player.VerticalSpeed / player.TakeoffSpeed, -1f, 1f);
             float target = n > 0f ? Mathf.Lerp(90f, noseUp, n) : Mathf.Lerp(90f, noseDown, -n);
-            pitch = target * Mathf.SmoothStep(0f, 1f, active / 0.16f);
+            pitch = Mathf.Lerp(before, target, Mathf.SmoothStep(0f, 1f, active / 0.16f));
             spin += spinRate * 360f * dt * Mathf.SmoothStep(0f, 1f, active / spinUpTime);
 
             if (player.VerticalSpeed < 0f && player.TimeToGround <= flipTime) BeginFlip();
@@ -118,7 +131,7 @@ namespace Musou
                 landing = false;
                 animator.SetBool(LandingId, false);
             }
-            airTime = 0f;
+            airTime = before = 0f;
             if (player.Floats && !floated)
             {
                 // Все сальто и обороты внутри клипа приёма, а он ждёт прямую модель: за 0,065 с, откуда бы ни крутилась.

@@ -144,6 +144,10 @@ PrefabInstance:
       value: 700
       objectReference: {fileID: 0}
     - target: {fileID: 5169062482245605189, guid: 93ea51b88a63d6a40b2f8a01be17e1c9, type: 3}
+      propertyPath: guises
+      value: 
+      objectReference: {fileID: 11400000, guid: 3a3bad983ee3b4e15b28a12c621c0b26, type: 2}
+    - target: {fileID: 5169062482245605189, guid: 93ea51b88a63d6a40b2f8a01be17e1c9, type: 3}
       propertyPath: birth.nearPlayer
       value: 1
       objectReference: {fileID: 0}
@@ -363,6 +367,63 @@ Transform:
   m_Children: []
   m_Father: {fileID: 1714617805}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1001 &789023412
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: -8679921383154817045, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 16.725191
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0.10370278
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: -137.55711
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 919132149155446097, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
+      propertyPath: m_Name
+      value: RedJacket
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
 --- !u!1 &969776136
 GameObject:
   m_ObjectHideFlags: 0
@@ -473,6 +534,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   seed: 3
+  focus: 4
   living: 1
   feel:
     turnBase: 0.32
@@ -488,11 +550,16 @@ MonoBehaviour:
   strays: 4
   cruise: 1
   pace:
-    every: 35
+    every: 110
     steps: 8
     trials: 2
     flight: 5.5
     relief: 0.4
+  clash:
+    bounce: 0.65
+    punch: 1.6
+    pace: 1
+    clear: 14
   runRules:
     need: 700
     needStep: 300
@@ -500,9 +567,41 @@ MonoBehaviour:
     empties: 180
     countsRam: 1
     press: {x: 1.4, y: 2}
-    rush: 2
     wave: 34
     lull: 2.5
+  sources:
+    reach: 2.2
+    blast: 6
+    damage: 2
+  horde:
+  - minute: 0
+    speed: 0
+    atOnce: 3
+    often: 1
+    blows: 20
+    chase: 0
+    jerk: 0
+  - minute: 5
+    speed: 0
+    atOnce: 5
+    often: 2
+    blows: 20
+    chase: 0
+    jerk: 0.4
+  - minute: 10
+    speed: 5
+    atOnce: 5
+    often: 2
+    blows: 10
+    chase: 0
+    jerk: 0.6
+  - minute: 15
+    speed: 12
+    atOnce: 5
+    often: 2
+    blows: 4
+    chase: 12
+    jerk: 1
   lookUp: -42
   source: {fileID: 2100000, guid: 085d1cce8302fe38994e3414b6791c9e, type: 2}
   crowd: {fileID: 645007875}
@@ -850,8 +949,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Musou.Rendering.HdSun
   angle: 5
   soft: 1
-  blockerSamples: 24
-  filterSamples: 16
   maxPenumbra: 0.56
   maxSampling: 0.5
   minTexels: 1.5
@@ -1008,63 +1105,6 @@ MonoBehaviour:
     m_VarianceClampScale: 0.9
     m_ContrastAdaptiveSharpening: 0.5
   m_Version: 2
---- !u!1001 &789023412
-PrefabInstance:
-  m_ObjectHideFlags: 0
-  serializedVersion: 2
-  m_Modification:
-    serializedVersion: 3
-    m_TransformParent: {fileID: 0}
-    m_Modifications:
-    - target: {fileID: -8679921383154817045, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
-      propertyPath: m_LocalPosition.x
-      value: 16.725191
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
-      propertyPath: m_LocalPosition.y
-      value: 0.10370278
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
-      propertyPath: m_LocalPosition.z
-      value: -137.55711
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
-      propertyPath: m_LocalRotation.w
-      value: 1
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
-      propertyPath: m_LocalRotation.x
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
-      propertyPath: m_LocalRotation.y
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
-      propertyPath: m_LocalRotation.z
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.x
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.y
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.z
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 919132149155446097, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
-      propertyPath: m_Name
-      value: RedJacket
-      objectReference: {fileID: 0}
-    m_RemovedComponents: []
-    m_RemovedGameObjects: []
-    m_AddedGameObjects: []
-    m_AddedComponents: []
-  m_SourcePrefab: {fileID: 100100000, guid: 89bb08a14d0d621f0db225582db4eb4d, type: 3}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

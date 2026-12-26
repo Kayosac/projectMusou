@@ -8,6 +8,8 @@ Shader "Musou/Enemy Flesh"
         [MainTexture] _BaseColorMap("Текстура", 2D) = "white" {}
         _Seed("Личное число врага", Range(0, 1)) = 0.37
         [HideInInspector] _Shock("Ток и жар: ставит GunFx", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _Puff("Набухание: ставит GunFx", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _Spell("Лёд и мятеж: ставит GunFx", Vector) = (0, 0, 0, 0)
     }
 
     SubShader

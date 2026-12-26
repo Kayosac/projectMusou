@@ -48,6 +48,7 @@ namespace Musou
         private readonly Mark[] walls, skins;
         private readonly Dictionary<Transform, Body> bodies = new Dictionary<Transform, Body>();
         private readonly List<Transform> gone = new List<Transform>();
+        private readonly List<Mark> left = new List<Mark>(); // следы на трупах: лежат там же, где труп
         private int nextSkin, sweep;
         private float clock; // часы крови, стоят вместе с миром
         // Следы на стенах считает BloodWallJob, проектор с тем же номером лежит в walls.
@@ -118,6 +119,37 @@ namespace Musou
             ClearWalls();
             foreach (Body b in bodies.Values) Wash(b);
             bodies.Clear();
+            foreach (Mark m in left) Free(m);
+            left.Clear();
+        }
+
+        /// <summary>Живое тело вернулось в запас, а на его месте остался труп: следы остаются на трупе.</summary>
+        public void Leave(Transform from, Transform corpse)
+        {
+            if (!bodies.TryGetValue(from, out Body b)) return;
+            foreach (Mark m in b.marks)
+            {
+                m.body = null;
+                m.bone = corpse;
+                left.Add(m);
+            }
+            b.marks.Clear();
+        }
+
+        /// <summary>Труп тает, и следы на нём бледнеют вместе с ним. seen 0 — следов больше нет.</summary>
+        public void Fade(Transform corpse, float seen)
+        {
+            for (int i = left.Count - 1; i >= 0; i--)
+            {
+                if (left[i].bone != corpse) continue;
+                if (seen > 0f)
+                {
+                    left[i].projector.fadeFactor = seen;
+                    continue;
+                }
+                Free(left[i]);
+                left.RemoveAt(i);
+            }
         }
 
         /// <summary>Только со стен: уровень под ними сменился, а героиня остаётся в крови.</summary>
@@ -361,7 +393,8 @@ namespace Musou
                 Mark m = pool[next];
                 next = (next + 1) % pool.Length;
                 if (m.body != null && m.body.isHero) continue; // героиню чужая кровь не отмывает
-                m.body?.marks.Remove(m);
+                if (m.body != null) m.body.marks.Remove(m);
+                else left.Remove(m);
                 Free(m);
                 return m;
             }
@@ -475,6 +508,17 @@ namespace Musou
                 Ride(b.blade);
             }
             foreach (Transform t in gone) bodies.Remove(t);
+            for (int i = left.Count - 1; i >= 0; i--)
+            {
+                float age = clock - left[i].since;
+                if (book.bodyDry <= 0f || age <= book.bodyDry * 0.85f) continue;
+                if (age <= book.bodyDry) left[i].projector.fadeFactor = Mathf.Clamp01((book.bodyDry - age) / (book.bodyDry * 0.15f));
+                else
+                {
+                    Free(left[i]);
+                    left.RemoveAt(i);
+                }
+            }
         }
 
         /// <summary>След едет за костью. Лежачие и замершие стоят даром: пока кость на месте, ничего не пишем.</summary>

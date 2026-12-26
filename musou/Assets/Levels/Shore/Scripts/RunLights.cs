@@ -6,16 +6,18 @@ using UnityEngine.Rendering;
 namespace Musou
 {
     /// <summary>
-    /// Свет вылазки: стена вокруг испытания, волна в конце, лучи над местами и ворота выхода. Синий — испытание, тот же цвет, что у уровней; белый — выход.
+    /// Свет вылазки: стена вокруг испытания, волна в конце, лучи над местами, ворота выхода и короткий луч над полным источником тока.
+    /// Синий — испытание, тот же цвет, что у уровней; белый — выход; голубой, как молния, — ток.
     /// Стена и есть шкала: заполненная часть круга поднимается и горит, пустая лежит низкой каймой. Рисунок в RunLight.shader.
     /// </summary>
     public sealed class RunLights : IDisposable
     {
-        public static readonly Color Trial = new Color(0.13f, 0.36f, 0.95f), Exit = Color.white;
+        public static readonly Color Trial = new Color(0.13f, 0.36f, 0.95f), Exit = Color.white, Current = new Color(0.45f, 0.68f, 1f);
 
         private const float Glow = 2.2f, ExitGlow = 3f;              // во сколько раз ярче белого листа под этим небом
         private const float Tall = 2.8f, Low = 0.55f, Buried = 1.2f; // стена: высота заполненной части и пустой, и сколько уходит под землю, м
         private const float BeamTall = 90f, BeamWide = 0.55f;        // м, половина ширины
+        private const float SourceTall = 16f, SourceWide = 0.4f;     // луч над источником: короче и тоньше, чтобы не путать с испытанием, м
         private const float Sink = 0.45f;                            // за столько уходит в землю стена пройденного, с
         private const int WallPoints = 192 * 6;
 
@@ -26,6 +28,7 @@ namespace Musou
         private readonly List<MaterialPropertyBlock> blocks = new List<MaterialPropertyBlock>();
         private readonly Dictionary<ShoreTrial, float> gone = new Dictionary<ShoreTrial, float>(), beams = new Dictionary<ShoreTrial, float>();
         private Light sun;
+        private float gateBeam;
         private Vector4 day;
         private int used, sunCheck;
 
@@ -73,9 +76,14 @@ namespace Musou
             Wall(home, at, front, 1f, Mathf.Lerp(0.8f, 3.6f, left), 0f, 0f, 1f, Trial, Mathf.Clamp01(left * 2.2f));
         }
 
+        /// <summary>Полный источник тока. Пустой света не даёт.</summary>
+        public void Source(RunSources.Source source) => Beam(source.Home, source.Home.InverseTransformPoint(source.Heart), Current, ExitGlow, 0.75f, SourceTall, SourceWide);
+
         /// <param name="age">Сколько секунд назад ворота открылись.</param>
-        public void Gate(Transform vault, float age)
+        /// <param name="seen">Игрок их уже нашёл: над ними встаёт луч.</param>
+        public void Gate(Transform vault, float age, bool seen, float dt)
         {
+            gateBeam = seen ? Mathf.MoveTowards(gateBeam, 1f, dt / 0.7f) : 0f;
             float open = 1f - Mathf.Pow(1f - Mathf.Clamp01(age / 0.7f), 3f);
             Vector3 up = vault.up;
             MaterialPropertyBlock block = Block();
@@ -88,7 +96,7 @@ namespace Musou
             block.SetVector(FillId, Vector4.zero);
             Draw(block, at, 8f, 6);
             // Луч ставим над крышей: сам он сквозь корпус не виден.
-            Beam(vault, new Vector3(ShoreRun.Gate.x, 0f, ShoreRun.Gate.z - 1.2f), Exit, ExitGlow, 0.9f * open);
+            if (gateBeam > 0f) Beam(vault, new Vector3(ShoreRun.Gate.x, 0f, ShoreRun.Gate.z - 1.2f), Exit, ExitGlow, 0.9f * gateBeam);
         }
 
         private void Wall(Transform home, Vector3 at, float radius, float share, float tall, float low, float pale, float flash, Color color, float dense)
@@ -104,17 +112,17 @@ namespace Musou
             Draw(block, middle, radius + 6f, WallPoints);
         }
 
-        private void Beam(Transform home, Vector3 at, Color color, float glow, float dense)
+        private void Beam(Transform home, Vector3 at, Color color, float glow, float dense, float tall = BeamTall, float wide = BeamWide)
         {
             MaterialPropertyBlock block = Block();
             Vector3 foot = home.TransformPoint(at);
             block.SetVector(AtId, With(foot, 1f));
-            block.SetVector(SideId, With(home.right, BeamWide));
-            block.SetVector(UpId, With(home.up, BeamTall));
+            block.SetVector(SideId, With(home.right, wide));
+            block.SetVector(UpId, With(home.up, tall));
             block.SetVector(AheadId, With(home.forward, 0f));
             block.SetVector(ColorId, Lit(color, glow, dense));
             block.SetVector(FillId, Vector4.zero);
-            Draw(block, foot + home.up * (BeamTall * 0.5f), BeamTall * 0.5f + 4f, 6);
+            Draw(block, foot + home.up * (tall * 0.5f), tall * 0.5f + 4f, 6);
         }
 
         private Vector4 Lit(Color color, float glow, float dense)

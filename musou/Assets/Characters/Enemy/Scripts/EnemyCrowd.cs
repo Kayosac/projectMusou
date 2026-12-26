@@ -60,7 +60,8 @@ namespace Musou
 
         [Header("Картинка")]
         [SerializeField] private CrowdLook look = CrowdLook.Default;
-        [SerializeField, Tooltip("Общий префаб: от него берутся здоровье и аниматор. Облики перечислены в EnemyGuises")] private GameObject enemyPrefab;
+        [SerializeField, Tooltip("Кто живёт на этом уровне. Пусто — тестовый набор, Resources/EnemyGuises")] private EnemyGuises guises;
+        [SerializeField, Tooltip("Общий префаб: от него берутся здоровье и аниматор. Как враги выглядят, решает набор")] private GameObject enemyPrefab;
         [SerializeField] private EnemyCrowdBake bake;
         [SerializeField, Tooltip("Под какую скорость сделан клип Run, м/с")] private float runClipSpeed = 2.05f;
 
@@ -76,6 +77,7 @@ namespace Musou
         private readonly List<Ground> grounds = new List<Ground>();
         private readonly List<int> fallen = new List<int>();
         private readonly List<float2> justBorn = new List<float2>();
+        private EnemyGuises spare;
         private PlayerController player;
         private Ground here;
         private EnemyCrowdField field;
@@ -108,13 +110,17 @@ namespace Musou
         public EnemyCrowdView View => view;
         public EnemyCrowdNests Nests => nests;
         public EnemyCrowdBake Bake => bake;
+        /// <summary>Набор врагов этого уровня.</summary>
+        public EnemyGuises Guises => guises != null ? guises : spare != null ? spare : spare = EnemyGuises.Spare;
+        /// <summary>Рисовальщик для врагов, которых ведёт не сама толпа.</summary>
+        public CrowdBatch Batch() => Guises.Batch(bake.Frames, gameObject.layer);
         /// <summary>На каком куске толпа сейчас. Пусто, если уровень не из кусков или она ни на каком.</summary>
         public Ground Here => here;
         /// <summary>Столько мест толпа бережёт для тех, кто придёт с других кусков. Остальные вылезают из земли.</summary>
         public int Spare { get; set; }
         public IBeyond Beyond { get; set; }
         public CrowdLook Look => look;
-        internal CrowdNature Nature => nature;
+        internal CrowdNature Nature => nature.Hurried(Haste);
         internal int CrowdCost => crowdCost;
         internal float RunClipSpeed => runClipSpeed;
         internal NativeArray<float> RunToIdle => runToIdle;
@@ -138,6 +144,11 @@ namespace Musou
         public float Press { get; set; } = 1f;
         /// <summary>Во сколько раз чаще вылезают новые. 0 — передышка, никто не лезет.</summary>
         public float Flow { get; set; } = 1f;
+
+        /// <summary>Во сколько раз враги быстрее обычного, вместе с теми, кто на соседних кусках. Ставит уровень.</summary>
+        public float Haste { get; set; } = 1f;
+        /// <summary>Обычная скорость, м/с: та, что в инспекторе.</summary>
+        public float BaseSpeed => nature.speed;
 
         /// <summary>То же, но с поправкой на тесноту: на маленьком куске всем не поместиться.</summary>
         public int Room => RoomOn(here);
@@ -191,7 +202,7 @@ namespace Musou
         {
             if (view != null) return;
             player = FindFirstObjectByType<PlayerController>();
-            if (player == null || bake == null || !bake.IsReady || enemyPrefab == null)
+            if (player == null || bake == null || !bake.IsReady || Guises == null || !Guises.IsReady || enemyPrefab == null)
             {
                 Debug.LogWarning(player == null ? "[Crowd] В сцене нет игрока, толпе некого преследовать"
                     : "[Crowd] Толпа не запечена: меню Musou → Enemy → Запечь толпу", this);
@@ -218,7 +229,7 @@ namespace Musou
 
             var fighter = enemyPrefab.GetComponent<EnemyBody>();
             if (fighter != null) health = (byte)math.clamp(fighter.MaxHealth, 1, 255);
-            view = new EnemyCrowdView(bake, transform, runClipSpeed);
+            view = new EnemyCrowdView(bake, Guises, transform, runClipSpeed);
             runToIdle = new NativeArray<float>(bake.runToIdle, Allocator.Persistent);
             idleToRun = new NativeArray<float>(bake.idleToRun, Allocator.Persistent);
             births = new NativeArray<EnemyCrowdBake.Birth>(bake.births, Allocator.Persistent);
@@ -443,7 +454,7 @@ namespace Musou
             JobHandle sort = new CrowdSortJob { Count = Count, Min = sortMin, Size = sortSize, Agents = agents, Starts = sortStarts, Neighbours = neighbours }.Schedule();
             step = new CrowdSteerJob
             {
-                Grid = field.Grid, Nature = nature, Abyss = abyss, Player = feet, DeltaTime = dt, Time = time, Frame = frame,
+                Grid = field.Grid, Nature = Nature, Haste = Haste, PlayerGoing = new float2(player.PlanarVelocity.x, player.PlanarVelocity.z), Abyss = abyss, Player = feet, DeltaTime = dt, Time = time, Frame = frame,
                 SortMin = sortMin, SortSize = sortSize, RunLength = bake.runLength, IdleLength = bake.idleLength, RunClipSpeed = runClipSpeed,
                 TickFrom = tickFrom, TickTo = tickTo, Smooth = EnemyFrames.Smooth,
                 Floor = field.Floor, Links = field.Links, Cost = field.Cost, Starts = sortStarts, Neighbours = neighbours,

@@ -59,6 +59,7 @@ namespace Musou.EditorTools
                 report.AppendLine("charges: " + Add<PlayerCharges>(PlayerPath, null));
                 report.AppendLine("effects: " + Add<PlayerEffects>(PlayerPath, null));
                 report.AppendLine("upgrades: " + Add<PlayerUpgrades>(PlayerPath, null));
+                report.AppendLine("perks: " + Add<PlayerPerks>(PlayerPath, null));
                 report.AppendLine("robots: " + Add<PlayerRobots>(PlayerPath, null));
                 report.AppendLine("reel: " + Add<PlayerReel>(PlayerPath, null));
                 var fade = AssetDatabase.LoadAssetAtPath<Shader>(FadePath);

@@ -19,12 +19,12 @@ namespace Musou
         [Tooltip("Как быстро мечется, м/с")] public float speed = 4.6f;
         [Tooltip("Shift: сколько секунд горит полоса")] public float strip = 2f;
 
-        [Header("Вид")]
-        public Color outer = new Color(1.9f, 0.5f, 0.05f);
-        public Color inner = new Color(1.9f, 1.35f, 0.25f);
+        [Header("Вид. Цвет и свет общие: Resources/Gun")]
+        [Tooltip("Скольким из одного нажатия достаётся ещё и настоящий огонь со светом. Больше — всё тонет в зареве")] public int real = 3;
 
         public override string Name => "Огонь";
         public override string Line => "Горящие поджигают соседей";
+        public override UseGlow Glow => UseGlow.Fire;
 
         internal override Run Make(PlayerEffects owner, Press press, int count) => new Blaze(this, owner, press, count);
 
@@ -33,7 +33,6 @@ namespace Musou
             public EnemyBody Body;
             public Vector3 Way;
             public float Burns, Catches, Turns;
-            public int Seed;
         }
 
         private sealed class Blaze : Run
@@ -67,7 +66,7 @@ namespace Musou
                     if (!Owner.Allow()) break;
                     EnemyBody next = Next(rules.reach, null, Pick.Any);
                     first = next == null ? 0 : first - 1;
-                    if (next != null) Light(next);
+                    if (next != null) Light(next, null);
                 }
                 clock += dt;
                 if (Lies) Lick(dt);
@@ -76,7 +75,7 @@ namespace Musou
                 return torches.Count > 0 || first > 0 || Lies;
             }
 
-            private void Light(EnemyBody enemy)
+            private void Light(EnemyBody enemy, Vector3? from)
             {
                 if (enemy.IsIced)
                 {
@@ -85,8 +84,8 @@ namespace Musou
                 }
                 Grab();
                 enemy.Claim = this;
-                GunFx.Ignite(enemy.transform, rules.burn + 0.35f);
-                torches.Add(new Torch { Body = enemy, Burns = rules.burn, Catches = rules.pace * UnityEngine.Random.Range(0.6f, 1.2f), Seed = UnityEngine.Random.Range(0, 999) });
+                GunFx.Inflame(enemy, rules.burn + 0.35f, Taken <= rules.real, from);
+                torches.Add(new Torch { Body = enemy, Burns = rules.burn, Catches = rules.pace * UnityEngine.Random.Range(0.6f, 1.2f) });
             }
 
             /// <summary>Кадр горящего. false — догорел или его добили.</summary>
@@ -100,9 +99,6 @@ namespace Musou
                     return false;
                 }
                 Vector3 at = body.transform.position;
-                float size = body.transform.localScale.y;
-                Owner.View.Flame(rules.outer, at + Vector3.up * (0.9f * size), 1.75f * size, 0.95f * size, torch.Seed);
-                Owner.View.Flame(rules.inner, at + Vector3.up * (0.95f * size), 1.05f * size, 0.5f * size, torch.Seed + 5);
                 torch.Burns -= dt;
                 if (torch.Burns <= 0f)
                 {
@@ -115,7 +111,7 @@ namespace Musou
                 {
                     torch.Catches = rules.pace;
                     EnemyBody next = Owner.Nearest(at, rules.touch);
-                    if (next != null) Light(next);
+                    if (next != null) Light(next, Chest(body));
                 }
                 if (body.IsDragged) return true; // его тянет воронка
                 torch.Turns -= dt;
@@ -156,13 +152,15 @@ namespace Musou
                 for (int i = 0; i < ground.Length; i++)
                 {
                     Vector3 at = Owner.Unpin(ground[i]);
-                    Owner.View.Flame(rules.outer, at, 1.5f * tall, 0.9f, i * 7);
-                    Owner.View.Flame(rules.inner, at + Vector3.up * 0.03f, 0.85f * tall, 0.5f, i * 7 + 3);
+                    // Стена неровная: через один выше и ниже, между ними мелкие.
+                    GunFx.Blaze(at, (i % 2 == 0 ? 1.45f : 1.0f) * tall, i * 0.137f, i % 4 == 0);
+                    if (i > 0) GunFx.Blaze(Vector3.Lerp(at, Owner.Unpin(ground[i - 1]), 0.5f), 0.65f * tall, i * 0.211f, false);
                 }
                 if ((licks -= dt) > 0f || !Owner.Allow()) return;
                 licks = 0.06f;
-                EnemyBody next = Owner.Nearest(Owner.Unpin(ground[lick++ % ground.Length]), 0.9f);
-                if (next != null) Light(next);
+                Vector3 spot = Owner.Unpin(ground[lick++ % ground.Length]);
+                EnemyBody next = Owner.Nearest(spot, 0.9f);
+                if (next != null) Light(next, spot + Vector3.up * 0.3f);
             }
 
             public override void End()

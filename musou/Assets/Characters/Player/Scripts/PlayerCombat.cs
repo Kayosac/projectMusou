@@ -192,8 +192,9 @@ namespace Musou
         private const float CatchLead = 0.08f; // в клипе возврата катана приходит в руку на этой секунде
         private const float KickBeat = 0.1f;  // после третьего удара ногой катана прилетает через столько после окна
         private const float BleedLead = 0.42f; // кровь порезов сама раскрывается через столько: зовём её заранее
-        public static readonly Vector3 Muzzle = new Vector3(0f, 0.08f, 0.36f); // срез ствола от середины рукояти
+        public static readonly Vector3 Muzzle = new Vector3(0f, 0.088f, 0.36f); // срез ствола от середины рукояти
 
+        private const float LiveTo = 4.2f;     // докуда вокруг неё все враги точно живые, а не нарисованные, м
         private const float ReplyRange = 3.2f; // дальше этого «Ответ» уже не достаёт
 
         // Подогнано под клипы пистолета, менять вместе с ними.
@@ -336,9 +337,19 @@ namespace Musou
                 float far = 0f;
                 foreach (Strike s in series)
                     foreach (Blow blow in s.blows) far = Mathf.Max(far, blow.reach);
-                return far;
+                return far + Wider;
             }
         }
+
+        // ───────── Простые карточки, ставит PlayerPerks ─────────
+
+        /// <summary>«Размах»: на столько метров дальше достаёт каждый её удар: катана, ноги, брошенный клинок, волны. Пуль и взрывов не касается.</summary>
+        public float Wider { get; set; }
+        /// <summary>«Тяжёлая рука»: обычный враг умирает с одного удара.</summary>
+        public bool IsHeavy { get; set; }
+
+        /// <summary>Урон с «Тяжёлой рукой». Крупного она не касается.</summary>
+        public int Harm(EnemyBody enemy, int damage) => IsHeavy && damage > 0 && !enemy.IsBig ? Mathf.Max(damage, enemy.Health) : damage;
 
         private void Awake()
         {
@@ -827,7 +838,7 @@ namespace Musou
         private void Pass()
         {
             Vector3 now = transform.position;
-            float wide = draft.blows[0].reach + EnemyBody.Radius;
+            float wide = draft.blows[0].reach + Wider + EnemyBody.Radius;
             if (crowd != null) crowd.Wake(passLast, now, wide);
             for (int i = EnemyBody.All.Count - 1; i >= 0; i--)
             {
@@ -1071,7 +1082,8 @@ namespace Musou
                 way.y = 0f;
                 way = way.sqrMagnitude > 0.0001f && strike != draft ? way.normalized : ahead; // «Сквозняк» валит всех по ходу бега
                 bool alive = enemy.IsAlive;
-                enemy.TakeHit(way, blow.damage, blow.push, blow.lift, blow.freeze);
+                int harm = Harm(enemy, blow.damage);
+                enemy.TakeHit(way, harm, blow.push, blow.lift, blow.freeze);
                 if (strike == draft)
                 {
                     float size = enemy.transform.localScale.y;
@@ -1146,9 +1158,12 @@ namespace Musou
 
         // ───────── Кого достаёт ─────────
 
-        /// <summary>Собирает в hurt всех, кого достаёт касание. tall — насколько выше или ниже неё ещё достаёт.</summary>
-        private void Reach(Blow blow, Vector3 ahead, float tall = 2.2f)
+        /// <summary>Собирает в hurt всех, кого достаёт касание. tall — насколько выше или ниже неё ещё достаёт. shot — это пуля, «Размах» ей не помогает.</summary>
+        private void Reach(Blow blow, Vector3 ahead, float tall = 2.2f, bool shot = false)
         {
+            float far = blow.reach + (shot ? 0f : Wider);
+            // В плотной толпе живые тела кончаются в нескольких метрах, дальше враги нарисованные. Клинок с «Размахом» их сначала оживляет.
+            if (!shot && Wider > 0f && far > LiveTo && crowd != null) crowd.Wake(transform.position, transform.position + ahead * 0.1f, far + EnemyBody.Radius);
             for (int i = EnemyBody.All.Count - 1; i >= 0; i--)
             {
                 EnemyBody enemy = EnemyBody.All[i];
@@ -1163,7 +1178,7 @@ namespace Musou
                 if (Mathf.Abs(to.y) > tall) continue;
                 to.y = 0f;
                 float distance = to.magnitude, along = Vector3.Dot(to, ahead);
-                bool cut = distance - EnemyBody.Radius <= blow.reach && (distance < 0.01f || Vector3.Angle(ahead, to) <= blow.arc * 0.5f);
+                bool cut = distance - EnemyBody.Radius <= far && (distance < 0.01f || Vector3.Angle(ahead, to) <= blow.arc * 0.5f);
                 bool cracked = blow.crack > 0f && along > 0f && along <= blow.crack && (to - ahead * along).magnitude <= 0.9f + EnemyBody.Radius;
                 if (cut || cracked) hurt.Add(enemy);
             }
@@ -1256,8 +1271,9 @@ namespace Musou
                 way.Normalize();
                 bool alive = hit.IsAlive;
                 if (back) Spark(PressKey.Shot, hit, way);
-                if (back) hit.TakeHit(way, draftBullet.damage, draftBullet.push, draftBullet.lift, draftBullet.freeze);
-                else hit.TakeHit(way, shotDamage, shotPush, 0f, 0.03f);
+                int harm = Harm(hit, back ? draftBullet.damage : shotDamage);
+                if (back) hit.TakeHit(way, harm, draftBullet.push, draftBullet.lift, draftBullet.freeze);
+                else hit.TakeHit(way, harm, shotPush, 0f, 0.03f);
                 BloodFx.Wound("Gun_Shot", 0, hit.transform, way, alive && !hit.IsAlive, 0.03f);
                 landed++;
             }
@@ -1380,7 +1396,7 @@ namespace Musou
                 case 1:
                     if (crowd != null) crowd.Wake(here, here + ahead, blow.reach);
                     hurt.Clear();
-                    Reach(blow, ahead);
+                    Reach(blow, ahead, 2.2f, true);
                     popped.Clear();
                     Spark(PressKey.Shot, Closest(here), ahead);
                     foreach (EnemyBody enemy in hurt)
@@ -1421,7 +1437,7 @@ namespace Musou
                     Spark(PressKey.Shot, main, ahead);
                     if (main != null) Pierce(main, ahead, blow, 1);
                     hurt.Clear();
-                    Reach(splash, ahead);
+                    Reach(splash, ahead, 2.2f, true);
                     hurt.Remove(main);
                     if (main == null) Spark(PressKey.Shot, Closest(here), ahead);
                     foreach (EnemyBody enemy in hurt) Pierce(enemy, Away(enemy), splash, 1);
@@ -1502,7 +1518,10 @@ namespace Musou
         private void Pierce(EnemyBody enemy, Vector3 way, Blow blow, int slot)
         {
             bool alive = enemy.IsAlive, flying = enemy.transform.position.y > transform.position.y + 0.5f;
-            enemy.TakeHit(way, blow.damage, blow.push, flying ? Mathf.Max(blow.lift, juggle) : blow.lift, blow.freeze);
+            float lift = flying ? Mathf.Max(blow.lift, juggle) : blow.lift;
+            bool pops = strike == guns[1]; // «Подброс» только подкидывает: этих она добьёт в воздухе, поэтому ни убивать, ни отшвыривать их нельзя
+            int harm = pops ? blow.damage : Harm(enemy, blow.damage);
+            enemy.TakeHit(way, harm, blow.push, lift, blow.freeze);
             BloodFx.Wound(Known(strike), slot, enemy.transform, way, alive && !enemy.IsAlive, blow.freeze);
         }
 

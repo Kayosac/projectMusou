@@ -41,6 +41,7 @@ namespace Musou
             public readonly Transform[] spots = new Transform[3];
             public readonly Vector3[] was = new Vector3[3];
             public float left, total, seed;
+            public bool bright; // со светом и заревом
         }
 
         private static readonly HumanBodyBones[] Spots = { HumanBodyBones.Chest, HumanBodyBones.Head, HumanBodyBones.RightUpperLeg };
@@ -60,6 +61,9 @@ namespace Musou
         private bool scraping, kindled, burning;
         private float lit, clock;
         private int warm;
+        private IceBreaker breaker;
+        private BloodThorns thorns;
+        private Shurikens shurikens;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void Forget() => instance = null;
@@ -94,11 +98,19 @@ namespace Musou
             weapons = player.GetComponent<PlayerWeapons>();
             animator = player.GetComponentInChildren<Animator>();
             system = new GunSystem(look, transform);
+            breaker = new IceBreaker(look);
+            thorns = new BloodThorns(look);
+            shurikens = new Shurikens(look);
+            Listen(player);
         }
 
         private void OnDestroy()
         {
+            Forsake();
             system?.Dispose();
+            breaker?.Dispose();
+            thorns?.Dispose();
+            shurikens?.Dispose();
             if (instance == this) instance = null;
         }
 
@@ -152,7 +164,7 @@ namespace Musou
         /// <summary>Поджигает объект: горит seconds секунд и едет вместе с ним.</summary>
         public static void Ignite(Transform body, float seconds)
         {
-            if (instance != null && body != null) instance.Light(body, seconds);
+            if (instance != null && body != null) instance.Light(body, seconds, true);
         }
 
         /// <summary>Тушит: объект больше не горит.</summary>
@@ -185,18 +197,30 @@ namespace Musou
             system.Tick(dt, slow);
 
             if (weapons != null && weapons.Gun != null) tip = weapons.Gun.position + weapons.Gun.rotation * PlayerCombat.Muzzle;
-            foreach (Shot shot in shots) Resolve(shot);
+            foreach (Shot shot in shots)
+            {
+                system.Sim.Tone = ToneOf(shot);
+                Resolve(shot);
+            }
+            system.Sim.Tone = 0;
             shots.Clear();
             Smoulder(dt);
             foreach (Boom boom in booms) Resolve(boom);
             booms.Clear();
             Signs(slow);
             Torches(slow);
+            Blazes(slow);
             Bodies(slow);
+            Uses(dt);
             tipWas = tip;
 
             Camera eye = Camera.main;
             system.Hero = combat != null ? combat.transform.position + Vector3.up : (Vector3?)null;
+            breaker.Tick(slow, combat != null ? combat.transform.position + Vector3.up : transform.position);
+            Vector3 heart = combat != null ? combat.transform.position + Vector3.up : transform.position;
+            int many = shurikens.Draw(heart, eye != null ? eye.transform.position : transform.position);
+            if (many > 0) system.Sim.Hold(heart, 0.12f + 0.2f * Mathf.Clamp01(many / 40f), 5f, GunSim.Steel); // кольцо чуть подсвечивает ближних
+            thorns.Draw(slow, combat != null ? combat.transform.position + Vector3.up : transform.position, eye != null ? eye.transform.position : transform.position);
             system.Draw(eye != null ? eye.transform.position : transform.position, warm < 3);
             if (warm < 3) warm++;
         }
@@ -260,16 +284,17 @@ namespace Musou
                 if (torches.Count >= look.burning) break;
                 Vector3 to = enemy.transform.position - floor;
                 if (enemy.IsGone || enemy.Buried || to.sqrMagnitude > reach * reach) continue;
-                Light(enemy.transform, look.burn * Random.Range(0.75f, 1.25f));
+                Light(enemy.transform, look.burn * Random.Range(0.75f, 1.25f), true);
             }
         }
 
-        private void Light(Transform body, float seconds)
+        private void Light(Transform body, float seconds, bool bright)
         {
             Torch torch = null;
             foreach (Torch other in torches) if (other.body == body) torch = other;
             if (torch == null) torches.Add(torch = new Torch { body = body, enemy = body.GetComponent<EnemyBody>(), seed = Random.value });
             torch.left = torch.total = Mathf.Max(seconds, 0.05f);
+            torch.bright = bright;
             var bones = body.GetComponentInChildren<Animator>();
             for (int i = 0; i < Spots.Length; i++)
             {
@@ -323,13 +348,25 @@ namespace Musou
                     torches.RemoveAt(i);
                     continue;
                 }
-                float grow = Mathf.Min((torch.total - torch.left) / 0.12f, torch.left / (torch.total * 0.45f), 1f);
+                float near = Close(torch.body.position, 0.6f), grow = Mathf.Min((torch.total - torch.left) / 0.12f, torch.left / (torch.total * 0.45f), 1f);
+                bool hidden = torch.enemy != null && Hidden(torch.enemy);
                 for (int k = 0; k < torch.spots.Length; k++)
                 {
                     if (torch.spots[k] == null) continue;
                     Vector3 at = torch.spots[k].position, move = dt > 0.0001f ? (at - torch.was[k]) / dt : Vector3.zero;
                     torch.was[k] = at;
-                    system.Sim.Burn(at - Vector3.up * 0.1f, Vector3.ClampMagnitude(move, 14f), k == 0 ? 0.95f : 0.62f, grow, clock, torch.seed + k * 0.27f, k == 0, dt);
+                    move = Vector3.ClampMagnitude(move, 14f);
+                    if (hidden)
+                    {
+                        if (k == 0 && torch.bright) system.Sim.Hold(at, 0.5f * grow, 7f, 0);
+                        continue;
+                    }
+                    if (torch.bright) system.Sim.Burn(at - Vector3.up * 0.1f, move, (k == 0 ? 0.95f : 0.62f) * near, grow, clock, torch.seed + k * 0.27f, k == 0, dt);
+                    else
+                    {
+                        system.Sim.Torch(at - Vector3.up * 0.1f, move, (k == 0 ? 1f : 0.7f) * grow * near, clock, torch.seed + k * 0.27f, 0.6f);
+                        if (k == 0 && Random.value < dt * 7f) system.Sim.Cinder(at, move);
+                    }
                 }
             }
         }

@@ -56,7 +56,7 @@ namespace Musou
             source.Beyond = this;
             foreach (ShoreBody body in world.Bodies)
                 if (body.Ground != null) source.Populate(body.Ground, Crew(body));
-            batch ??= source.Bake.Batch(source.gameObject.layer);
+            batch ??= source.Batch();
             enabled = true;
         }
 

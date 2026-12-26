@@ -46,6 +46,7 @@ namespace Musou
 
         private readonly Dictionary<EnemyBody, float> spared = new Dictionary<EnemyBody, float>();
         private PlayerWeapons weapons;
+        private PlayerCombat combat;
         private PlayerEffects effects;
         private Animator animator;
         private EnemyCrowd crowd;
@@ -84,6 +85,7 @@ namespace Musou
         private void Awake()
         {
             weapons = GetComponent<PlayerWeapons>();
+            combat = GetComponent<PlayerCombat>();
             effects = GetComponent<PlayerEffects>();
             animator = GetComponentInChildren<Animator>();
             sword = weapons.Sword;
@@ -230,7 +232,8 @@ namespace Musou
         /// <summary>Рубит всех вдоль пройденного за кадр отрезка.</summary>
         private void Slash(Vector3 from, int harm, float spare)
         {
-            if (crowd != null) crowd.Wake(from, point, reach + EnemyBody.Radius);
+            float wide = reach + (combat != null ? combat.Wider : 0f) + EnemyBody.Radius; // «Размах» растит и диск
+            if (crowd != null) crowd.Wake(from, point, wide);
             Vector3 move = point - from;
             move.y = 0f;
             move = move.sqrMagnitude > 0.000001f ? move.normalized : Vector3.zero;
@@ -242,7 +245,7 @@ namespace Musou
                 Vector3 at = enemy.transform.position + Vector3.up * height, offset = at - Nearest(from, point, at);
                 if (Mathf.Abs(offset.y) > 1.4f) continue;
                 offset.y = 0f;
-                if (offset.magnitude > reach + EnemyBody.Radius) continue;
+                if (offset.magnitude > wide) continue;
                 if (spare > 0f && spared.TryGetValue(enemy, out float until) && clock < until) continue;
                 spared[enemy] = clock + spare;
 
@@ -256,7 +259,8 @@ namespace Musou
                     sparked = true;
                     if (effects != null) effects.Begin(new Press(PressKey.Attack, enemy.transform.position, way, enemy)); // до урона, как у всех ударов
                 }
-                enemy.TakeHit(push, harm, force.x, force.y, freeze);
+                int hits = combat != null ? combat.Harm(enemy, harm) : harm;
+                enemy.TakeHit(push, hits, force.x, force.y, freeze);
                 bool killed = alive && !enemy.IsAlive;
                 Transform rest = killed ? EnemyPieces.Cut(enemy, Move, 0, push, force.x, force.y, freeze) : null;
                 BloodFx.Wound(Move, 0, rest != null ? rest : enemy.transform, push, killed && rest == null, freeze);

@@ -56,10 +56,11 @@ namespace Musou.EditorTools
             Undo.RecordObject(book, "Исходный вид врагов");
             var fresh = ScriptableObject.CreateInstance<EnemyFlesh>();
             string name = book.name;
-            BloodEffect burst = book.burst; // это ссылка на файл, а не число
+            BloodEffect burst = book.burst, pool = book.pool; // это ссылки на файлы, а не числа
             EditorUtility.CopySerialized(fresh, book);
             book.name = name;
             book.burst = burst;
+            book.pool = pool;
             Object.DestroyImmediate(fresh);
             EditorUtility.SetDirty(book);
         }
@@ -77,15 +78,16 @@ namespace Musou.EditorTools
                 Object.DestroyImmediate(old);
                 return;
             }
-            var crowd = AssetDatabase.LoadAssetAtPath<EnemyCrowdBake>(EnemyCrowdBaker.BakePath);
+            var crowd = Object.FindFirstObjectByType<EnemyCrowd>(FindObjectsInactive.Include);
+            EnemyGuises set = crowd != null ? crowd.Guises : EnemyGuises.Spare; // враги открытого уровня
             SceneView view = SceneView.lastActiveSceneView;
-            if (crowd == null || crowd.guises == null || view == null || Application.isPlaying) return;
+            if (set == null || view == null || Application.isPlaying) return;
             Transform eye = view.camera.transform;
             Vector3 ahead = Vector3.ProjectOnPlane(eye.forward, Vector3.up).normalized;
             if (ahead == Vector3.zero) ahead = Vector3.forward;
             Vector3 right = Vector3.Cross(Vector3.up, ahead), middle = eye.position + ahead * 7f + Vector3.down * 1.5f;
             var root = new GameObject(RowName) { hideFlags = HideFlags.DontSave };
-            EnemyGuiseBake[] guises = crowd.guises.Where(g => g != null && g.details.Length > 0).ToArray();
+            EnemyGuiseBake[] guises = set.guises.Where(g => g.Luck > 0f).Select(g => g.bake).ToArray();
             for (int line = 0; line < 3; line++)
                 for (int i = 0; i < guises.Length; i++)
                 {

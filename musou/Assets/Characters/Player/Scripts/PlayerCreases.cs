@@ -2,18 +2,17 @@ using UnityEngine;
 
 namespace Musou
 {
-    /// <summary>Ставит кости сгиба в бёдрах, когда ноги уже на своих местах. Сама работа в HeroFigure.Creases.</summary>
+    /// <summary>Каждый кадр ставит кости сгиба в бёдрах, чтобы шорты не сминались. Сама работа в HeroCreases.</summary>
     [DefaultExecutionOrder(39)] // после PlayerFeet и всех, кто двигает таз и ноги
-    [RequireComponent(typeof(PlayerFit))]
     public sealed class PlayerCreases : MonoBehaviour
     {
-        private PlayerFit fit;
+        private HeroCreases creases;
 
-        private void Awake() => fit = GetComponent<PlayerFit>();
+        private void Awake() => creases = new HeroCreases(GetComponentInChildren<Animator>()); // аниматор ещё не работал, модель стоит в исходной позе
 
         private void LateUpdate()
         {
-            if (Time.deltaTime > 0f) fit.Figure.Creases();
+            if (Time.deltaTime > 0f) creases.Fold();
         }
     }
 }

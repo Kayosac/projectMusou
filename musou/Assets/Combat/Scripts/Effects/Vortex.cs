@@ -17,12 +17,16 @@ namespace Musou
         [Tooltip("Сколько секунд потом стоят оглушённые")] public float stun = 0.5f;
         [Tooltip("На сколько градусов заворачивает по дороге")] public float twist = 65f;
 
-        [Header("Вид")]
-        public Color color = new Color(0.85f, 0.22f, 1.9f);
-        [Tooltip("Толщина рукавов, м")] public float arm = 0.34f;
+        [Header("Вид. Цвет и свет общие с огнём: Resources/Gun")]
+        [Tooltip("Радиус тёмного ядра в горле, м")] public float core = 0.09f;
+        [Tooltip("Как высоко горло над землёй, м. Стоит на полу, там, куда стягивает толпу")] public float above = 0.2f;
+        [Tooltip("Радиус раструба, м")] public float bell = 1.5f;
+        [Tooltip("Высота воронки от пола, м. Раскрываться должна выше голов, иначе толпа её закроет")] public float tall = 2.8f;
+        [Tooltip("Сколько пыли: часть крутится по стенкам, часть слетается по земле. Ещё немного срывает с тел")] public int dust = 220;
 
         public override string Name => "Воронка";
         public override string Line => "Стягивает толпу в кучу";
+        public override UseGlow Glow => UseGlow.Wind;
         public override float Share => 2f;
 
         internal override Run Make(PlayerEffects owner, Press press, int count) => new Whirl(this, owner, press, count);
@@ -39,8 +43,10 @@ namespace Musou
             private readonly Vortex rules;
             private readonly List<Rider> riders = new List<Rider>();
             private readonly HashSet<EnemyBody> seen = new HashSet<EnemyBody>();
+            private Vector3? core; // место ищем раз: луч в землю на каждый кадр был бы лишним
             private float clock;
             private bool full;
+            private int frames;
 
             public Whirl(Vortex rules, PlayerEffects owner, Press press, int count) : base(owner, press, count) => this.rules = rules;
 
@@ -70,7 +76,8 @@ namespace Musou
             public override bool Step(float dt)
             {
                 // Ближние первыми. Кто уже стоит в куче, того тянуть незачем.
-                while (!full && Left > 0 && clock < rules.seconds * 0.5f)
+                frames++;
+                while (!full && Left > 0 && (clock < rules.seconds * 0.5f || frames < 8))
                 {
                     if (!Owner.Allow()) break;
                     EnemyBody next = Next(rules.reach, seen, Pick.Standing, rules.width * 0.5f + 0.2f);
@@ -83,6 +90,13 @@ namespace Musou
                     }
                 }
                 if (riders.Count == 0) return false;
+                if (core == null)
+                {
+                    // У переката тоже одно ядро, там, где она упёрлась ногой: три спорили бы за внимание, а начало пути за спиной камеры.
+                    Vector3 at = Press.IsStrip ? Press.Spot(2, 3) : Press.At;
+                    core = Owner.Foot(at + Vector3.up * 0.5f, at) + Vector3.up * rules.above;
+                    GunFx.Well(core.Value, rules.core, rules.bell, rules.tall, rules.dust, rules.seconds - 0.01f);
+                }
                 clock += dt;
                 bool last = clock >= rules.seconds;
                 foreach (Rider rider in riders)
@@ -92,23 +106,10 @@ namespace Musou
                     Vector3 way = Quaternion.AngleAxis(Press.IsStrip ? 0f : rules.twist * gone, Vector3.up) * (rider.From - rider.To) * (1f - gone);
                     rider.Body.Pull(rider.To + way, last ? rules.stun : 0.15f);
                     if (way.sqrMagnitude < 0.3f) continue;
-                    Vector3 tail = Quaternion.AngleAxis(Press.IsStrip ? 0f : -30f, Vector3.up) * way;
-                    Owner.View.Streak(rules.color, Chest(rider.Body) + tail.normalized * Mathf.Min(way.magnitude, 1.8f), Chest(rider.Body), 0.16f);
+                    GunFx.Tow(rider.Body, Chest(rider.Body), core.Value, clock < rules.seconds - 0.2f);
                 }
-                Show(Mathf.Clamp01(clock / rules.seconds));
+                if (last) GunFx.Snap(core.Value, 0.36f);
                 return !last;
-            }
-
-            private void Show(float u)
-            {
-                int places = Press.IsStrip ? 3 : 1;
-                for (int p = 0; p < places; p++)
-                {
-                    Vector3 at = (Press.IsStrip ? Press.Spot(p, places) : Press.At) + Vector3.up * 2.05f;
-                    float wide = (Press.IsStrip ? 2.6f : 4.2f) * Mathf.Lerp(1f, 0.25f, u * u);
-                    for (int i = 0; i < 4; i++)
-                        Owner.View.Arc(rules.color, at, wide, i * 90f + 520f * u, 125f, rules.arm * Mathf.Lerp(0.5f, 1f, u), 0.85f);
-                }
             }
         }
     }

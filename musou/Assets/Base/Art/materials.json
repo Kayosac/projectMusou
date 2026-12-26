@@ -1,0 +1,783 @@
+{
+"items": [
+{
+"name": "PCB_Board_work1",
+"color": [
+1,
+1,
+1
+],
+"metal": 1,
+"smooth": 1,
+"base": "Board_work1_Base",
+"mask": "Board_work1_Mask",
+"normal": "Board_work1_Normal",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "PCB_Board_work2",
+"color": [
+1,
+1,
+1
+],
+"metal": 1,
+"smooth": 1,
+"base": "Board_work2_Base",
+"mask": "Board_work2_Mask",
+"normal": "Board_work2_Normal",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "PCB_Board_sealed",
+"color": [
+1,
+1,
+1
+],
+"metal": 1,
+"smooth": 1,
+"base": "Board_sealed_Base",
+"mask": "Board_sealed_Mask",
+"normal": "Board_sealed_Normal",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "PCB_Card_drum",
+"color": [
+1,
+1,
+1
+],
+"metal": 1,
+"smooth": 1,
+"base": "Card_drum_Base",
+"mask": "Card_drum_Mask",
+"normal": "Card_drum_Normal",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "PCB_Card_mechanic",
+"color": [
+1,
+1,
+1
+],
+"metal": 1,
+"smooth": 1,
+"base": "Card_mechanic_Base",
+"mask": "Card_mechanic_Mask",
+"normal": "Card_mechanic_Normal",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "PCB_Card_mapper",
+"color": [
+1,
+1,
+1
+],
+"metal": 1,
+"smooth": 1,
+"base": "Card_mapper_Base",
+"mask": "Card_mapper_Mask",
+"normal": "Card_mapper_Normal",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "PCB_Card_chance",
+"color": [
+1,
+1,
+1
+],
+"metal": 1,
+"smooth": 1,
+"base": "Card_chance_Base",
+"mask": "Card_chance_Mask",
+"normal": "Card_chance_Normal",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "PCB_Card_swap",
+"color": [
+1,
+1,
+1
+],
+"metal": 1,
+"smooth": 1,
+"base": "Card_swap_Base",
+"mask": "Card_swap_Mask",
+"normal": "Card_swap_Normal",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "PCB_Card_rush",
+"color": [
+1,
+1,
+1
+],
+"metal": 1,
+"smooth": 1,
+"base": "Card_rush_Base",
+"mask": "Card_rush_Mask",
+"normal": "Card_rush_Normal",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "PCB_Card_cure",
+"color": [
+1,
+1,
+1
+],
+"metal": 1,
+"smooth": 1,
+"base": "Card_cure_Base",
+"mask": "Card_cure_Mask",
+"normal": "Card_cure_Normal",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "PCB_Card_partner",
+"color": [
+1,
+1,
+1
+],
+"metal": 1,
+"smooth": 1,
+"base": "Card_partner_Base",
+"mask": "Card_partner_Mask",
+"normal": "Card_partner_Normal",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "Parts",
+"color": [
+1,
+1,
+1
+],
+"metal": 1,
+"smooth": 1,
+"base": "Parts_Base",
+"mask": "Parts_Mask",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "Black",
+"color": [
+0.05,
+0.05,
+0.055
+],
+"metal": 0,
+"smooth": 0.62,
+"base": "Wear_Base",
+"mask": "Wear_Mask",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "Rubber",
+"color": [
+0.035,
+0.035,
+0.038
+],
+"metal": 0,
+"smooth": 0.3,
+"base": "Wear_Base",
+"mask": "Wear_Mask",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "Char",
+"color": [
+0.03,
+0.027,
+0.025
+],
+"metal": 0,
+"smooth": 0.2,
+"base": "Wear_Base",
+"mask": "Wear_Mask",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "Tin",
+"color": [
+0.78,
+0.78,
+0.79
+],
+"metal": 1,
+"smooth": 1.05,
+"base": "Wear_Base",
+"mask": "Wear_Mask",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "Gold",
+"color": [
+0.95,
+0.74,
+0.38
+],
+"metal": 1,
+"smooth": 1.1,
+"base": "Wear_Base",
+"mask": "Wear_Mask",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "Steel",
+"color": [
+0.62,
+0.63,
+0.65
+],
+"metal": 1,
+"smooth": 1.0,
+"base": "Wear_Base",
+"mask": "Wear_Mask",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "Alu",
+"color": [
+0.6,
+0.62,
+0.65
+],
+"metal": 1,
+"smooth": 0.85,
+"base": "Wear_Base",
+"mask": "Wear_Mask",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "Copper",
+"color": [
+0.85,
+0.47,
+0.3
+],
+"metal": 1,
+"smooth": 1.0,
+"base": "Wear_Base",
+"mask": "Wear_Mask",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "Brass",
+"color": [
+0.76,
+0.6,
+0.32
+],
+"metal": 1,
+"smooth": 0.95,
+"base": "Wear_Base",
+"mask": "Wear_Mask",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "Rail",
+"color": [
+0.16,
+0.17,
+0.19
+],
+"metal": 0.85,
+"smooth": 0.75,
+"base": "Wear_Base",
+"mask": "Wear_Mask",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "Ceramic",
+"color": [
+0.6,
+0.5,
+0.38
+],
+"metal": 0,
+"smooth": 0.6,
+"base": "Wear_Base",
+"mask": "Wear_Mask",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "Beige",
+"color": [
+0.8,
+0.77,
+0.68
+],
+"metal": 0,
+"smooth": 0.6,
+"base": "Wear_Base",
+"mask": "Wear_Mask",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "FR4",
+"color": [
+0.36,
+0.42,
+0.2
+],
+"metal": 0,
+"smooth": 0.5,
+"base": "Wear_Base",
+"mask": "Wear_Mask",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "CardEdge",
+"color": [
+0.12,
+0.12,
+0.1
+],
+"metal": 0,
+"smooth": 0.5,
+"base": "Wear_Base",
+"mask": "Wear_Mask",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "CableBlack",
+"color": [
+0.045,
+0.045,
+0.05
+],
+"metal": 0,
+"smooth": 0.75,
+"base": "Wear_Base",
+"mask": "Wear_Mask",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "CableRed",
+"color": [
+0.42,
+0.04,
+0.035
+],
+"metal": 0,
+"smooth": 0.75,
+"base": "Wear_Base",
+"mask": "Wear_Mask",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "CableYellow",
+"color": [
+0.62,
+0.42,
+0.05
+],
+"metal": 0,
+"smooth": 0.75,
+"base": "Wear_Base",
+"mask": "Wear_Mask",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "CableBlue",
+"color": [
+0.06,
+0.12,
+0.3
+],
+"metal": 0,
+"smooth": 0.75,
+"base": "Wear_Base",
+"mask": "Wear_Mask",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "Floor",
+"color": [
+1,
+1,
+1
+],
+"metal": 1,
+"smooth": 1,
+"base": "Floor_Base",
+"mask": "Floor_Mask",
+"normal": "Floor_Normal",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "Guide",
+"color": [
+0.5,
+0.55,
+0.55
+],
+"metal": 0,
+"smooth": 0.8,
+"base": "",
+"mask": "",
+"normal": "",
+"glow": [
+0.25,
+0.95,
+0.8
+],
+"tile": 1
+},
+{
+"name": "Track",
+"color": [
+0.95,
+0.74,
+0.38
+],
+"metal": 1,
+"smooth": 0.7,
+"base": "",
+"mask": "",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "Heart",
+"color": [
+0.9,
+0.92,
+0.95
+],
+"metal": 0,
+"smooth": 0.9,
+"base": "",
+"mask": "",
+"normal": "",
+"glow": [
+1,
+0.93,
+0.86
+],
+"tile": 1
+},
+{
+"name": "DeadGlass",
+"color": [
+0.03,
+0.035,
+0.04
+],
+"metal": 0,
+"smooth": 0.75,
+"base": "",
+"mask": "",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "Ember",
+"color": [
+0.12,
+0.05,
+0.03
+],
+"metal": 0,
+"smooth": 0.4,
+"base": "",
+"mask": "",
+"normal": "",
+"glow": [
+1,
+0.22,
+0.05
+],
+"tile": 1
+},
+{
+"name": "Fluid",
+"color": [
+0.5,
+0.02,
+0.03
+],
+"metal": 0,
+"smooth": 0.97,
+"base": "",
+"mask": "",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "Glass",
+"color": [
+0.05,
+0.06,
+0.08
+],
+"metal": 0.3,
+"smooth": 1.0,
+"base": "",
+"mask": "",
+"normal": "",
+"glow": [
+0,
+0,
+0
+],
+"tile": 1
+},
+{
+"name": "Strip",
+"color": [
+0.6,
+0.7,
+0.8
+],
+"metal": 0,
+"smooth": 0.5,
+"base": "",
+"mask": "",
+"normal": "",
+"glow": [
+0.2,
+0.5,
+0.9
+],
+"tile": 1
+},
+{
+"name": "LedBlue",
+"color": [
+0.3,
+0.4,
+0.6
+],
+"metal": 0,
+"smooth": 0.5,
+"base": "",
+"mask": "",
+"normal": "",
+"glow": [
+0.2,
+0.55,
+1
+],
+"tile": 1
+},
+{
+"name": "LedAmber",
+"color": [
+0.6,
+0.4,
+0.1
+],
+"metal": 0,
+"smooth": 0.5,
+"base": "",
+"mask": "",
+"normal": "",
+"glow": [
+1,
+0.5,
+0.1
+],
+"tile": 1
+}
+]
+}

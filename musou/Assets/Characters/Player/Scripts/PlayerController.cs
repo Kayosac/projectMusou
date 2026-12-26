@@ -21,6 +21,7 @@ namespace Musou
         // То же для клипа Run_Bullet. На «Пуле» он играет в 2,2 раза быстрее, чем записан: 7,4 шага в секунду.
         // На «Разгоне» их 5,8, на обычном бегу 4,3. Частота шагов должна расти с каждой передачей, иначе глаз видит торможение.
         private const float BulletClipSpeed = 9f;
+        private const float Least = 0.05f; // быстрее этого передачи друг за другом не включаются, с
 
         // Разворот подогнан под клип Run_Turn, секунды: торможение, рывок обратно, начало и конец поворота корпуса.
         // Клип сделан относительно корня, который крутится ровно по этой кривой. Менять только вместе с клипом.
@@ -97,6 +98,7 @@ namespace Musou
         private PlayerDash dash;
         private PlayerReel reel;
         private PlayerVitals vitals;
+        private PlayerPerks perks;
         private Animator animator;
         private Transform view;
         private PlayerCamera look;
@@ -112,6 +114,7 @@ namespace Musou
         private float bullet; // насколько бег уже лёг в позу «Пули», от 0 до 1
         private float gearTime, sinceSharp = 99f, sinceSteer = 99f, blocked;
         private bool leapt; // в воздухе потому, что прыгнула по Пробелу
+        private int airJumped; // сколько раз уже прыгнула в этом полёте
         private Vector3 stood;
 
         /// <summary>В воздухе: после отрыва в прыжке или после схода с края.</summary>
@@ -134,6 +137,36 @@ namespace Musou
         /// <summary>Передача: 0 — обычный бег, дальше по списку Boosts.</summary>
         public int Gear { get; private set; }
         public int TopGear => boosts.Length;
+        /// <summary>За сколько секунд бега от нуля включается каждая передача. Пусто — свои числа. Ставит модуль базы, см. BaseGear.</summary>
+        public float[] Ready { get; set; }
+        private float OwnAfter(int gear) => Ready == null || gear >= Ready.Length ? boosts[gear].after : Mathf.Max(Ready[gear] - (gear > 0 ? Ready[gear - 1] : 0f), Least);
+        /// <summary>Сколько секунд бежать на этой передаче, чтобы включилась следующая.</summary>
+        public float NextAfter(int gear)
+        {
+            // «Лёгкие ноги» снимают срок с последней передачи, а чего не хватило, с прежних.
+            float cut = Lighter;
+            for (int i = TopGear - 1; i > gear; i--) cut -= OwnAfter(i) - Least;
+            return cut > 0f ? Mathf.Max(OwnAfter(gear) - cut, Least) : OwnAfter(gear);
+        }
+        /// <summary>Через сколько секунд бега от нуля включалась бы последняя передача, если раньше на lighter секунд.</summary>
+        public float TopWith(float lighter)
+        {
+            float whole = -lighter;
+            for (int i = 0; i < TopGear; i++) whole += OwnAfter(i);
+            return Mathf.Max(whole, Least * TopGear);
+        }
+
+        // ───────── Простые карточки, ставит PlayerPerks ─────────
+
+        /// <summary>«Лёгкие ноги»: последняя передача включается на столько секунд раньше.</summary>
+        public float Lighter { get; set; }
+        /// <summary>«Бег»: на столько м/с быстрее на любой передаче.</summary>
+        public float Faster { get; set; }
+        /// <summary>«Двойной прыжок»: сколько раз за полёт можно прыгнуть, не касаясь земли.</summary>
+        public int AirJumps { get; set; }
+        /// <summary>Прыгнула ещё раз прямо в воздухе.</summary>
+        public event Action LeaptAgain;
+
         /// <summary>«Пуля»: последняя передача.</summary>
         public bool IsBullet => Gear > 0 && Gear == TopGear;
         /// <summary>Насколько сильнее прижимать к земле, м/с. Нужно, пока пол под ней заваливается (ShoreSpace), иначе с разбега она с него слетает.</summary>
@@ -169,6 +202,7 @@ namespace Musou
             dash = GetComponent<PlayerDash>();
             reel = GetComponent<PlayerReel>();
             vitals = GetComponent<PlayerVitals>();
+            perks = GetComponent<PlayerPerks>();
             animator = GetComponentInChildren<Animator>();
         }
 
@@ -189,6 +223,7 @@ namespace Musou
                     if (!Floats) Landed?.Invoke(transform.position);
                 }
                 sinceGrounded = 0f;
+                airJumped = 0;
                 IsJumping = false;
                 vertical = -2f - FloorHold; // прижимаем к земле, чтобы isGrounded не мигал
             }
@@ -327,11 +362,11 @@ namespace Musou
             Face(direction, steering, dt);
         }
 
-        /// <summary>Обычный бег, без передач, м/с.</summary>
+        /// <summary>Обычный бег, без передач и карточек, м/с.</summary>
         public float BaseSpeed => runSpeed;
         /// <summary>Скорость бега на нынешней передаче, м/с.</summary>
         public float Pace => PaceOf(Gear);
-        private float PaceOf(int gear) => gear > 0 ? boosts[gear - 1].speed : runSpeed;
+        private float PaceOf(int gear) => (gear > 0 ? boosts[gear - 1].speed : runSpeed) + Faster;
 
         /// <summary>Набирает и теряет передачи. Сбросы от удара, разворота и стены — там, где они случаются.</summary>
         private void Shift(Vector3 direction, bool steering, float dt)
@@ -364,7 +399,7 @@ namespace Musou
             else
             {
                 gearTime += dt;
-                if (Gear < TopGear && gearTime >= boosts[Gear].after) SetGear(Gear + 1);
+                if (Gear < TopGear && gearTime >= NextAfter(Gear)) SetGear(Gear + 1);
             }
         }
 
@@ -513,12 +548,33 @@ namespace Musou
                 animator.SetTrigger(JumpId);
             }
 
+            else if (LeapsAgain) LeapAgain();
+
             if (windupLeft < 0f) return;
             windupLeft -= dt;
             if (windupLeft >= 0f) return;
             windupLeft = -1f;
             IsJumping = leapt = true;
             vertical = TakeoffSpeed;
+        }
+
+        /// <summary>
+        /// «Двойной прыжок»: Пробел в воздухе. Прерывает приём, как и на земле, но не раньше, чем тот попал. У самой земли нажатие ждёт её:
+        /// это уже обычный следующий прыжок.
+        /// </summary>
+        private bool LeapsAgain => airJumped < AirJumps && IsAirborne && windupLeft < 0f && WantsJump && !Dashing && !IsOut && (vertical > 0f || TimeToGround > jumpBuffer)
+            && (combat == null || (combat.CanLeave && !combat.IsNailing));
+
+        private void LeapAgain()
+        {
+            airJumped++;
+            sinceJumpAsked = 99f;
+            if (combat != null) combat.Leave();
+            IsJumping = leapt = true;
+            vertical = TakeoffSpeed;
+            animator.CrossFadeInFixedTime("Jump_Air", 0.08f);
+            DustFx.Ring(transform.position, planar, 0.6f);
+            LeaptAgain?.Invoke();
         }
 
         /// <summary>Прыжок по Пробелу, в который её уносит сам приём: приземление после него считается.</summary>
@@ -557,6 +613,7 @@ namespace Musou
         public bool TakeBlow(Vector3 way, bool big = false)
         {
             if (Dashing || IsDead || (reel != null && reel.IsUntouchable) || (combat != null && combat.RidesBlade)) return false;
+            if (perks != null && perks.Covers()) return false; // «Панцирь»: удар не прошёл
             DropGears();
             if (big && reel != null) reel.Knock(way);
             if (vitals != null) vitals.TakeBlow(big);

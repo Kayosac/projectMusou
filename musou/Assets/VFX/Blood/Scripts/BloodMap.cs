@@ -19,6 +19,9 @@ namespace Musou
         private const int Cells = 8;      // карта едет такими кусками
         private const int Coarse = BloodLayJob.Coarse;
         private const int MaxStamps = 8192;
+        private const int MaxDrinks = 32;  // столько слоёв «лужи уходят» за кадр, вместе с повторами на швах карты
+        /// <summary>С этого значения WetAt это уже лужа.</summary>
+        public const float Pool = 0.5f;
 
         [StructLayout(LayoutKind.Sequential)]
         public struct Stamp
@@ -41,7 +44,15 @@ namespace Musou
         private readonly CommandBuffer commands = new CommandBuffer { name = "Blood map" };
         private readonly GameObject host;
         private readonly DecalProjector projector;
-        private readonly List<Stamp> wipes = new List<Stamp>(64);
+        /// <summary>Место, откуда кровь уходит прямо сейчас.</summary>
+        private struct Drink
+        {
+            public Vector2 At;
+            public float Radius, Left, Time, Seed;
+        }
+
+        private readonly List<Stamp> wipes = new List<Stamp>(64), drinks = new List<Stamp>(MaxDrinks);
+        private readonly List<Drink> going = new List<Drink>();
         private NativeList<Stamp> stamps;
         private NativeList<BloodDab> fresh, growing;
         private readonly Vector2Int[] owner = new Vector2Int[Cells * Cells];
@@ -123,6 +134,7 @@ namespace Musou
             Settle?.Invoke();
             stamps.Clear();
             wipes.Clear();
+            going.Clear();
             growing.Clear();
             fresh.Clear();
             for (int i = 0; i < coarse.Length; i++) coarse[i] = 0f;
@@ -134,6 +146,61 @@ namespace Musou
 
         /// <summary>Сколько крови под этой точкой: 0 сухо, от 0,5 лужа.</summary>
         public float WetAt(Vector3 at) => coarse[BloodLayJob.Index(math.frac(new float2(at.x, at.z) / side))];
+
+        /// <summary>Середины всех луж не дальше radius от места, с шагом грубой карты. Высоту берёт у самого места.</summary>
+        public void Pools(Vector3 at, float radius, List<Vector3> into)
+        {
+            const float Half = 0.5f;
+            float cell = side / Coarse;
+            int reach = Mathf.CeilToInt(radius / cell), x0 = Mathf.FloorToInt(at.x / cell), z0 = Mathf.FloorToInt(at.z / cell);
+            for (int z = z0 - reach; z <= z0 + reach; z++)
+            for (int x = x0 - reach; x <= x0 + reach; x++)
+            {
+                var spot = new Vector3((x + Half) * cell, at.y, (z + Half) * cell);
+                if ((spot - at).sqrMagnitude <= radius * radius && WetAt(spot) >= Pool) into.Add(spot);
+            }
+        }
+
+        /// <summary>Лужи вокруг места уходят за столько секунд. Для вопроса «мокро ли» их нет сразу.</summary>
+        public void DrinkUp(Vector3 at, float radius, float seconds)
+        {
+            Settle?.Invoke();
+            going.Add(new Drink { At = new Vector2(at.x, at.z), Radius = radius, Left = Mathf.Max(seconds, 0.01f), Time = Mathf.Max(seconds, 0.01f), Seed = UnityEngine.Random.value });
+            float cell = side / Coarse;
+            int reach = Mathf.CeilToInt(radius / cell);
+            for (int z = -reach; z <= reach; z++)
+            for (int x = -reach; x <= reach; x++)
+                if (x * x + z * z <= reach * reach) coarse[BloodLayJob.Index(math.frac(new float2(at.x + x * cell, at.z + z * cell) / side))] = 0f;
+            for (int i = growing.Length - 1; i >= 0; i--) // ещё не натёкшие тоже
+                if (math.distancesq(growing[i].at.xz, new float2(at.x, at.z)) < radius * radius) growing.RemoveAtSwapBack(i);
+        }
+
+        /// <summary>Слои этого кадра для всех уходящих луж.</summary>
+        private void Sip(float dt)
+        {
+            drinks.Clear();
+            for (int i = going.Count - 1; i >= 0; i--)
+            {
+                Drink drink = going[i];
+                float step = Mathf.Min(dt, drink.Left);
+                drink.Left -= step;
+                // Море бывает в десятки раз глубже лужи, поэтому к концу остаётся тысячная доля.
+                float keep = Mathf.Exp(-6.9f * step / drink.Time), half = drink.Radius / 0.77f / side; // 0,77 — где в шейдере середина рваного края
+                float2 place = math.frac(new float2(drink.At.x, drink.At.y) / side);
+                int dx = place.x < half ? 1 : place.x > 1f - half ? -1 : 0, dy = place.y < half ? 1 : place.y > 1f - half ? -1 : 0;
+                for (int k = 0; k < 4; k++)
+                {
+                    bool right = (k & 1) != 0, up = (k & 2) != 0;
+                    if (right && dx == 0 || up && dy == 0 || drinks.Count >= MaxDrinks) continue;
+                    drinks.Add(new Stamp
+                    {
+                        place = new Vector4(place.x + (right ? dx : 0), place.y + (up ? dy : 0), 0f, 0f), size = new Vector4(half, half, keep, 0f), seed = new Vector4(drink.Seed, 0f, 0f, 0f),
+                    });
+                }
+                if (drink.Left <= 0f) going.RemoveAt(i);
+                else going[i] = drink;
+            }
+        }
 
         /// <summary>Карта едет за героиней рывками по 1/8 стороны. Куски, которые ушли с одного края, чистыми появляются на другом.</summary>
         public void Follow(Vector3 at, bool force = false)
@@ -171,7 +238,7 @@ namespace Musou
         /// <summary>Готовит слои этого кадра в фоне. Когда закончит, зовём Paint.</summary>
         internal JobHandle Lay(float dt, JobHandle after) => new BloodLayJob
         {
-            fresh = fresh, growing = growing, stamps = stamps, coarse = coarse, middle = new float2(centre.x, centre.y) * (side / Cells), side = side, height = baseHeight, dt = dt, max = MaxStamps - Cells * Cells,
+            fresh = fresh, growing = growing, stamps = stamps, coarse = coarse, middle = new float2(centre.x, centre.y) * (side / Cells), side = side, height = baseHeight, dt = dt, max = MaxStamps - Cells * Cells - MaxDrinks,
         }.Schedule(after);
 
         public void Paint(float dt)
@@ -182,17 +249,24 @@ namespace Musou
                 dryClock += dt;
                 dries = dryClock > 0.25f;
             }
-            if (stamps.Length == 0 && wipes.Count == 0 && !dries) return;
+            Sip(dt);
+            if (stamps.Length == 0 && wipes.Count == 0 && drinks.Count == 0 && !dries) return;
 
             if (stamps.Length > 0 && !projector.enabled) projector.enabled = true;
-            int first = Mathf.Min(wipes.Count, Cells * Cells), total = first + stamps.Length;
-            if (first > 0) buffer.SetData(wipes, 0, 0, first);
+            int wiped = Mathf.Min(wipes.Count, Cells * Cells), first = wiped + drinks.Count, total = first + stamps.Length;
+            if (wiped > 0) buffer.SetData(wipes, 0, 0, wiped);
+            if (first > wiped) buffer.SetData(drinks, 0, wiped, drinks.Count);
             if (total > first) buffer.SetData(stamps.AsArray(), 0, first, stamps.Length);
             commands.Clear();
             commands.SetRenderTarget(map);
             commands.SetGlobalBuffer(StampsId, buffer);
             commands.SetGlobalFloat(FirstId, 0f);
-            if (first > 0) commands.DrawProcedural(Matrix4x4.identity, stampMaterial, 1, MeshTopology.Triangles, first * 6);
+            if (wiped > 0) commands.DrawProcedural(Matrix4x4.identity, stampMaterial, 1, MeshTopology.Triangles, wiped * 6);
+            if (first > wiped)
+            {
+                commands.SetGlobalFloat(FirstId, wiped);
+                commands.DrawProcedural(Matrix4x4.identity, stampMaterial, 3, MeshTopology.Triangles, (first - wiped) * 6);
+            }
             if (dries)
             {
                 float keep = Mathf.Pow(0.5f, dryClock / book.dry);

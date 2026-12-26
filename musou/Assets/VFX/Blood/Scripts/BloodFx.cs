@@ -132,6 +132,12 @@ namespace Musou
             if (instance != null) instance.system.Marks.Wash(body);
         }
 
+        /// <summary>Новая вылазка: на новой карте нет крови с прошлой.</summary>
+        public static void Dry()
+        {
+            if (instance != null) instance.system.Dry();
+        }
+
         /// <summary>Тело упало на землю.</summary>
         public static void Fall(Vector3 at, Vector3 way, bool dead)
         {
@@ -146,6 +152,18 @@ namespace Musou
 
         /// <summary>Сколько крови под точкой: 0 сухо, от 0,5 лужа. Пригодится звуку шагов.</summary>
         public static float WetAt(Vector3 at) => instance != null ? instance.system.Map.WetAt(at) : 0f;
+
+        /// <summary>Середины луж не дальше radius от места.</summary>
+        public static void Pools(Vector3 at, float radius, System.Collections.Generic.List<Vector3> into)
+        {
+            if (instance != null) instance.system.Map.Pools(at, radius, into);
+        }
+
+        /// <summary>Лужи вокруг места уходят в землю за столько секунд: шипы забирают кровь себе.</summary>
+        public static void Drink(Vector3 at, float radius, float seconds)
+        {
+            if (instance != null) instance.system.Map.DrinkUp(at, radius, seconds);
+        }
 
         private static Quaternion Flat(Vector3 way)
         {

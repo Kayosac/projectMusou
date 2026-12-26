@@ -4,13 +4,14 @@ using UnityEngine;
 namespace Musou
 {
     /// <summary>
-    /// Играет героиней поверх клипа: корпус, руки с оружием, лицо, глаза, волосы. Каждая часть тела на своей пружине: кисть приходит раньше корпуса, проскакивает и возвращается,
+    /// Играет героиней поверх клипа: корпус, руки с оружием, лицо, глаза, волосы. Каждая часть тела на своей мягкой пружине: голова и кисти приходят чуть раньше корпуса,
     /// поэтому между двумя позами всегда живое движение, а не склейка. Что именно играть, написано в HeroMoods.
     /// Создавать, пока модель стоит в исходной позе.
     /// </summary>
     public sealed class HeroActor
     {
         private const float Step = 1f / 120f;
+        private static readonly Quaternion Ahead = Quaternion.Euler(-6f, -32f, 0f); // куда смотрит голова в стойке: от этого места считаются повороты в позах
         private const float EyeSide = 17f, EyeUp = 9f;       // дальше радужка уходит под веко, градусы
 
         private sealed class Arm
@@ -20,6 +21,9 @@ namespace Musou
             public Vector3 Way, Hinge;                        // куда рука смотрела в исходной позе и вокруг чего сгибается локоть
             public int From;
             public float Side;                                // 1 правая
+            public bool Fresh = true;                         // рука только что стала нашей
+            public Vector2 Rolls;                             // докуда плечо можно крутить вокруг себя, градусы
+            public float Roll;                                // сколько хотел локоть
             public float Wrist, Twist, Reach;                 // насколько вывернута кисть: для подбора поз
         }
 
@@ -33,7 +37,7 @@ namespace Musou
 
         private readonly Transform model, hips, spine, neck, head, chest;
         private readonly Transform[] back, eyes = new Transform[2];
-        private readonly Quaternion headRest;
+        private readonly Quaternion headRest, chestRest;
         private readonly Quaternion[] eyeRest = new Quaternion[2];
         private readonly Transform[] legs = new Transform[8];
         private readonly Arm[] arms;
@@ -41,12 +45,14 @@ namespace Musou
         private readonly SkinnedMeshRenderer face;
         private readonly string[] shapes;
         private readonly float[] shape, shapeWant;
+        private readonly int tongue = -1;
+        private float lick; // язык: до единицы ещё во рту, дальше секунды снаружи
         private readonly float[] now = new float[HeroMoods.Count], want = new float[HeroMoods.Count], speed = new float[HeroMoods.Count];
         private readonly Quaternion[] late = new Quaternion[4];
         private readonly Vector3[] lateSpeed = new Vector3[4];
 
         private HeroMoods.Scene scene, idle;
-        private float clock, played, pace = 1f, spin, spinLeft, mix = 1f, away, blink = 2f, dart, still;
+        private float clock, played, pace = 1f, spin, spinLeft, blink = 2f, dart, still;
         private int next;
         private float gazeSide, gazeUp;
         private Vector2 asked, look, lookSpeed, eyeLook, eyeAdd, eyeFace, jump;
@@ -56,8 +62,6 @@ namespace Musou
         /// <summary>Докуда голова идёт за взглядом влево и вправо. Правый глаз у Цубаки под чёлкой: повернись она вправо, лица не видно, туда смотрят одни глаза.</summary>
         public Vector2 Neck { get; set; } = new Vector2(-1f, 1f);
         public HeroMoods Moods { get => book ??= HeroMoods.Book; set => book = value; }
-        /// <summary>Насколько позу ведём мы, а не клип.</summary>
-        public float Mix => mix;
         /// <summary>Прокрутка револьвера на пальце, обороты.</summary>
         public float Spin => spin;
         /// <summary>Сейчас идёт разовая сцена.</summary>
@@ -77,10 +81,11 @@ namespace Musou
             for (Transform bone = chest; bone != null && bone != hips; bone = bone.parent) chain.Insert(0, bone);
             back = chain.ToArray();
             headRest = Rest(head);
-            arms = new[]
+            chestRest = Rest(chest);
+            arms = new[] // пределы сняты с куртки: в них полы не заходят в водолазку глубже, чем в клипах
             {
-                new Arm { Collar = Bone(HumanBodyBones.RightShoulder), Upper = Bone(HumanBodyBones.RightUpperArm), Fore = Bone(HumanBodyBones.RightLowerArm), Hand = Bone(HumanBodyBones.RightHand), Tool = gun, From = HeroMoods.Right, Side = 1f },
-                new Arm { Collar = Bone(HumanBodyBones.LeftShoulder), Upper = Bone(HumanBodyBones.LeftUpperArm), Fore = Bone(HumanBodyBones.LeftLowerArm), Hand = Bone(HumanBodyBones.LeftHand), Tool = sword, From = HeroMoods.Left, Side = -1f },
+                new Arm { Collar = Bone(HumanBodyBones.RightShoulder), Upper = Bone(HumanBodyBones.RightUpperArm), Fore = Bone(HumanBodyBones.RightLowerArm), Hand = Bone(HumanBodyBones.RightHand), Tool = gun, From = HeroMoods.Right, Side = 1f, Rolls = new Vector2(-15f, 20f) },
+                new Arm { Collar = Bone(HumanBodyBones.LeftShoulder), Upper = Bone(HumanBodyBones.LeftUpperArm), Fore = Bone(HumanBodyBones.LeftLowerArm), Hand = Bone(HumanBodyBones.LeftHand), Tool = sword, From = HeroMoods.Left, Side = -1f, Rolls = new Vector2(20f, 55f) },
             };
             foreach (Arm arm in arms)
             {
@@ -106,6 +111,7 @@ namespace Musou
             for (int i = 0; i < shapes.Length; i++) shapes[i] = face.sharedMesh.GetBlendShapeName(i);
             shape = new float[shapes.Length];
             shapeWant = new float[shapes.Length];
+            tongue = System.Array.IndexOf(shapes, "TongueOut");
         }
 
         private void Comb(Transform bone, int depth)
@@ -122,7 +128,7 @@ namespace Musou
         {
             scene = idle = null;
             held = null;
-            (spin, spinLeft, away, mix, pace) = (0f, 0f, 0f, 1f, 1f);
+            (spin, spinLeft, pace) = (0f, 0f, 1f);
             System.Array.Clear(want, 0, want.Length);
             System.Array.Clear(shapeWant, 0, shapeWant.Length);
             eyeFace = jump = Vector2.zero;
@@ -153,9 +159,6 @@ namespace Musou
             (clock, next, held) = (0f, 0, null);
         }
 
-        /// <summary>Столько секунд телом ведает клип: приём целиком, без нашей позы. Лицо остаётся нашим.</summary>
-        public void Yield(float time) => away = time;
-
         /// <summary>Куда смотреть: вправо и вверх на картинке, от −1 до 1. Ноль — на зрителя.</summary>
         public void LookAt(Vector2 way) => asked = way;
 
@@ -171,11 +174,13 @@ namespace Musou
         {
             want.CopyTo(now, 0);
             shapeWant.CopyTo(shape, 0);
+            lick = tongue >= 0 && shapeWant[tongue] > 1f ? 2f : 0f;
             System.Array.Clear(speed, 0, speed.Length);
             look = Turned(held ?? asked);
             eyeLook = held ?? asked;
             eyeAdd = eyeFace;
             lookSpeed = Vector2.zero;
+            foreach (Arm arm in arms) arm.Fresh = true;
             still = 0f; // волосы встанут за головой, как только узнают, где она
         }
 
@@ -231,8 +236,6 @@ namespace Musou
         {
             played += dt;
             Act(dt);
-            away = Mathf.Max(away - dt, 0f);
-            mix = Mathf.MoveTowards(mix, away > 0f ? 0f : 1f, dt / (away > 0f ? 0.05f : 0.32f));
             for (float left = dt; left > 0f; left -= Step)
             {
                 float h = Mathf.Min(left, Step);
@@ -253,10 +256,12 @@ namespace Musou
             }
             else spin = 0f;
 
-            float quick = 1f - Mathf.Exp(-22f * dt);
-            for (int i = 0; i < shape.Length; i++) shape[i] = Mathf.Lerp(shape[i], shapeWant[i], quick);
+            float quick = 1f - Mathf.Exp(-7f * Mathf.Max(pace, 0.5f) * dt);
+            for (int i = 0; i < shape.Length; i++)
+                if (i != tongue) shape[i] = Mathf.Lerp(shape[i], shapeWant[i], quick);
+            Lick(dt);
             // Глаза перескакивают первыми, голова их догоняет. Когда смотреть некуда, они всё равно чуть бегают.
-            look = Vector2.SmoothDamp(look, Turned(held ?? asked), ref lookSpeed, 0.17f, Mathf.Infinity, Mathf.Max(dt, 0.0001f));
+            look = Vector2.SmoothDamp(look, Turned(held ?? asked), ref lookSpeed, 0.32f, Mathf.Infinity, Mathf.Max(dt, 0.0001f));
             eyeLook = Vector2.Lerp(eyeLook, held ?? asked, 1f - Mathf.Exp(-30f * dt));
             eyeAdd = Vector2.Lerp(eyeAdd, eyeFace, quick);
             dart -= dt;
@@ -269,17 +274,33 @@ namespace Musou
             if (blink < -0.17f) blink = Random.value < 0.15f ? 0.12f : Random.Range(1.8f, 5f); // иногда моргает дважды
         }
 
+        /// <summary>
+        /// Рот сперва открывается, потом язык выскакивает разом, чуть длиннее нужного, и подбирается. Прячется тоже разом, пока рот ещё открыт.
+        /// Плавно его вести нельзя: на полпути он проходит сквозь губу.
+        /// </summary>
+        private void Lick(float dt)
+        {
+            if (tongue < 0) return;
+            float open = 0f;
+            for (int i = 0; i < shapes.Length; i++)
+                if (shapes[i] == "Mouth_Parted" || shapes[i] == "Mouth_Grin" || shapes[i] == "Mouth_A") open = Mathf.Max(open, shape[i]);
+            bool shown = shapeWant[tongue] > 1f;
+            if (!shown) lick = Mathf.Max(Mathf.Min(lick, 1f) - dt / 0.08f, 0f);
+            else if (lick >= 1f) lick += dt;
+            else if (open > 65f) lick = Mathf.Min(lick + dt / 0.08f, 1f);
+            shape[tongue] = lick < 1f || !shown ? Mathf.Min(lick, 1f) * 30f : shapeWant[tongue] * (1f + 0.18f * Mathf.Exp(-9f * (lick - 1f)));
+        }
+
         private Vector2 Turned(Vector2 way) => new Vector2(Mathf.Clamp(way.x, Neck.x, Neck.y), way.y);
 
         private static (float, float) Spring(int i)
         {
-            if (i < HeroMoods.Chest) return (1.5f, 0.75f);
-            if (i < HeroMoods.Head) return (1.9f, 0.68f);
-            if (i < HeroMoods.LeftFoot) return (2.5f, 0.6f);
-            if (i < HeroMoods.Right) return (1.6f, 0.9f);
+            if (i < HeroMoods.Chest) return (0.8f, 1f);
+            if (i < HeroMoods.Head) return (0.95f, 1f);
+            if (i < HeroMoods.LeftFoot) return (1.15f, 0.95f);
+            if (i < HeroMoods.Right) return (0.8f, 1f);
             int own = (i - HeroMoods.Right) % (HeroMoods.Left - HeroMoods.Right);
-            if (own == HeroMoods.Own) return (2.6f, 1f);
-            return own < HeroMoods.Way ? (2.4f, 0.66f) : own < HeroMoods.Elbow ? (2.9f, 0.6f) : (2f, 0.75f);
+            return own == HeroMoods.Own ? (1.4f, 1f) : own < HeroMoods.Way ? (1f, 0.95f) : own < HeroMoods.Elbow ? (1.1f, 0.95f) : (1f, 1f);
         }
 
         /// <summary>Тройка чисел позы. В файле «вправо» это вправо на картинке, то есть влево для неё самой.</summary>
@@ -294,15 +315,16 @@ namespace Musou
         /// <summary>Таз, ноги, корпус и руки. Клип и поправки фигуры уже на месте.</summary>
         public void Body()
         {
-            if (mix < 0.001f || hips == null || head == null) return;
-            Quaternion headWas = head.rotation, neckWas = neck != null ? neck.rotation : default;
+            if (hips == null || head == null) return;
+            // В клипе она оглядывается по сторонам. Крупно это портит кадр: держим голову у исходного места, от клипа остаётся четверть.
+            Quaternion headWas = Quaternion.Slerp(head.rotation, model.rotation * Ahead * headRest, 0.75f), neckWas = neck != null ? neck.rotation : default;
 
-            Vector3 shift = World(HeroMoods.Hips) * mix;
-            Vector3 lean = Three(HeroMoods.HipsTurn) * mix;
+            Vector3 shift = World(HeroMoods.Hips);
+            Vector3 lean = Three(HeroMoods.HipsTurn);
             if (shift.sqrMagnitude + lean.sqrMagnitude > 0.0000001f)
             {
                 Quaternion spineWas = spine.rotation, left = legs[2].rotation, right = legs[6].rotation;
-                Vector3 leftAt = legs[2].position + World(HeroMoods.LeftFoot) * mix, rightAt = legs[6].position + World(HeroMoods.RightFoot) * mix;
+                Vector3 leftAt = legs[2].position + World(HeroMoods.LeftFoot), rightAt = legs[6].position + World(HeroMoods.RightFoot);
                 hips.SetPositionAndRotation(hips.position + shift, Lean(lean, 1f) * hips.rotation);
                 spine.rotation = spineWas;
                 LimbIk.Bend(legs[0], legs[1], legs[2], legs[3], leftAt, model.right);
@@ -313,7 +335,7 @@ namespace Musou
 
             // Дыхание чуть шире, чем в клипе: лицо и плечи крупно, и видно, что она живая.
             float air = Mathf.Sin(played * 1.9f);
-            Vector3 bow = (Three(HeroMoods.Chest) + new Vector3(-0.7f * air, 0.5f * Mathf.Sin(played * 0.53f), 0.4f * Mathf.Sin(played * 0.37f))) * mix;
+            Vector3 bow = Three(HeroMoods.Chest) + new Vector3(-0.7f * air, 0.5f * Mathf.Sin(played * 0.53f), 0.4f * Mathf.Sin(played * 0.37f));
             for (int i = 0; i < back.Length; i++) back[i].rotation = Lean(bow, 1f / back.Length) * back[i].rotation;
             if (neck != null) neck.rotation = Quaternion.Slerp(neck.rotation, neckWas, 0.55f);
             head.rotation = headWas; // голова держится своего, корпус её не тащит
@@ -322,9 +344,12 @@ namespace Musou
 
         private void Bend(Arm arm, float air)
         {
-            float own = Mathf.Clamp01(now[arm.From]) * mix;
-            (arm.Wrist, arm.Twist, arm.Reach) = (0f, 0f, 0f);
-            if (own < 0.001f || arm.Upper == null || arm.Hand == null) return;
+            float own = Mathf.Clamp01(now[arm.From]);
+            if (own < 0.001f || arm.Upper == null || arm.Hand == null)
+            {
+                (arm.Wrist, arm.Twist, arm.Reach, arm.Fresh) = (0f, 0f, 0f, true);
+                return;
+            }
             Quaternion collarWas = arm.Collar != null ? arm.Collar.localRotation : default, upperWas = arm.Upper.localRotation, foreWas = arm.Fore.localRotation, handWas = arm.Hand.localRotation;
             if (arm.Collar != null) arm.Collar.rotation = Quaternion.AngleAxis(arm.Side * (now[arm.From + HeroMoods.Shrug] + 0.6f * air), model.forward) * arm.Collar.rotation;
 
@@ -337,22 +362,26 @@ namespace Musou
             float along = (a * a - b * b + far * far) / (2f * far), bulge = Mathf.Sqrt(Mathf.Max(a * a - along * along, 0f));
             Vector3 u = (to * along + aside * bulge).normalized, f = (to * far - u * a).normalized, hinge = Vector3.Cross(u, f).normalized;
             Quaternion rest = Quaternion.Inverse(Quaternion.LookRotation(arm.Way, arm.Hinge));
-            arm.Upper.rotation = Quaternion.LookRotation(u, hinge) * rest * arm.UpperRest;
             Quaternion straight = Quaternion.LookRotation(f, hinge) * rest;
+            // Плечо не крутим вокруг себя как попало: за ним идёт пола куртки и проваливается в тело. Сколько не докрутили, добирает предплечье под рукавом.
+            Quaternion trunk = chest.rotation * Quaternion.Inverse(chestRest), swing = Quaternion.FromToRotation(trunk * arm.Way, u) * trunk;
+            float wants = Around(Quaternion.LookRotation(u, hinge) * rest * Quaternion.Inverse(swing), u);
+            wants = arm.Fresh ? wants : arm.Roll + Mathf.DeltaAngle(arm.Roll, wants);
+            if (Mathf.Abs(wants) > 230f) wants = Mathf.DeltaAngle(0f, wants);
+            arm.Roll = wants;
+            float gets = Mathf.Clamp(wants, arm.Rolls.x, arm.Rolls.y);
+            arm.Upper.rotation = Quaternion.AngleAxis(gets, u) * swing * arm.UpperRest;
 
             Quaternion hand = arm.Hand.rotation;
             Vector3 way = World(arm.From + HeroMoods.Way), top = World(arm.From + HeroMoods.Top);
             if (arm.Tool != null && way.sqrMagnitude > 0.0001f && Vector3.Cross(way, top).sqrMagnitude > 0.0001f) hand = Quaternion.LookRotation(way, top) * Quaternion.Inverse(arm.ToolRest);
             // Кисть выворачивается вместе с предплечьем: иначе запястье перекручено, как фантик.
-            Quaternion bent = hand * Quaternion.Inverse(straight * arm.HandRest);
-            bent.ToAngleAxis(out float angle, out Vector3 axis);
-            var part = Vector3.Project(new Vector3(bent.x, bent.y, bent.z), f);
-            var twist = new Quaternion(part.x, part.y, part.z, bent.w).normalized;
-            float roll = 2f * Mathf.Atan2(Vector3.Dot(new Vector3(twist.x, twist.y, twist.z), f), twist.w) * Mathf.Rad2Deg;
-            roll = Mathf.DeltaAngle(0f, roll);
-            arm.Twist = roll;
+            float roll = Around(hand * Quaternion.Inverse(straight * arm.HandRest), f);
+            roll = arm.Fresh ? roll : arm.Twist + Mathf.DeltaAngle(arm.Twist, roll); // без перескока через пол-оборота
+            if (Mathf.Abs(roll) > 230f) roll = Mathf.DeltaAngle(0f, roll);
+            (arm.Twist, arm.Fresh) = (roll, false);
             arm.Wrist = Vector3.Angle(f, hand * Quaternion.Inverse(arm.HandRest) * arm.Way);
-            arm.Fore.rotation = Quaternion.AngleAxis(roll * 0.6f, f) * straight * arm.ForeRest;
+            arm.Fore.rotation = Quaternion.AngleAxis(roll * 0.55f + (gets - wants) * 0.35f, f) * straight * arm.ForeRest;
             arm.Hand.rotation = hand;
             if (own > 0.999f) return;
             Quaternion upper = arm.Upper.localRotation, fore = arm.Fore.localRotation, palm = arm.Hand.localRotation;
@@ -362,12 +391,16 @@ namespace Musou
             arm.Hand.localRotation = Quaternion.Slerp(handWas, palm, own);
         }
 
+        /// <summary>Какая часть поворота идёт вокруг оси, градусы от −180 до 180.</summary>
+        private static float Around(Quaternion turn, Vector3 axis) =>
+            Mathf.DeltaAngle(0f, 2f * Mathf.Atan2(Vector3.Dot(new Vector3(turn.x, turn.y, turn.z), axis), turn.w) * Mathf.Rad2Deg);
+
         /// <summary>Голова, глаза, лицо и волосы. eye — камера, которая её снимает.</summary>
         public void Top(Transform eye, float dt)
         {
             if (head == null) return;
             // Голова: своё из позы и часть взгляда. Оси взгляда у камеры, чтобы «вправо» было вправо на картинке при любом повороте.
-            Vector3 own = (Three(HeroMoods.Head) + new Vector3(0.6f * Mathf.Sin(played * 0.9f), 0.9f * Mathf.Sin(played * 0.61f + 1f), 0.7f * Mathf.Sin(played * 0.47f + 2f))) * Mathf.Lerp(0.35f, 1f, mix);
+            Vector3 own = Three(HeroMoods.Head) + new Vector3(0.6f * Mathf.Sin(played * 0.9f), 0.9f * Mathf.Sin(played * 0.61f + 1f), 0.7f * Mathf.Sin(played * 0.47f + 2f));
             Quaternion turn = Quaternion.AngleAxis(-26f * look.x, Vector3.up) * Quaternion.AngleAxis(-12f * look.y, eye.right * -1f) * Lean(own, 1f);
             if (neck != null) neck.rotation = Quaternion.Slerp(Quaternion.identity, turn, 0.4f) * neck.rotation;
             head.rotation = Quaternion.Slerp(Quaternion.identity, turn, neck != null ? 0.6f : 1f) * head.rotation;
@@ -438,6 +471,6 @@ namespace Musou
         }
 
         /// <summary>Насколько вывернуты кисти и хватает ли рук: до 60° сгиба, до 80° скрутки и 0,99 длины выглядит естественно.</summary>
-        public string Strain => $"П сгиб {arms[0].Wrist:0} скрутка {arms[0].Twist:0} длина {arms[0].Reach:0.00}; Л сгиб {arms[1].Wrist:0} скрутка {arms[1].Twist:0} длина {arms[1].Reach:0.00}; глаза {gazeSide:0} {gazeUp:0}";
+        public string Strain => $"П сгиб {arms[0].Wrist:0} скрутка {arms[0].Twist:0} плечо {arms[0].Roll:0} длина {arms[0].Reach:0.00}; Л сгиб {arms[1].Wrist:0} скрутка {arms[1].Twist:0} плечо {arms[1].Roll:0} длина {arms[1].Reach:0.00}; глаза {gazeSide:0} {gazeUp:0}";
     }
 }

@@ -51,6 +51,18 @@ namespace Musou
             public float Radius, Turn, Sweep, Width, Shrink;
         }
 
+        private struct LeafShape
+        {
+            public Vector3 At, Along;
+            public float Length, Width;
+        }
+
+        private struct ConeShape
+        {
+            public Vector3 Foot, Tip;
+            public float Width, Side;
+        }
+
         private struct ShardShape
         {
             public Vector3 At, Speed, Axis;
@@ -65,6 +77,8 @@ namespace Musou
             public readonly List<StreakShape> Streaks = new List<StreakShape>();
             public readonly List<FlameShape> Flames = new List<FlameShape>();
             public readonly List<ArcShape> Arcs = new List<ArcShape>();
+            public readonly List<LeafShape> Leaves = new List<LeafShape>();
+            public readonly List<ConeShape> Cones = new List<ConeShape>();
             public readonly List<ShardShape> Shards = new List<ShardShape>();
             public readonly List<Vector3> Points = new List<Vector3>();
             public readonly List<int> Faces = new List<int>();
@@ -72,7 +86,7 @@ namespace Musou
             public Material Look;
             public MeshRenderer View;
 
-            public bool IsEmpty => Bolts.Count + Stars.Count + Discs.Count + Streaks.Count + Flames.Count + Arcs.Count + Shards.Count == 0;
+            public bool IsEmpty => Bolts.Count + Stars.Count + Discs.Count + Streaks.Count + Flames.Count + Arcs.Count + Leaves.Count + Cones.Count + Shards.Count == 0;
 
             /// <summary>Те, кого рисуют на один кадр.</summary>
             public void Wipe()
@@ -81,6 +95,8 @@ namespace Musou
                 Streaks.Clear();
                 Flames.Clear();
                 Arcs.Clear();
+                Leaves.Clear();
+                Cones.Clear();
             }
         }
 
@@ -132,6 +148,12 @@ namespace Musou
         /// <summary>Рукав воронки: лента по кругу, лёжа. turn и sweep в градусах, shrink — какую долю радиуса теряет к концу. Только на этот кадр.</summary>
         public void Arc(Color color, Vector3 at, float radius, float turn, float sweep, float width, float shrink) =>
             Of(color).Arcs.Add(new ArcShape { At = at, Radius = radius, Turn = turn * Mathf.Deg2Rad, Sweep = sweep * Mathf.Deg2Rad, Width = width, Shrink = shrink });
+
+        /// <summary>Лепесток, вытянутый вдоль along. Только на этот кадр.</summary>
+        public void Leaf(Color color, Vector3 at, Vector3 along, float length, float width) => Of(color).Leaves.Add(new LeafShape { At = at, Along = along, Length = length, Width = width });
+
+        /// <summary>Грань шипа: side 1 — правая половина, −1 — левая. Вместе с другим цветом выходит объём. Только на этот кадр.</summary>
+        public void Cone(Color color, Vector3 foot, Vector3 tip, float width, float side) => Of(color).Cones.Add(new ConeShape { Foot = foot, Tip = tip, Width = width, Side = side });
 
         /// <summary>Осколок: летит, крутится и падает.</summary>
         public void Shard(Color color, Vector3 at, Vector3 speed, float size, float life) =>
@@ -202,6 +224,8 @@ namespace Musou
                 foreach (StreakShape streak in ink.Streaks) Add(ink, streak);
                 foreach (FlameShape flame in ink.Flames) Add(ink, flame);
                 foreach (ArcShape arc in ink.Arcs) Add(ink, arc);
+                foreach (LeafShape leaf in ink.Leaves) Add(ink, leaf);
+                foreach (ConeShape cone in ink.Cones) Add(ink, cone);
                 ink.Mesh.Clear();
                 ink.View.enabled = ink.Points.Count > 0;
                 if (!ink.View.enabled) continue;
@@ -286,18 +310,18 @@ namespace Musou
         private void Add(Ink ink, in FlameShape flame)
         {
             float near = Mathf.InverseLerp(0.8f, 3f, Vector3.Distance(eye, flame.At)), beat = Mathf.Floor(clock * 12f), wild = Noise(flame.Seed * 7 + (int)beat);
-            float tall = flame.Height * near * (0.82f + 0.18f * wild), half = flame.Width * 0.5f * near;
+            float tall = flame.Height * near * (0.8f + 0.2f * wild), half = flame.Width * 0.5f * near;
             if (tall < 0.02f) return;
             Vector3 lean = right * (flame.Width * 0.45f * Noise(flame.Seed * 3 + (int)beat * 5));
             int first = ink.Points.Count;
             // Капля с двумя языками: широкая внизу, острая сверху.
             ink.Points.Add(flame.At);
             ink.Points.Add(flame.At + right * half * 0.8f + Vector3.up * (tall * 0.16f));
-            ink.Points.Add(flame.At + right * half + Vector3.up * (tall * (0.62f - 0.12f * wild)) + lean * 0.5f);
+            ink.Points.Add(flame.At + right * half * 0.95f + Vector3.up * (tall * (0.6f - 0.16f * wild)) + lean * 0.5f);
             ink.Points.Add(flame.At + right * half * 0.3f + Vector3.up * (tall * 0.45f) + lean * 0.3f);
             ink.Points.Add(flame.At + Vector3.up * tall + lean);
             ink.Points.Add(flame.At - right * half * 0.4f + Vector3.up * (tall * 0.42f) + lean * 0.3f);
-            ink.Points.Add(flame.At - right * half + Vector3.up * (tall * (0.55f + 0.12f * wild)) + lean * 0.5f);
+            ink.Points.Add(flame.At - right * half * 0.95f + Vector3.up * (tall * (0.48f + 0.16f * wild)) + lean * 0.5f);
             ink.Points.Add(flame.At - right * half * 0.8f + Vector3.up * (tall * 0.16f));
             Face(ink, first, first + 1, first + 7);
             Face(ink, first + 1, first + 3, first + 7);
@@ -328,6 +352,40 @@ namespace Musou
                 Face(ink, a, a + 1, a + 2);
                 Face(ink, a + 2, a + 1, a + 3);
             }
+        }
+
+        private void Add(Ink ink, in LeafShape leaf)
+        {
+            Vector3 side = Vector3.Cross(leaf.Along, eye - leaf.At);
+            if (side.sqrMagnitude < 0.0001f) return;
+            float near = Mathf.InverseLerp(0.7f, 3.5f, Vector3.Distance(eye, leaf.At));
+            // Немного лежит: иначе все смотрели бы на камеру, как наклейки.
+            side = (side.normalized + right * 0.25f).normalized * (leaf.Width * 0.5f * near);
+            Vector3 along = leaf.Along * (leaf.Length * 0.5f * near);
+            int first = ink.Points.Count;
+            // Острый у основания, широкий и с выемкой на конце.
+            ink.Points.Add(leaf.At + along * 0.8f);
+            ink.Points.Add(leaf.At + along + side * 0.45f);
+            ink.Points.Add(leaf.At + along * 0.5f + side);
+            ink.Points.Add(leaf.At - along * 0.25f + side * 0.7f);
+            ink.Points.Add(leaf.At - along);
+            ink.Points.Add(leaf.At - along * 0.25f - side * 0.7f);
+            ink.Points.Add(leaf.At + along * 0.5f - side);
+            ink.Points.Add(leaf.At + along - side * 0.45f);
+            for (int i = 1; i < 7; i++) Face(ink, first, first + i, first + i + 1);
+        }
+
+        private void Add(Ink ink, in ConeShape cone)
+        {
+            Vector3 side = Vector3.Cross(cone.Tip - cone.Foot, eye - cone.Foot);
+            if (side.sqrMagnitude < 0.0001f) return;
+            float near = Mathf.InverseLerp(0.8f, 3f, Vector3.Distance(eye, cone.Foot));
+            side = side.normalized * (cone.Width * 0.5f * cone.Side * near);
+            int first = ink.Points.Count;
+            ink.Points.Add(cone.Foot);
+            ink.Points.Add(cone.Foot + side);
+            ink.Points.Add(cone.Tip);
+            Face(ink, first, first + 1, first + 2);
         }
 
         private static void Add(Ink ink, in ShardShape shard)

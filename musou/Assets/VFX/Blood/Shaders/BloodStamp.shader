@@ -69,6 +69,13 @@ Shader "Hidden/Musou/Blood/Stamp"
     }
 
     float4 FragWipe(Varyings i) : SV_Target0 { return float4(0.0, 0.0, 0.0, 0.0); }
+    // Лужи уходят: в середине остаётся how.z от того, что было, край рваный, чтобы посреди моря крови не осталось ровного круга.
+    float4 FragDrink(Varyings i) : SV_Target0
+    {
+        float far = length(i.uv) + (BNoise(i.uv * 6.0 + 40.0 + i.how.y * 50.0, 0.0) - 0.5) * 0.28;
+        float k = lerp(i.how.z, 1.0, smoothstep(0.70, 0.84, far));
+        return float4(k, k, k, k);
+    }
     float4 FragKeep(Varyings i) : SV_Target0 { return float4(_Keep, _Keep, _Keep, _Keep); }
     ENDHLSL
 
@@ -99,6 +106,14 @@ Shader "Hidden/Musou/Blood/Stamp"
             HLSLPROGRAM
             #pragma vertex VertAll
             #pragma fragment FragKeep
+            ENDHLSL
+        }
+        Pass // 3 лужи уходят
+        {
+            Blend Zero SrcColor
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment FragDrink
             ENDHLSL
         }
     }

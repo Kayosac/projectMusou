@@ -67,14 +67,21 @@ namespace Musou
             health = blood.rectTransform;
             if (charges == null) return;
 
-            rounds = new Image[charges.Most];
-            for (int i = 0; i < rounds.Length; i++) rounds[i] = Bar("Заряд", ChargeColor);
+            Load();
             roundsShown = charges.Left;
             voice = gameObject.AddComponent<AudioSource>();
             voice.playOnAwake = false;
             voice.spatialBlend = 0f;
             click = Click();
             charges.Dry += OnDry;
+        }
+
+        /// <summary>По куску на заряд. Модуль базы прибавил зарядов — куски становятся мельче, а вся шкала остаётся той же длины.</summary>
+        private void Load()
+        {
+            if (rounds != null) foreach (Image old in rounds) Destroy(old.gameObject);
+            rounds = new Image[charges.Most];
+            for (int i = 0; i < rounds.Length; i++) rounds[i] = Bar("Заряд", ChargeColor);
         }
 
         private void OnDestroy()
@@ -145,6 +152,7 @@ namespace Musou
             Place(health, Corner, top, wide * healthShown);
             blood.color = Color.Lerp(HealthColor, HurtColor, Mathf.Sqrt(HurtEdges.Glow));
             if (rounds == null) return;
+            if (rounds.Length != charges.Most) Load();
 
             top += Thick + Gap;
             wide *= Charges;

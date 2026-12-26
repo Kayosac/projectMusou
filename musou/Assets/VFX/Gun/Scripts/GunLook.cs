@@ -43,7 +43,14 @@ namespace Musou
         [Header("Цвета")]
         [ColorUsage(false), Tooltip("Середина вспышки")] public Color white = Color.white;
         [ColorUsage(false), Tooltip("Весь остальной огонь: один цвет, без переходов")] public Color fire = new Color(1f, 0.36f, 0.07f);
-        [ColorUsage(false), Tooltip("Молния: края разрядов и ток по телу. Середина у неё та же белая")] public Color volt = new Color(0.1f, 0.42f, 1f);
+        [ColorUsage(false), Tooltip("Бомба и минирование: жар в теле, взрыв и искры от них. Желтее огня, чтобы их не путали")] public Color amber = new Color(1f, 0.66f, 0.05f);
+        [ColorUsage(false), Tooltip("Молния: края разрядов и ток по телу. Середина у неё та же белая")] public Color volt = new Color(0.16f, 0.5f, 1f);
+        [ColorUsage(false), Tooltip("Воронка: росчерки ветра и край тел, которые она тащит")] public Color wind = new Color(0.52f, 0.2f, 1f);
+        [ColorUsage(false), Tooltip("Лёд: кристаллы и корка на теле")] public Color frost = new Color(0.4f, 0.8f, 1f);
+        [ColorUsage(false), Tooltip("Мятеж: наросты и край того, кто дерётся за героиню")] public Color riot = new Color(0.12f, 1f, 0.42f);
+        [ColorUsage(false), Tooltip("Шипы: сама кровь на просвет. Где её много, она чёрная")] public Color blood = new Color(0.85f, 0.03f, 0.06f);
+        [ColorUsage(false), Tooltip("Шипы: чем они светятся в миг удара, и брызги")] public Color bloodHot = new Color(1f, 0.1f, 0.09f);
+        [ColorUsage(false), Tooltip("Сюрикены: сталь, искры и клинок, когда они на ЛКМ. Нейтральный нарочно: эффект общий для всех персонажей")] public Color steel = new Color(0.9f, 0.95f, 1f);
         [ColorUsage(false), Tooltip("Клубы взрыва на свету. Как у пыли из-под ног")] public Color smokeLight = Color.white;
         [ColorUsage(false), Tooltip("Клубы взрыва в тени. Как у пыли из-под ног")] public Color smokeDark = new Color(0.43f, 0.51f, 0.66f);
 
@@ -56,13 +63,26 @@ namespace Musou
         [Range(0f, 4f), Tooltip("Вспышки освещают уровень и врагов по-настоящему. 0 — выключить")] public float light = 1f;
         [Tooltip("Тени от взрыва и сильных выстрелов. Самое дорогое в этом эффекте: выключить, если он роняет кадры")] public bool shadows = true;
         [ColorUsage(false)] public Color lightColor = new Color(1f, 0.55f, 0.22f);
+        [ColorUsage(false), Tooltip("Свет бомбы и мин")] public Color amberLight = new Color(1f, 0.74f, 0.3f);
         [ColorUsage(false), Tooltip("Свет молнии")] public Color voltLight = new Color(0.45f, 0.68f, 1f);
+        [ColorUsage(false), Tooltip("Свет воронки")] public Color windLight = new Color(0.66f, 0.45f, 1f);
+        [ColorUsage(false), Tooltip("Свет льда")] public Color frostLight = new Color(0.62f, 0.86f, 1f);
+        [ColorUsage(false), Tooltip("Свет мятежа")] public Color riotLight = new Color(0.2f, 0.72f, 0.32f);
+        [ColorUsage(false), Tooltip("Свет шипов")] public Color bloodLight = new Color(1f, 0.16f, 0.12f);
+        [ColorUsage(false), Tooltip("Свет сюрикенов")] public Color steelLight = new Color(0.88f, 0.94f, 1f);
         [Range(0f, 3f), Tooltip("Насколько вспышки освещают толпу. Свет сцены на врагов не действует, поэтому это рисует их шейдер. 0 — не освещают")] public float crowd = 1f;
 
         [Header("Служебное")]
         [Tooltip("Ближе первого числа к камере дыма нет, дальше второго он целый, м")] public Vector2 near = new Vector2(0.9f, 2.3f);
-        [Tooltip("Мазков одновременно")] public int maxBits = 1800;
+        [Tooltip("Мазков одновременно")] public int maxBits = 2400;
         public Shader shader;
+        [Tooltip("Куски разбитого льда")] public Shader ice;
+        [Tooltip("Шипы из крови")] public Shader thorn;
+        [Tooltip("Сюрикены и их следы")] public Shader shuriken;
+        [Tooltip("Раскалённое добела тело: ядро")] public Shader hotBody;
+
+        /// <summary>Каким цветом светит вспышка этого тона.</summary>
+        public Color Lamp(int tone) => tone == GunSim.Volt ? voltLight : tone == GunSim.Void ? windLight : tone == GunSim.Frost ? frostLight : tone == GunSim.Riot ? riotLight : tone == GunSim.Blood ? bloodLight : tone == GunSim.Steel ? steelLight : tone == GunSim.Amber ? amberLight : lightColor;
 
         public GunShotLook Find(string strike)
         {

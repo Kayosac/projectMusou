@@ -1,4 +1,4 @@
-// Последний кадр вылазки, когда вышло время: полосы съезжают, куски скачут и уходят в два тона палитры, потом всё по кускам гаснет.
+// Орда поднялась на ступень: поверх живой игры съезжают полосы снятого кадра, скачут его куски и уходят в два тона палитры. Где не рвёт, там прозрачно.
 // Рисует RunGlitch. Лежит в Resources, чтобы нашёлся сам и попал в сборку.
 Shader "Musou/Run Glitch"
 {
@@ -6,7 +6,7 @@ Shader "Musou/Run Glitch"
     {
         [PerRendererData] _MainTex("Texture", 2D) = "black" {}
         _Flip("Кадр снят вверх ногами", Float) = 0
-        _Tear("Как сильно рвёт, такт, сколько погасло, ширина к высоте", Vector) = (0, 0, 0, 1.78)
+        _Tear("Как сильно рвёт, такт, пусто, ширина к высоте", Vector) = (0, 0, 0, 1.78)
         _Low("Тёмный тон", Color) = (0.094, 0.075, 0.078, 1)
         _High("Светлый тон", Color) = (0.976, 0.933, 0.882, 1)
         _Mark("Редкие сплошные куски", Color) = (0.635, 0.247, 0.235, 1)
@@ -18,6 +18,7 @@ Shader "Musou/Run Glitch"
         Lighting Off
         ZWrite Off
         ZTest Always
+        Blend SrcAlpha OneMinusSrcAlpha
         Pass
         {
             Name "RunGlitch"
@@ -52,7 +53,7 @@ Shader "Musou/Run Glitch"
 
             float4 Frag(Output input) : SV_Target
             {
-                float force = _Tear.x, beat = _Tear.y, gone = _Tear.z, wide = _Tear.w;
+                float force = _Tear.x, beat = _Tear.y, wide = _Tear.w;
                 float2 uv = input.uv;
                 float nudge = Hash(float2(beat, 3.1)); // каждый такт сетка стоит по-новому
 
@@ -78,10 +79,8 @@ Shader "Musou/Run Glitch"
                 float solid = broken * step(0.93, Hash(cell + beat + 47.0));
                 color = lerp(color, Hash(cell + 53.0) > 0.5 ? _High.rgb : _Mark.rgb, solid);
 
-                // Гаснет насовсем: кто погас, тот уже не загорается.
-                float turn = Hash(float2(floor(uv.y * 12.0), 71.0)) * 0.5 + Hash(floor(float2(uv.x * wide, uv.y) * 14.0) + 90.0) * 0.5;
-                color = lerp(color, _Low.rgb, step(turn, gone * 1.01));
-                return float4(color, 1.0);
+                // Видно только то, что съехало или сломано.
+                return float4(color, max(broken, step(0.0005, abs(slip))));
             }
             ENDCG
         }

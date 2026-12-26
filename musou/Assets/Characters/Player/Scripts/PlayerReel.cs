@@ -74,12 +74,21 @@ namespace Musou
         }
 
         private void Start() => view = FindFirstObjectByType<PlayerCamera>();
-        private void OnEnable() => vitals.Began += Stand;
+        private void OnEnable()
+        {
+            vitals.Began += Stand;
+            vitals.Rose += OnRose;
+        }
+
         private void OnDisable()
         {
             vitals.Began -= Stand;
+            vitals.Rose -= OnRose;
             Thaw();
         }
+
+        /// <summary>Второй шанс: падает там, где стояла, и встаёт. Пока лежит, её не задеть.</summary>
+        private void OnRose() => Knock(-transform.forward);
 
         /// <summary>Сбить с ног. way — куда ударили, по земле.</summary>
         public void Knock(Vector3 way)

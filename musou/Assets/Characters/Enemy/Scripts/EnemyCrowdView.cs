@@ -70,6 +70,7 @@ namespace Musou
         private static readonly ProfilerMarker PickTime = new ProfilerMarker("Musou.Crowd.Pick"), PlaceTime = new ProfilerMarker("Musou.Crowd.Place"), DrawTime = new ProfilerMarker("Musou.Crowd.Draw");
 
         private readonly EnemyCrowdBake bake;
+        private readonly EnemyGuises guises;
         private readonly Transform parent;
         private readonly float runClipSpeed;
         private readonly CrowdBatch batch;
@@ -79,16 +80,17 @@ namespace Musou
         private NativeArray<int> puppetOf, near, drawn;
         private NativeArray<float> edges;
 
-        public EnemyCrowdView(EnemyCrowdBake bake, Transform parent, float runClipSpeed)
+        public EnemyCrowdView(EnemyCrowdBake bake, EnemyGuises guises, Transform parent, float runClipSpeed)
         {
             this.bake = bake;
+            this.guises = guises;
             this.parent = parent;
             this.runClipSpeed = runClipSpeed;
             births = new NativeArray<EnemyCrowdBake.Birth>(bake.births, Allocator.Persistent);
             near = new NativeArray<int>(SwapsPerFrame + 1, Allocator.Persistent);
             drawn = new NativeArray<int>(1, Allocator.Persistent);
-            edges = new NativeArray<float>(bake.Edges(), Allocator.Persistent);
-            batch = bake.Batch(parent.gameObject.layer);
+            edges = new NativeArray<float>(guises.Edges(), Allocator.Persistent);
+            batch = guises.Batch(bake.Frames, parent.gameObject.layer);
         }
 
         public int LivePuppets { get; private set; }
@@ -257,7 +259,7 @@ namespace Musou
 
         private Puppet Create(int index)
         {
-            EnemyGuiseBake guise = bake.guises[index];
+            EnemyGuiseBake guise = guises.guises[index].bake;
             GameObject root = UnityEngine.Object.Instantiate(guise.prefab, parent);
             root.name = guise.prefab.name;
             root.hideFlags = HideFlags.DontSave;
@@ -318,7 +320,7 @@ namespace Musou
             holder.transform.SetParent(puppet.Root.transform, false);
             var merged = holder.AddComponent<SkinnedMeshRenderer>();
             merged.sharedMesh = mesh;
-            merged.bones = Array.ConvertAll(bake.guises[puppet.Guise].mergedBones, b => bones[b.x][b.y]);
+            merged.bones = Array.ConvertAll(guises.guises[puppet.Guise].bake.mergedBones, b => bones[b.x][b.y]);
             merged.rootBone = like.rootBone;
             merged.localBounds = bounds;
             merged.renderingLayerMask = like.renderingLayerMask;
@@ -484,7 +486,7 @@ namespace Musou
                 }
                 Expose(puppet, a);
                 // Переставляем в такт с позой, между тактами он стоит.
-                if (!a.ShownPos.Equals(puppet.Shown) || a.ShownYaw != puppet.ShownYaw || EnemyFrames.Ticks(a.Beat)) Place(puppet, a, ground, passed);
+                if (!a.ShownPos.Equals(puppet.Shown) || a.ShownYaw != puppet.ShownYaw || EnemyFrames.Ticks(a.Beat)) Place(puppet, a, ground, a.Glides != 0 ? dt : passed);
                 Clear(puppet, camera, eye, target, look);
             }
         }
@@ -497,7 +499,7 @@ namespace Musou
             float floor = a.ShownPos.y;
             if (a.Fall == 0f && Physics.Raycast((Vector3)a.ShownPos + Vector3.up * 0.9f, Vector3.down, out RaycastHit hit, 1.8f, ground, QueryTriggerInteraction.Ignore))
                 floor = hit.point.y;
-            puppet.Height = a.Fall == 0f ? Mathf.MoveTowards(puppet.Height, floor, 4f * dt) : floor;
+            puppet.Height = a.Fall == 0f ? Mathf.MoveTowards(puppet.Height, floor, (a.Glides != 0 ? a.Speed : 4f) * dt) : floor;
             puppet.Slip = Vector3.MoveTowards(puppet.Slip, Vector3.zero, 2f * dt);
             puppet.Root.transform.SetPositionAndRotation(new Vector3(a.ShownPos.x, puppet.Height, a.ShownPos.z) + puppet.Slip, Quaternion.Euler(0f, a.ShownYaw * Mathf.Rad2Deg, 0f));
             puppet.Animator.SetFloat(SpeedId, a.Running != 0 ? math.max(a.Speed, 0.2f) : 0f);
@@ -526,7 +528,8 @@ namespace Musou
         /// <summary>Врага, закрывшего героиню от камеры, прячет и оставляет от него тень. Разрубленного показывает по частям.</summary>
         private static void Clear(Puppet puppet, Camera camera, float3 eye, float3 target, in CrowdLook look)
         {
-            bool blocks = camera != null && look.clearView > 0f && Blocks(eye, target, puppet.Root.transform.position, look.clearView);
+            bool lies = puppet.Body != null && puppet.Body.IsLying; // лежачий героиню не закрывает
+            bool blocks = !lies && camera != null && look.clearView > 0f && Blocks(eye, target, puppet.Root.transform.position, look.clearView);
             bool whole = puppet.Single != null && (puppet.Body == null || !puppet.Body.IsBusy || puppet.Skins[0].sharedMesh == puppet.Whole);
             Face face = whole ? blocks ? Face.WholeShadow : Face.Whole : blocks ? Face.PartsShadow : Face.Parts;
             if (face != puppet.Face) Show(puppet, face);

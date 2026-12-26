@@ -4,9 +4,9 @@ using UnityEngine;
 namespace Musou
 {
     /// <summary>
-    /// Расчленёнка: настройки и заранее нарезанная модель врага. Лежит в Resources и подхватывается сама в любой сцене.
+    /// Расчленёнка: настройки, общие для всех врагов. Лежит в Resources и подхватывается сама в любой сцене.
     /// Режет EnemyCutsBaker, сразу после запекания толпы. Настройки при этом сохраняются. В игре куски ведёт EnemyPieces.
-    /// Нарезанные модели лежат отдельно, у каждого облика свой файл в папке Cuts.
+    /// Нарезанные модели лежат отдельно, у каждого облика свой файл в папке Cuts. Какие нужны уровню, написано в его наборе врагов, EnemyGuises.
     /// </summary>
     [PreferBinarySerialization]
     public sealed class EnemyCuts : ScriptableObject
@@ -50,8 +50,8 @@ namespace Musou
         [Tooltip("Главный выключатель")] public bool on = true;
 
         [Header("Сколько лежит")]
-        [Tooltip("Голов, рук и ног сразу. Лишние старые тонут в земле")] public int maxPieces = 300;
-        [Tooltip("Разрубленных пополам сразу. Лишние старые тонут в земле")] public int maxHalves = 20;
+        [Tooltip("Голов, рук и ног сразу. Лишние старые начинают таять раньше времени")] public int maxPieces = 300;
+        [Tooltip("Сколько разрубленных пополам могут падать одновременно. Упавшие в счёт не идут, дальше они трупы")] public int maxHalves = 20;
 
         [Header("Разлёт")]
         [Tooltip("Куски, м/с по земле: от и до")] public Vector2 fling = new Vector2(1.5f, 4.5f);
@@ -72,9 +72,6 @@ namespace Musou
         };
 
         [Header("Служебное, собирается само")]
-        public EnemyGuiseCuts[] guises = Array.Empty<EnemyGuiseCuts>();
-        /// <summary>Доли обликов: по ним готовится запас половин.</summary>
-        public EnemyGuises list;
         /// <summary>Срез. Цвет берёт из книги крови.</summary>
         public Material flesh;
         public BloodEffect pieceFall;

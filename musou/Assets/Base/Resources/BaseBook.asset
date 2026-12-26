@@ -1,0 +1,293 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8edb009ce165d4c3680e6f1a069f2af3, type: 3}
+  m_Name: BaseBook
+  m_EditorClassIdentifier: Assembly-CSharp::Musou.BaseBook
+  power:
+  - supply: 3
+    price: 0
+  - supply: 4
+    price: 10
+  - supply: 5
+    price: 15
+  - supply: 6
+    price: 20
+  - supply: 7
+    price: 25
+  riseHealth: 0.33333334
+  riseMateriality: 0.5
+  growPrice: {x: 10, y: 15}
+  growMinutes: 8
+  pitch: 57
+  lens: 24
+  scene: {fileID: 8004226099244571599, guid: 567289253e5d0448b94a05b9ebc2422d, type: 3}
+  boards:
+  - id: sealed
+    title: "\u0417\u0430\u043F\u0430\u044F\u043D\u043D\u0430\u044F"
+    given: 1
+    found: 0
+    about: 
+    model: {fileID: 919132149155446097, guid: 6f596570622194d438efa66e375a3516, type: 3}
+    brings: 
+    bringsTo: 
+    walks: []
+    draw: 0
+    at: {x: -3.35, y: 0}
+    size: {x: 3.3, y: 4.4}
+    ports: []
+    tracks: []
+    solders:
+    - fate: 0
+      at: {x: -0.7, y: 0.85}
+    - fate: 1
+      at: {x: 0.7, y: 0.85}
+    - fate: 2
+      at: {x: -0.7, y: -0.3}
+    - fate: 2
+      at: {x: 0.7, y: -0.3}
+    - fate: 2
+      at: {x: -0.7, y: -1.45}
+    - fate: 2
+      at: {x: 0.7, y: -1.45}
+  - id: work1
+    title: "\u0420\u0430\u0431\u043E\u0447\u0430\u044F 1"
+    given: 0
+    found: 1
+    about: "\u041F\u043B\u0430\u0442\u0430 \u0434\u043B\u044F \u0431\u0430\u0437\u044B, \u0442\u0435\u043F\u0435\u0440\u044C \u0442\u0432\u043E\u044F"
+    model: {fileID: 919132149155446097, guid: 74ca269d096d74fa6b531638b7850552, type: 3}
+    brings: mechanic
+    bringsTo: C
+    walks:
+    - serializedVersion: 2
+      x: -2.55
+      y: -0.33
+      width: 3.93
+      height: 0.1
+    - serializedVersion: 2
+      x: -2.55
+      y: -1.75
+      width: 0.75
+      height: 1.52
+    - serializedVersion: 2
+      x: 1.26
+      y: -1.3
+      width: 0.12
+      height: 1.07
+    - serializedVersion: 2
+      x: 1.26
+      y: -1.75
+      width: 1.05
+      height: 0.7
+    draw: 1
+    at: {x: 1.7, y: 0}
+    size: {x: 5.9, y: 4.72}
+    ports:
+    - name: A
+      large: 0
+      at: {x: -2.05, y: 0.65}
+    - name: B
+      large: 0
+      at: {x: -0.2, y: 0.65}
+    - name: C
+      large: 0
+      at: {x: 2.05, y: 0.65}
+    - name: D
+      large: 1
+      at: {x: -0.2, y: -1.2}
+    tracks:
+    - from: A
+      to: B
+      bends: []
+    - from: B
+      to: D
+      bends: []
+    solders: []
+  - id: work2
+    title: "\u0420\u0430\u0431\u043E\u0447\u0430\u044F 2"
+    given: 0
+    found: 2
+    about: "\u0417\u0430 \u043E\u0431\u0430 \u0438\u0441\u043F\u044B\u0442\u0430\u043D\u0438\u044F"
+    model: {fileID: 919132149155446097, guid: 0a8fb7f6a73bd44bcb56960d1ca02213, type: 3}
+    brings: 
+    bringsTo: 
+    walks:
+    - serializedVersion: 2
+      x: 1.22
+      y: -2.1
+      width: 0.1
+      height: 4
+    - serializedVersion: 2
+      x: 0.15
+      y: 1
+      width: 1.17
+      height: 0.5
+    draw: 1
+    at: {x: 6.85, y: 0.29}
+    size: {x: 3.7, y: 5.3}
+    ports:
+    - name: E
+      large: 0
+      at: {x: -0.95, y: 1.65}
+    - name: F
+      large: 1
+      at: {x: -0.35, y: -0.05}
+    - name: G
+      large: 1
+      at: {x: -0.35, y: -1.75}
+    tracks:
+    - from: E
+      to: F
+      bends: []
+    - from: F
+      to: G
+      bends: []
+    solders: []
+  pairs:
+  - a: cure
+    b: chance
+    gives: "\u0432\u0441\u0442\u0430\u0451\u0442 \u0441 \u043F\u043E\u043B\u043D\u044B\u043C \u0437\u0434\u043E\u0440\u043E\u0432\u044C\u0435\u043C"
+    value: 1
+  - a: drum
+    b: partner
+    gives: "\u043D\u0430 \u043A\u0430\u0436\u0434\u044B\u0439 \u041F\u041A\u041C \u0440\u043E\u0431\u043E\u0442 \u0434\u0430\u0451\u0442 \u0434\u0432\u0430 \u0437\u0430\u043B\u043F\u0430"
+    value: 2
+  - a: mechanic
+    b: 
+    gives: "\u043F\u0440\u043E\u043A\u0430\u0447\u043A\u0430 \u0432\u0434\u0432\u043E\u0435 \u0431\u044B\u0441\u0442\u0440\u0435\u0435"
+    value: 2
+  modules:
+  - id: drum
+    title: "\u0411\u0430\u0440\u0430\u0431\u0430\u043D"
+    sign: "\u5F3E"
+    large: 0
+    model: {fileID: 919132149155446097, guid: 8170083c2cadb400fbb2d20724b6a6c8, type: 3}
+    resident: {fileID: 0}
+    tint: {r: 1, g: 1, b: 1, a: 1}
+    habit: 0
+    draw: 1
+    drawGrown: 2
+    gives: "{0} \u043F\u0430\u0442\u0440\u043E\u043D\u043E\u0432 \u0432\u043C\u0435\u0441\u0442\u043E 6"
+    grows: "{0} \u043F\u0430\u0442\u0440\u043E\u043D\u043E\u0432"
+    values:
+    - 8
+    grown:
+    - 10
+  - id: swap
+    title: "\u041F\u0435\u0440\u0435\u0431\u0440\u043E\u0441"
+    sign: "\u63DB"
+    large: 0
+    model: {fileID: 919132149155446097, guid: 556fcb9a7d8994322ae5e300bbdfe1cd, type: 3}
+    resident: {fileID: 0}
+    tint: {r: 1, g: 1, b: 1, a: 1}
+    habit: 0
+    draw: 1
+    drawGrown: 2
+    gives: "{0} \u043F\u0435\u0440\u0435\u0431\u0440\u043E\u0441\u043E\u0432 \u043A\u0430\u0440\u0442\u043E\u0447\u0435\u043A \u0432\u043C\u0435\u0441\u0442\u043E 3"
+    grows: "{0} \u043F\u0435\u0440\u0435\u0431\u0440\u043E\u0441\u043E\u0432"
+    values:
+    - 5
+    grown:
+    - 7
+  - id: rush
+    title: "\u0424\u043E\u0440\u0441\u0430\u0436"
+    sign: "\u901F"
+    large: 0
+    model: {fileID: 919132149155446097, guid: 29677cee924294c03ad204d0ed24e9c2, type: 3}
+    resident: {fileID: 0}
+    tint: {r: 1, g: 1, b: 1, a: 1}
+    habit: 0
+    draw: 1
+    drawGrown: 2
+    gives: "\xAB\u0420\u0430\u0437\u0433\u043E\u043D\xBB \u0447\u0435\u0440\u0435\u0437 {0} \u0441 \u0431\u0435\u0433\u0430 \u0432\u043C\u0435\u0441\u0442\u043E 1,5, \xAB\u041F\u0443\u043B\u044F\xBB \u0447\u0435\u0440\u0435\u0437 {1} \u0441 \u0432\u043C\u0435\u0441\u0442\u043E 4"
+    grows: "\u0447\u0435\u0440\u0435\u0437 {0} \u0438 {1} \u0441"
+    values:
+    - 1
+    - 2.5
+    grown:
+    - 0.5
+    - 1.5
+  - id: cure
+    title: "\u0410\u043F\u0442\u0435\u0447\u043A\u0430"
+    sign: "\u7652"
+    large: 0
+    model: {fileID: 919132149155446097, guid: fbe6192c5b70648ee854879866b7641d, type: 3}
+    resident: {fileID: 0}
+    tint: {r: 1, g: 1, b: 1, a: 1}
+    habit: 0
+    draw: 1
+    drawGrown: 2
+    gives: "\u0418\u0441\u043F\u044B\u0442\u0430\u043D\u0438\u0435 \u043B\u0435\u0447\u0438\u0442 \u043F\u043E\u043B\u043E\u0432\u0438\u043D\u0443 \u0437\u0434\u043E\u0440\u043E\u0432\u044C\u044F \u0432\u043C\u0435\u0441\u0442\u043E \u0442\u0440\u0435\u0442\u0438"
+    grows: "\u043B\u0435\u0447\u0438\u0442 \u0442\u0440\u0438 \u0447\u0435\u0442\u0432\u0435\u0440\u0442\u0438"
+    values:
+    - 0.5
+    grown:
+    - 0.75
+  - id: partner
+    title: "\u041D\u0430\u043F\u0430\u0440\u043D\u0438\u043A"
+    sign: "\u53CB"
+    large: 1
+    model: {fileID: 919132149155446097, guid: f62ac8082ba3447c18c39c1f6637b979, type: 3}
+    resident: {fileID: 0}
+    tint: {r: 1, g: 1, b: 1, a: 1}
+    habit: 0
+    draw: 2
+    drawGrown: 3
+    gives: "\u0412\u044B\u043B\u0430\u0437\u043A\u0430 \u043D\u0430\u0447\u0438\u043D\u0430\u0435\u0442\u0441\u044F \u0441 \u0432\u044B\u0431\u043E\u0440\u0430 \u043E\u0434\u043D\u043E\u0433\u043E \u0440\u043E\u0431\u043E\u0442\u0430"
+    grows: "\u0441\u0440\u0430\u0437\u0443 \u043E\u0431\u0430 \u0440\u043E\u0431\u043E\u0442\u0430"
+    values:
+    - 1
+    grown:
+    - 2
+  - id: chance
+    title: "\u0412\u0442\u043E\u0440\u043E\u0439 \u0448\u0430\u043D\u0441"
+    sign: "\u547D"
+    large: 1
+    model: {fileID: 919132149155446097, guid: 24e41f899d89749db84feda7707211b0, type: 3}
+    resident: {fileID: 0}
+    tint: {r: 1, g: 1, b: 1, a: 1}
+    habit: 0
+    draw: 2
+    drawGrown: 3
+    gives: "\u0412\u0441\u0442\u0430\u0451\u0442 \u0432\u043C\u0435\u0441\u0442\u043E \u0441\u043C\u0435\u0440\u0442\u0438, {0} \u0440\u0430\u0437 \u0437\u0430 \u0432\u044B\u043B\u0430\u0437\u043A\u0443"
+    grows: "{0} \u0440\u0430\u0437\u0430 \u0437\u0430 \u0432\u044B\u043B\u0430\u0437\u043A\u0443"
+    values:
+    - 1
+    grown:
+    - 2
+  - id: mechanic
+    title: "\u041C\u0435\u0445\u0430\u043D\u0438\u043A"
+    sign: "\u5DE5"
+    large: 0
+    model: {fileID: 919132149155446097, guid: f3ebf953b63094a769261f1c8d2b2b57, type: 3}
+    resident: {fileID: 919132149155446097, guid: 8445da678e28d4e74ae754c1a85622ba, type: 3}
+    tint: {r: 1, g: 0.36, b: 0.05, a: 1}
+    habit: 1
+    draw: 1
+    drawGrown: 1
+    gives: "\u0416\u0438\u0442\u0435\u043B\u044C. \u041F\u0440\u043E\u043A\u0430\u0447\u0438\u0432\u0430\u0435\u0442 \u043C\u043E\u0434\u0443\u043B\u0438"
+    grows: 
+    values: []
+    grown: []
+  - id: mapper
+    title: "\u041A\u0430\u0440\u0442\u043E\u0433\u0440\u0430\u0444"
+    sign: "\u56F3"
+    large: 0
+    model: {fileID: 919132149155446097, guid: cae0dad5045f344278d6faf640ce63ae, type: 3}
+    resident: {fileID: 919132149155446097, guid: 5d296199702e14382a0ac80f629985d2, type: 3}
+    tint: {r: 0.08, g: 0.55, b: 1, a: 1}
+    habit: 2
+    draw: 1
+    drawGrown: 1
+    gives: "\u0416\u0438\u0442\u0435\u043B\u044C. \u041F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u0435\u0442, \u0433\u0434\u0435 \u043E\u0441\u0442\u0430\u043B\u0441\u044F \u0442\u043E\u043A"
+    grows: 
+    values: []
+    grown: []

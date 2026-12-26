@@ -1,0 +1,1797 @@
+fileFormatVersion: 2
+guid: 28c34508d7067e6b31f6afa6a1193035
+ModelImporter:
+  serializedVersion: 24600
+  internalIDToNameTable: []
+  externalObjects: {}
+  materials:
+    materialImportMode: 0
+    materialName: 0
+    materialSearch: 1
+    materialLocation: 1
+    searchTexturesGlobally: 1
+  animations:
+    legacyGenerateAnimations: 4
+    bakeSimulation: 0
+    resampleCurves: 1
+    optimizeGameObjects: 0
+    removeConstantScaleCurves: 0
+    motionNodeName: 
+    animationImportErrors: 
+    animationImportWarnings: 
+    animationRetargetingWarnings: 
+    animationDoRetargetingWarnings: 0
+    importAnimatedCustomProperties: 0
+    importConstraints: 0
+    animationCompression: 3
+    animationRotationError: 0.1
+    animationPositionError: 0.1
+    animationScaleError: 0.5
+    animationWrapMode: 0
+    extraExposedTransformPaths: []
+    extraUserProperties: []
+    clipAnimations:
+    - serializedVersion: 16
+      name: Walk
+      takeName: Scene
+      internalID: 549837750307791642
+      firstFrame: 0
+      lastFrame: 40
+      wrapMode: 0
+      orientationOffsetY: 0
+      level: 0
+      cycleOffset: 0
+      loop: 0
+      hasAdditiveReferencePose: 0
+      loopTime: 1
+      loopBlend: 0
+      loopBlendOrientation: 1
+      loopBlendPositionY: 1
+      loopBlendPositionXZ: 1
+      keepOriginalOrientation: 1
+      keepOriginalPositionY: 1
+      keepOriginalPositionXZ: 1
+      heightFromFeet: 0
+      mirror: 0
+      bodyMask: 01000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000u
+      curves: []
+      events: []
+      transformMask:
+      - path: 
+        weight: 1
+      - path: Armature
+        weight: 1
+      - path: Armature/mixamorig:Hips
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_01_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_01_1/Skirt_01_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_01_1/Skirt_01_2/Skirt_01_3
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_01_1/Skirt_01_2/Skirt_01_3/Skirt_01_4
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_02_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_02_1/Skirt_02_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_02_1/Skirt_02_2/Skirt_02_3
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_02_1/Skirt_02_2/Skirt_02_3/Skirt_02_4
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_03_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_03_1/Skirt_03_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_03_1/Skirt_03_2/Skirt_03_3
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_03_1/Skirt_03_2/Skirt_03_3/Skirt_03_4
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_04_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_04_1/Skirt_04_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_04_1/Skirt_04_2/Skirt_04_3
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_04_1/Skirt_04_2/Skirt_04_3/Skirt_04_4
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_05_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_05_1/Skirt_05_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_05_1/Skirt_05_2/Skirt_05_3
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_05_1/Skirt_05_2/Skirt_05_3/Skirt_05_4
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_06_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_06_1/Skirt_06_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_06_1/Skirt_06_2/Skirt_06_3
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_06_1/Skirt_06_2/Skirt_06_3/Skirt_06_4
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_07_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_07_1/Skirt_07_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_07_1/Skirt_07_2/Skirt_07_3
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_07_1/Skirt_07_2/Skirt_07_3/Skirt_07_4
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_08_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_08_1/Skirt_08_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_08_1/Skirt_08_2/Skirt_08_3
+        weight: 1
+      - path: Armature/mixamorig:Hips/Skirt_08_1/Skirt_08_2/Skirt_08_3/Skirt_08_4
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:LeftUpLeg
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:LeftUpLeg/mixamorig:LeftLeg
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:LeftUpLeg/mixamorig:LeftLeg/mixamorig:LeftFoot
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:LeftUpLeg/mixamorig:LeftLeg/mixamorig:LeftFoot/mixamorig:LeftToeBase
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:LeftUpLeg/mixamorig:LeftLeg/mixamorig:LeftFoot/mixamorig:LeftToeBase/mixamorig:LeftToe_End
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:RightUpLeg
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:RightUpLeg/mixamorig:RightLeg
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:RightUpLeg/mixamorig:RightLeg/mixamorig:RightFoot
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:RightUpLeg/mixamorig:RightLeg/mixamorig:RightFoot/mixamorig:RightToeBase
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:RightUpLeg/mixamorig:RightLeg/mixamorig:RightFoot/mixamorig:RightToeBase/mixamorig:RightToe_End
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/Sleeve_L_Back_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/Sleeve_L_Back_1/Sleeve_L_Back_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/Sleeve_L_Down_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/Sleeve_L_Down_1/Sleeve_L_Down_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/Sleeve_L_Front_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/Sleeve_L_Front_1/Sleeve_L_Front_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/Sleeve_L_Up_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/Sleeve_L_Up_1/Sleeve_L_Up_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/mixamorig:LeftHand
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/mixamorig:LeftHand/mixamorig:LeftHandIndex1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/mixamorig:LeftHand/mixamorig:LeftHandIndex1/mixamorig:LeftHandIndex2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/mixamorig:LeftHand/mixamorig:LeftHandIndex1/mixamorig:LeftHandIndex2/mixamorig:LeftHandIndex3
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/mixamorig:LeftHand/mixamorig:LeftHandIndex1/mixamorig:LeftHandIndex2/mixamorig:LeftHandIndex3/mixamorig:LeftHandIndex4
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/mixamorig:LeftHand/mixamorig:LeftHandMiddle1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/mixamorig:LeftHand/mixamorig:LeftHandMiddle1/mixamorig:LeftHandMiddle2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/mixamorig:LeftHand/mixamorig:LeftHandMiddle1/mixamorig:LeftHandMiddle2/mixamorig:LeftHandMiddle3
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/mixamorig:LeftHand/mixamorig:LeftHandMiddle1/mixamorig:LeftHandMiddle2/mixamorig:LeftHandMiddle3/mixamorig:LeftHandMiddle4
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/mixamorig:LeftHand/mixamorig:LeftHandPinky1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/mixamorig:LeftHand/mixamorig:LeftHandPinky1/mixamorig:LeftHandPinky2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/mixamorig:LeftHand/mixamorig:LeftHandPinky1/mixamorig:LeftHandPinky2/mixamorig:LeftHandPinky3
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/mixamorig:LeftHand/mixamorig:LeftHandPinky1/mixamorig:LeftHandPinky2/mixamorig:LeftHandPinky3/mixamorig:LeftHandPinky4
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/mixamorig:LeftHand/mixamorig:LeftHandRing1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/mixamorig:LeftHand/mixamorig:LeftHandRing1/mixamorig:LeftHandRing2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/mixamorig:LeftHand/mixamorig:LeftHandRing1/mixamorig:LeftHandRing2/mixamorig:LeftHandRing3
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/mixamorig:LeftHand/mixamorig:LeftHandRing1/mixamorig:LeftHandRing2/mixamorig:LeftHandRing3/mixamorig:LeftHandRing4
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/mixamorig:LeftHand/mixamorig:LeftHandThumb1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/mixamorig:LeftHand/mixamorig:LeftHandThumb1/mixamorig:LeftHandThumb2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/mixamorig:LeftHand/mixamorig:LeftHandThumb1/mixamorig:LeftHandThumb2/mixamorig:LeftHandThumb3
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:LeftShoulder/mixamorig:LeftArm/mixamorig:LeftForeArm/mixamorig:LeftHand/mixamorig:LeftHandThumb1/mixamorig:LeftHandThumb2/mixamorig:LeftHandThumb3/mixamorig:LeftHandThumb4
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Ahoge_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Ahoge_1/Hair_Ahoge_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Ahoge_1/Hair_Ahoge_2/Hair_Ahoge_3
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_01_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_01_1/Hair_Back_01_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_01_1/Hair_Back_01_2/Hair_Back_01_3
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_01_1/Hair_Back_01_2/Hair_Back_01_3/Hair_Back_01_4
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_01_1/Hair_Back_01_2/Hair_Back_01_3/Hair_Back_01_4/Hair_Back_01_5
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_02_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_02_1/Hair_Back_02_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_02_1/Hair_Back_02_2/Hair_Back_02_3
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_02_1/Hair_Back_02_2/Hair_Back_02_3/Hair_Back_02_4
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_02_1/Hair_Back_02_2/Hair_Back_02_3/Hair_Back_02_4/Hair_Back_02_5
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_03_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_03_1/Hair_Back_03_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_03_1/Hair_Back_03_2/Hair_Back_03_3
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_03_1/Hair_Back_03_2/Hair_Back_03_3/Hair_Back_03_4
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_03_1/Hair_Back_03_2/Hair_Back_03_3/Hair_Back_03_4/Hair_Back_03_5
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_04_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_04_1/Hair_Back_04_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_04_1/Hair_Back_04_2/Hair_Back_04_3
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_04_1/Hair_Back_04_2/Hair_Back_04_3/Hair_Back_04_4
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_04_1/Hair_Back_04_2/Hair_Back_04_3/Hair_Back_04_4/Hair_Back_04_5
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_05_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_05_1/Hair_Back_05_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_05_1/Hair_Back_05_2/Hair_Back_05_3
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_05_1/Hair_Back_05_2/Hair_Back_05_3/Hair_Back_05_4
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_05_1/Hair_Back_05_2/Hair_Back_05_3/Hair_Back_05_4/Hair_Back_05_5
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_06_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_06_1/Hair_Back_06_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_06_1/Hair_Back_06_2/Hair_Back_06_3
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_06_1/Hair_Back_06_2/Hair_Back_06_3/Hair_Back_06_4
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_06_1/Hair_Back_06_2/Hair_Back_06_3/Hair_Back_06_4/Hair_Back_06_5
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_07_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_07_1/Hair_Back_07_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_07_1/Hair_Back_07_2/Hair_Back_07_3
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_07_1/Hair_Back_07_2/Hair_Back_07_3/Hair_Back_07_4
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_07_1/Hair_Back_07_2/Hair_Back_07_3/Hair_Back_07_4/Hair_Back_07_5
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_08_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_08_1/Hair_Back_08_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_08_1/Hair_Back_08_2/Hair_Back_08_3
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_08_1/Hair_Back_08_2/Hair_Back_08_3/Hair_Back_08_4
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_08_1/Hair_Back_08_2/Hair_Back_08_3/Hair_Back_08_4/Hair_Back_08_5
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_09_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_09_1/Hair_Back_09_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_09_1/Hair_Back_09_2/Hair_Back_09_3
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_09_1/Hair_Back_09_2/Hair_Back_09_3/Hair_Back_09_4
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Back_09_1/Hair_Back_09_2/Hair_Back_09_3/Hair_Back_09_4/Hair_Back_09_5
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Fringe_L_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Fringe_L_1/Hair_Fringe_L_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Fringe_R_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Fringe_R_1/Hair_Fringe_R_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Side_L_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Side_L_1/Hair_Side_L_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Side_R_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/Hair_Side_R_1/Hair_Side_R_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/mixamorig:LeftEye
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:Neck/mixamorig:Head/mixamorig:RightEye
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/Sleeve_R_Back_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/Sleeve_R_Back_1/Sleeve_R_Back_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/Sleeve_R_Down_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/Sleeve_R_Down_1/Sleeve_R_Down_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/Sleeve_R_Front_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/Sleeve_R_Front_1/Sleeve_R_Front_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/Sleeve_R_Up_1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/Sleeve_R_Up_1/Sleeve_R_Up_2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/mixamorig:RightHand
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/mixamorig:RightHand/mixamorig:RightHandIndex1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/mixamorig:RightHand/mixamorig:RightHandIndex1/mixamorig:RightHandIndex2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/mixamorig:RightHand/mixamorig:RightHandIndex1/mixamorig:RightHandIndex2/mixamorig:RightHandIndex3
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/mixamorig:RightHand/mixamorig:RightHandIndex1/mixamorig:RightHandIndex2/mixamorig:RightHandIndex3/mixamorig:RightHandIndex4
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/mixamorig:RightHand/mixamorig:RightHandMiddle1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/mixamorig:RightHand/mixamorig:RightHandMiddle1/mixamorig:RightHandMiddle2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/mixamorig:RightHand/mixamorig:RightHandMiddle1/mixamorig:RightHandMiddle2/mixamorig:RightHandMiddle3
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/mixamorig:RightHand/mixamorig:RightHandMiddle1/mixamorig:RightHandMiddle2/mixamorig:RightHandMiddle3/mixamorig:RightHandMiddle4
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/mixamorig:RightHand/mixamorig:RightHandPinky1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/mixamorig:RightHand/mixamorig:RightHandPinky1/mixamorig:RightHandPinky2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/mixamorig:RightHand/mixamorig:RightHandPinky1/mixamorig:RightHandPinky2/mixamorig:RightHandPinky3
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/mixamorig:RightHand/mixamorig:RightHandPinky1/mixamorig:RightHandPinky2/mixamorig:RightHandPinky3/mixamorig:RightHandPinky4
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/mixamorig:RightHand/mixamorig:RightHandRing1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/mixamorig:RightHand/mixamorig:RightHandRing1/mixamorig:RightHandRing2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/mixamorig:RightHand/mixamorig:RightHandRing1/mixamorig:RightHandRing2/mixamorig:RightHandRing3
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/mixamorig:RightHand/mixamorig:RightHandRing1/mixamorig:RightHandRing2/mixamorig:RightHandRing3/mixamorig:RightHandRing4
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/mixamorig:RightHand/mixamorig:RightHandThumb1
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/mixamorig:RightHand/mixamorig:RightHandThumb1/mixamorig:RightHandThumb2
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/mixamorig:RightHand/mixamorig:RightHandThumb1/mixamorig:RightHandThumb2/mixamorig:RightHandThumb3
+        weight: 1
+      - path: Armature/mixamorig:Hips/mixamorig:Spine/mixamorig:Spine1/mixamorig:Spine2/mixamorig:RightShoulder/mixamorig:RightArm/mixamorig:RightForeArm/mixamorig:RightHand/mixamorig:RightHandThumb1/mixamorig:RightHandThumb2/mixamorig:RightHandThumb3/mixamorig:RightHandThumb4
+        weight: 1
+      maskType: 0
+      maskSource: {instanceID: 0}
+      additiveReferencePoseFrame: 0
+    isReadable: 0
+  meshes:
+    lODScreenPercentages: []
+    globalScale: 1
+    meshCompression: 0
+    addColliders: 0
+    useSRGBMaterialColor: 1
+    sortHierarchyByName: 1
+    preBakeConvexCollisionMesh: 0
+    preBakeTriangleCollisionMesh: 0
+    importPhysicalCameras: 1
+    importVisibility: 1
+    importBlendShapes: 1
+    importCameras: 1
+    importLights: 1
+    nodeNameCollisionStrategy: 1
+    fileIdsGeneration: 2
+    swapUVChannels: 0
+    generateSecondaryUV: 0
+    useFileUnits: 1
+    keepQuads: 0
+    weldVertices: 1
+    bakeAxisConversion: 0
+    preserveHierarchy: 1
+    skinWeightsMode: 0
+    maxBonesPerVertex: 4
+    minBoneWeight: 0.001
+    optimizeBones: 1
+    generateMeshLods: 0
+    meshLodGenerationFlags: 0
+    maximumMeshLod: -1
+    importUVs: -1
+    importVertexColors: 1
+    meshOptimizationFlags: -1
+    indexFormat: 0
+    secondaryUVAngleDistortion: 8
+    secondaryUVAreaDistortion: 15.000001
+    secondaryUVHardAngle: 88
+    secondaryUVMarginMethod: 1
+    secondaryUVMinLightmapResolution: 40
+    secondaryUVMinObjectScale: 1
+    secondaryUVPackMargin: 4
+    useFileScale: 1
+    strictVertexDataChecks: 0
+  tangentSpace:
+    normalSmoothAngle: 60
+    normalImportMode: 0
+    tangentImportMode: 3
+    normalCalculationMode: 4
+    legacyComputeAllNormalsFromSmoothingGroupsWhenMeshHasBlendShapes: 0
+    blendShapeNormalImportMode: 1
+    normalSmoothingSource: 0
+    calculateBlendshapeNormalsDeltaFromImportedNormals: 1
+  referencedClips: []
+  importAnimation: 1
+  humanDescription:
+    serializedVersion: 3
+    human:
+    - boneName: mixamorig:Hips
+      humanName: Hips
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftUpLeg
+      humanName: LeftUpperLeg
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightUpLeg
+      humanName: RightUpperLeg
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftLeg
+      humanName: LeftLowerLeg
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightLeg
+      humanName: RightLowerLeg
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftFoot
+      humanName: LeftFoot
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightFoot
+      humanName: RightFoot
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:Spine
+      humanName: Spine
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:Spine1
+      humanName: Chest
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:Neck
+      humanName: Neck
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:Head
+      humanName: Head
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftShoulder
+      humanName: LeftShoulder
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightShoulder
+      humanName: RightShoulder
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftArm
+      humanName: LeftUpperArm
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightArm
+      humanName: RightUpperArm
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftForeArm
+      humanName: LeftLowerArm
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightForeArm
+      humanName: RightLowerArm
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftHand
+      humanName: LeftHand
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightHand
+      humanName: RightHand
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftToeBase
+      humanName: LeftToes
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightToeBase
+      humanName: RightToes
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftEye
+      humanName: LeftEye
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightEye
+      humanName: RightEye
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftHandThumb1
+      humanName: Left Thumb Proximal
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftHandThumb2
+      humanName: Left Thumb Intermediate
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftHandThumb3
+      humanName: Left Thumb Distal
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftHandIndex1
+      humanName: Left Index Proximal
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftHandIndex2
+      humanName: Left Index Intermediate
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftHandIndex3
+      humanName: Left Index Distal
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftHandMiddle1
+      humanName: Left Middle Proximal
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftHandMiddle2
+      humanName: Left Middle Intermediate
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftHandMiddle3
+      humanName: Left Middle Distal
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftHandRing1
+      humanName: Left Ring Proximal
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftHandRing2
+      humanName: Left Ring Intermediate
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftHandRing3
+      humanName: Left Ring Distal
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftHandPinky1
+      humanName: Left Little Proximal
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftHandPinky2
+      humanName: Left Little Intermediate
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:LeftHandPinky3
+      humanName: Left Little Distal
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightHandThumb1
+      humanName: Right Thumb Proximal
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightHandThumb2
+      humanName: Right Thumb Intermediate
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightHandThumb3
+      humanName: Right Thumb Distal
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightHandIndex1
+      humanName: Right Index Proximal
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightHandIndex2
+      humanName: Right Index Intermediate
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightHandIndex3
+      humanName: Right Index Distal
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightHandMiddle1
+      humanName: Right Middle Proximal
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightHandMiddle2
+      humanName: Right Middle Intermediate
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightHandMiddle3
+      humanName: Right Middle Distal
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightHandRing1
+      humanName: Right Ring Proximal
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightHandRing2
+      humanName: Right Ring Intermediate
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightHandRing3
+      humanName: Right Ring Distal
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightHandPinky1
+      humanName: Right Little Proximal
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightHandPinky2
+      humanName: Right Little Intermediate
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:RightHandPinky3
+      humanName: Right Little Distal
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    - boneName: mixamorig:Spine2
+      humanName: UpperChest
+      limit:
+        min: {x: 0, y: 0, z: 0}
+        max: {x: 0, y: 0, z: 0}
+        value: {x: 0, y: 0, z: 0}
+        length: 0
+        modified: 0
+    skeleton:
+    - name: Shiori(Clone)
+      parentName: 
+      position: {x: 0, y: 0, z: 0}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Armature
+      parentName: Shiori(Clone)
+      position: {x: 0, y: 0, z: 0}
+      rotation: {x: -0.7071068, y: 0, z: 0, w: 0.70710677}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:Hips
+      parentName: Armature
+      position: {x: 0, y: -0.0595, z: 0.92750001}
+      rotation: {x: 0.71165863, y: 0.00000035, z: -0.00000035, w: 0.70252544}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_01_1
+      parentName: mixamorig:Hips
+      position: {x: -0.00000017, y: 0.17288677, z: 0.10625164}
+      rotation: {x: 0.99305406, y: 0.0000005, z: 0.00000006, w: 0.11765898}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_01_2
+      parentName: Skirt_01_1
+      position: {x: 0, y: 0.20276846, z: 0}
+      rotation: {x: 0.03005088, y: 0, z: 0, w: 0.99954837}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_01_3
+      parentName: Skirt_01_2
+      position: {x: 0, y: 0.21281517, z: 0.00000001}
+      rotation: {x: 0.01399804, y: 0, z: 0, w: 0.99990202}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_01_4
+      parentName: Skirt_01_3
+      position: {x: 0, y: 0.22075388, z: 0.00000002}
+      rotation: {x: 0.00378889, y: 0, z: 0, w: 0.99999282}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_02_1
+      parentName: mixamorig:Hips
+      position: {x: -0.06770218, y: 0.1726294, z: 0.08633232}
+      rotation: {x: 0.98820419, y: -0.09831199, z: -0.09705082, w: 0.06609361}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_02_2
+      parentName: Skirt_02_1
+      position: {x: 0.00000002, y: 0.2030735, z: -0.00000002}
+      rotation: {x: 0.00345852, y: 0.00761461, z: -0.00739171, w: 0.99993771}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_02_3
+      parentName: Skirt_02_2
+      position: {x: 0, y: 0.21486294, z: 0}
+      rotation: {x: 0.00821595, y: 0.01702427, z: -0.01660936, w: 0.99968335}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_02_4
+      parentName: Skirt_02_3
+      position: {x: 0.00000001, y: 0.22218668, z: 0}
+      rotation: {x: 0.00176516, y: -0.00309754, z: 0.00256155, w: 0.99999036}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_03_1
+      parentName: mixamorig:Hips
+      position: {x: -0.09951603, y: 0.17175493, z: 0.01863596}
+      rotation: {x: -0.98411191, y: 0.12434681, z: 0.12275145, w: 0.03152293}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_03_2
+      parentName: Skirt_03_1
+      position: {x: -0.00000005, y: 0.20458305, z: -0.00000001}
+      rotation: {x: -0.00532623, y: 0.01486892, z: -0.01466841, w: 0.99976767}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_03_3
+      parentName: Skirt_03_2
+      position: {x: 0, y: 0.21558046, z: 0}
+      rotation: {x: -0.00255104, y: -0.00685066, z: 0.00790078, w: 0.99994207}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_03_4
+      parentName: Skirt_03_3
+      position: {x: 0.00000002, y: 0.22524683, z: 0}
+      rotation: {x: 0.00570433, y: -0.00711231, z: 0.00617043, w: 0.9999394}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_04_1
+      parentName: mixamorig:Hips
+      position: {x: -0.06549827, y: 0.17090897, z: -0.04685668}
+      rotation: {x: -0.98624911, y: 0.08364818, z: 0.08257456, w: 0.11617705}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_04_2
+      parentName: Skirt_04_1
+      position: {x: 0.00000001, y: 0.20681897, z: 0.00000003}
+      rotation: {x: -0.02647273, y: 0.01804742, z: -0.01807373, w: 0.99932318}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_04_3
+      parentName: Skirt_04_2
+      position: {x: -0.00000001, y: 0.21584803, z: 0}
+      rotation: {x: 0.00562837, y: -0.00727942, z: 0.00802663, w: 0.99992545}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_04_4
+      parentName: Skirt_04_3
+      position: {x: -0.00000001, y: 0.2258385, z: -0.00000003}
+      rotation: {x: 0.01423963, y: -0.00751439, z: 0.00690147, w: 0.99984656}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_05_1
+      parentName: mixamorig:Hips
+      position: {x: -0.00000017, y: 0.17062826, z: -0.06859403}
+      rotation: {x: -0.98864853, y: -0.00000049, z: 0.00000008, w: 0.15024673}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_05_2
+      parentName: Skirt_05_1
+      position: {x: 0, y: 0.20795311, z: 0.00000001}
+      rotation: {x: -0.04984441, y: 0, z: 0, w: 0.99875699}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_05_3
+      parentName: Skirt_05_2
+      position: {x: 0, y: 0.21494049, z: 0.00000004}
+      rotation: {x: -0.0050068, y: 0, z: 0, w: 0.99998747}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_05_4
+      parentName: Skirt_05_3
+      position: {x: 0, y: 0.22341955, z: -0.00000002}
+      rotation: {x: 0.01274848, y: 0, z: 0, w: 0.99991873}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_06_1
+      parentName: mixamorig:Hips
+      position: {x: 0.06549788, y: 0.17090911, z: -0.04685664}
+      rotation: {x: -0.98625074, y: -0.08364387, z: -0.08256999, w: 0.11616961}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_06_2
+      parentName: Skirt_06_1
+      position: {x: -0.00000005, y: 0.20681779, z: 0.00000004}
+      rotation: {x: -0.02645811, y: -0.01803674, z: 0.01806289, w: 0.99932396}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_06_3
+      parentName: Skirt_06_2
+      position: {x: -0.00000001, y: 0.21584892, z: 0}
+      rotation: {x: 0.00562671, y: 0.00727808, z: -0.00802529, w: 0.99992548}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_06_4
+      parentName: Skirt_06_3
+      position: {x: 0, y: 0.22583921, z: -0.00000001}
+      rotation: {x: 0.01422602, y: 0.00750444, z: -0.00689141, w: 0.99984689}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_07_1
+      parentName: mixamorig:Hips
+      position: {x: 0.0995156, y: 0.17175512, z: 0.01863596}
+      rotation: {x: -0.98411326, y: -0.12434202, z: -0.1227458, w: 0.03152163}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_07_2
+      parentName: Skirt_07_1
+      position: {x: 0, y: 0.20458227, z: -0.00000001}
+      rotation: {x: -0.00532356, y: -0.01485773, z: 0.01465698, w: 0.99976801}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_07_3
+      parentName: Skirt_07_2
+      position: {x: 0, y: 0.21558112, z: 0}
+      rotation: {x: -0.00255228, y: 0.00684507, z: -0.00789515, w: 0.99994215}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_07_4
+      parentName: Skirt_07_3
+      position: {x: 0.00000001, y: 0.22524679, z: -0.00000001}
+      rotation: {x: 0.00570437, y: 0.00711244, z: -0.00617058, w: 0.9999394}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_08_1
+      parentName: mixamorig:Hips
+      position: {x: 0.06770533, y: 0.17262958, z: 0.08633581}
+      rotation: {x: 0.9882065, y: 0.0983032, z: 0.09704076, w: 0.06608687}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_08_2
+      parentName: Skirt_08_1
+      position: {x: -0.00000001, y: 0.20307238, z: 0.00000001}
+      rotation: {x: 0.00345182, y: -0.0076047, z: 0.00738176, w: 0.99993788}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_08_3
+      parentName: Skirt_08_2
+      position: {x: 0.00000001, y: 0.21486291, z: 0}
+      rotation: {x: 0.008216, y: -0.01702431, z: 0.0166094, w: 0.99968335}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Skirt_08_4
+      parentName: Skirt_08_3
+      position: {x: 0, y: 0.22218663, z: 0.00000001}
+      rotation: {x: 0.00176514, y: 0.00309757, z: -0.00256159, w: 0.99999036}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftUpLeg
+      parentName: mixamorig:Hips
+      position: {x: -0.06999996, y: -0.03845163, z: 0.00399698}
+      rotation: {x: -0.0000206, y: -0.00645812, z: -0.99997915, w: 0.00000037}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftLeg
+      parentName: mixamorig:LeftUpLeg
+      position: {x: 0, y: 0.39555001, z: 0.00000053}
+      rotation: {x: 0, y: 0.00107189, z: 0, w: 0.99999943}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftFoot
+      parentName: mixamorig:LeftLeg
+      position: {x: 0, y: 0.39633387, z: -0.00000539}
+      rotation: {x: 0.42910336, y: -0.00094965, z: 0.00045104, w: 0.90325478}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftToeBase
+      parentName: mixamorig:LeftFoot
+      position: {x: -0.004375, y: 0.11456293, z: -0.00483887}
+      rotation: {x: 0.33524161, y: 0.00000004, z: -0.00000001, w: 0.94213219}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftToe_End
+      parentName: mixamorig:LeftToeBase
+      position: {x: -0.000875, y: 0.06300016, z: -0.0026204}
+      rotation: {x: 0, y: 0.01186934, z: 0, w: 0.99992956}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightUpLeg
+      parentName: mixamorig:Hips
+      position: {x: 0.07000004, y: -0.03845149, z: 0.00399698}
+      rotation: {x: 0.00002061, y: -0.00645812, z: -0.99997915, w: 0.00000063}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightLeg
+      parentName: mixamorig:RightUpLeg
+      position: {x: 0, y: 0.39555001, z: 0.00000032}
+      rotation: {x: 0, y: -0.00107177, z: 0, w: 0.99999943}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightFoot
+      parentName: mixamorig:RightLeg
+      position: {x: 0, y: 0.39633361, z: -0.00000405}
+      rotation: {x: 0.42910344, y: 0.00094944, z: -0.00045107, w: 0.90325474}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightToeBase
+      parentName: mixamorig:RightFoot
+      position: {x: 0.00437501, y: 0.11456291, z: -0.00483887}
+      rotation: {x: 0.33524152, y: 0.00000004, z: -0.00000001, w: 0.94213222}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightToe_End
+      parentName: mixamorig:RightToeBase
+      position: {x: 0.000875, y: 0.06300019, z: -0.0026204}
+      rotation: {x: 0, y: -0.01160777, z: 0, w: 0.99993263}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:Spine
+      parentName: mixamorig:Hips
+      position: {x: -0.00000011, y: 0.11203592, z: 0.00205312}
+      rotation: {x: -0.08015558, y: -0.00000004, z: 0.0000005, w: 0.99678236}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:Spine1
+      parentName: mixamorig:Spine
+      position: {x: 0, y: 0.09988229, z: 0.01838572}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:Spine2
+      parentName: mixamorig:Spine1
+      position: {x: 0, y: 0.09744945, z: 0.01094716}
+      rotation: {x: 0.01288569, y: 0, z: 0, w: 0.99991698}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftShoulder
+      parentName: mixamorig:Spine2
+      position: {x: -0.028, y: 0.11592005, z: 0.00361033}
+      rotation: {x: 0.57367625, y: -0.4702207, z: 0.52997419, w: 0.4109932}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftArm
+      parentName: mixamorig:LeftShoulder
+      position: {x: -0.00000529, y: 0.07896362, z: 0.00000279}
+      rotation: {x: -0.11148455, y: -0.00902987, z: -0.0009796, w: 0.99372466}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftForeArm
+      parentName: mixamorig:LeftArm
+      position: {x: 0.000008, y: 0.22907797, z: -0.00000019}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Sleeve_L_Back_1
+      parentName: mixamorig:LeftForeArm
+      position: {x: -0.04893965, y: 0.07093636, z: 0.00242887}
+      rotation: {x: 0.07525327, y: -0.8884396, z: 0.03366299, w: 0.45152942}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Sleeve_L_Back_2
+      parentName: Sleeve_L_Back_1
+      position: {x: -0.00000005, y: 0.11985619, z: 0}
+      rotation: {x: -0.07672731, y: -0.00000003, z: 0.06204273, w: 0.9951199}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Sleeve_L_Down_1
+      parentName: mixamorig:LeftForeArm
+      position: {x: 0.00346798, y: 0.07093645, z: 0.0698773}
+      rotation: {x: 0.10357238, y: -0.77197533, z: -0.14532103, w: 0.61008906}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Sleeve_L_Down_2
+      parentName: Sleeve_L_Down_1
+      position: {x: 0.00000002, y: 0.1262693, z: -0.00000001}
+      rotation: {x: 0.09823708, y: -0.218666, z: 0.17646856, w: 0.95466932}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Sleeve_L_Front_1
+      parentName: mixamorig:LeftForeArm
+      position: {x: 0.03658947, y: 0.07093631, z: -0.00181616}
+      rotation: {x: 0.00422447, y: -0.89146444, z: 0.0018906, w: 0.45306703}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Sleeve_L_Front_2
+      parentName: Sleeve_L_Front_1
+      position: {x: 0.00000001, y: 0.11823219, z: -0.00000003}
+      rotation: {x: -0.02790313, y: -0.00000029, z: 0.02256306, w: 0.99935595}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Sleeve_L_Up_1
+      parentName: mixamorig:LeftForeArm
+      position: {x: -0.00145437, y: 0.07093628, z: -0.02930232}
+      rotation: {x: 0.01409542, y: -0.87437847, z: -0.02872784, w: 0.48418831}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Sleeve_L_Up_2
+      parentName: Sleeve_L_Up_1
+      position: {x: 0.00000003, y: 0.11846964, z: 0.00000002}
+      rotation: {x: 0.02616158, y: -0.04750948, z: 0.03395216, w: 0.99795074}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftHand
+      parentName: mixamorig:LeftForeArm
+      position: {x: -0.00000025, y: 0.23645422, z: -0.00000042}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftHandIndex1
+      parentName: mixamorig:LeftHand
+      position: {x: 0.0126568, y: 0.08697755, z: -0.00034431}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftHandIndex2
+      parentName: mixamorig:LeftHandIndex1
+      position: {x: 0.00000215, y: 0.02471652, z: -0.00000011}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftHandIndex3
+      parentName: mixamorig:LeftHandIndex2
+      position: {x: -0.00000305, y: 0.02476915, z: -0.0000002}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftHandIndex4
+      parentName: mixamorig:LeftHandIndex3
+      position: {x: 0.00000015, y: 0.01726302, z: -0.00000017}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftHandMiddle1
+      parentName: mixamorig:LeftHand
+      position: {x: -0.00000009, y: 0.08406384, z: -0.00000016}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftHandMiddle2
+      parentName: mixamorig:LeftHandMiddle1
+      position: {x: -0.0000049, y: 0.02360689, z: 0.00000006}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftHandMiddle3
+      parentName: mixamorig:LeftHandMiddle2
+      position: {x: 0.00000057, y: 0.02917846, z: -0.00000016}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftHandMiddle4
+      parentName: mixamorig:LeftHandMiddle3
+      position: {x: -0.00000038, y: 0.01750958, z: 0.00000001}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftHandPinky1
+      parentName: mixamorig:LeftHand
+      position: {x: -0.02430526, y: 0.0688187, z: 0.01179445}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftHandPinky2
+      parentName: mixamorig:LeftHandPinky1
+      position: {x: 0.00000175, y: 0.02296703, z: 0.00000024}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftHandPinky3
+      parentName: mixamorig:LeftHandPinky2
+      position: {x: 0.00000269, y: 0.01903323, z: 0.00000028}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftHandPinky4
+      parentName: mixamorig:LeftHandPinky3
+      position: {x: -0.00000426, y: 0.0176047, z: 0.00000007}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftHandRing1
+      parentName: mixamorig:LeftHand
+      position: {x: -0.01289746, y: 0.07662395, z: 0.00585912}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftHandRing2
+      parentName: mixamorig:LeftHandRing1
+      position: {x: 0.00000712, y: 0.02336892, z: -0.00000006}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftHandRing3
+      parentName: mixamorig:LeftHandRing2
+      position: {x: -0.00000034, y: 0.02489741, z: -0.0000002}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftHandRing4
+      parentName: mixamorig:LeftHandRing3
+      position: {x: -0.00000026, y: 0.01803605, z: 0.00000004}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftHandThumb1
+      parentName: mixamorig:LeftHand
+      position: {x: 0.02054629, y: 0.0366767, z: 0.02144473}
+      rotation: {x: 0.15064768, y: -0.05931477, z: -0.0895484, w: 0.98273502}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftHandThumb2
+      parentName: mixamorig:LeftHandThumb1
+      position: {x: 0.00000278, y: 0.02955481, z: -0.00000091}
+      rotation: {x: -0.04017508, y: 0.01507062, z: 0.03272406, w: 0.99854293}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftHandThumb3
+      parentName: mixamorig:LeftHandThumb2
+      position: {x: -0.00000352, y: 0.0246129, z: 0.00000117}
+      rotation: {x: 0.06047805, y: -0.00882488, z: -0.01924226, w: 0.99794502}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftHandThumb4
+      parentName: mixamorig:LeftHandThumb3
+      position: {x: -0.00000136, y: 0.0238366, z: -0.00000118}
+      rotation: {x: 0.00515151, y: -0.12268354, z: -0.04165153, w: 0.99155805}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:Neck
+      parentName: mixamorig:Spine2
+      position: {x: 0, y: 0.14761198, z: 0.00396331}
+      rotation: {x: 0.00000001, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:Head
+      parentName: mixamorig:Neck
+      position: {x: 0, y: 0.07947837, z: 0.01325433}
+      rotation: {x: -0.00000005, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Ahoge_1
+      parentName: mixamorig:Head
+      position: {x: -0.00034157, y: 0.19753614, z: 0.06435458}
+      rotation: {x: 0.10256993, y: 0.17794438, z: 0.20105296, w: 0.9578063}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Ahoge_2
+      parentName: Hair_Ahoge_1
+      position: {x: 0.00000001, y: 0.04832662, z: -0.00000001}
+      rotation: {x: -0.45037112, y: -0.35575907, z: -0.49451354, w: 0.65273096}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Ahoge_3
+      parentName: Hair_Ahoge_2
+      position: {x: -0.00000004, y: 0.06506936, z: -0.00000005}
+      rotation: {x: -0.47395781, y: -0.26002049, z: -0.14556646, w: 0.82859142}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_01_1
+      parentName: mixamorig:Head
+      position: {x: 0.0311104, y: -0.06045241, z: -0.05346492}
+      rotation: {x: -0.85341695, y: -0.31621778, z: -0.3572831, w: 0.20984425}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_01_2
+      parentName: Hair_Back_01_1
+      position: {x: 0.00000009, y: 0.23002984, z: 0.00000001}
+      rotation: {x: -0.11482496, y: -0.22827621, z: 0.22040768, w: 0.94134247}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_01_3
+      parentName: Hair_Back_01_2
+      position: {x: -0.00000002, y: 0.17230938, z: 0}
+      rotation: {x: 0.03622666, y: -0.05993931, z: 0.07547512, w: 0.99468508}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_01_4
+      parentName: Hair_Back_01_3
+      position: {x: -0.00000003, y: 0.16971387, z: 0.00000001}
+      rotation: {x: 0.1479051, y: -0.00621555, z: 0.02577759, w: 0.98864603}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_01_5
+      parentName: Hair_Back_01_4
+      position: {x: -0.00000002, y: 0.18670321, z: 0.00000001}
+      rotation: {x: 0.02360474, y: -0.12592954, z: 0.20688323, w: 0.96994015}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_02_1
+      parentName: mixamorig:Head
+      position: {x: 0.10610652, y: -0.06134185, z: -0.04619733}
+      rotation: {x: -0.95091764, y: -0.08892945, z: -0.10047842, w: 0.27883917}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_02_2
+      parentName: Hair_Back_02_1
+      position: {x: 0.00000006, y: 0.18789561, z: 0.00000001}
+      rotation: {x: -0.15050363, y: -0.0006266, z: -0.03730308, w: 0.98790523}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_02_3
+      parentName: Hair_Back_02_2
+      position: {x: 0, y: 0.17249452, z: -0.00000001}
+      rotation: {x: 0.08664497, y: -0.00280847, z: 0.02512084, w: 0.99591852}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_02_4
+      parentName: Hair_Back_02_3
+      position: {x: 0.00000001, y: 0.17860012, z: 0.00000002}
+      rotation: {x: 0.0284714, y: -0.08532583, z: 0.12480294, w: 0.9880957}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_02_5
+      parentName: Hair_Back_02_4
+      position: {x: -0.00000001, y: 0.17866485, z: -0.00000004}
+      rotation: {x: -0.03850117, y: -0.12439148, z: 0.18321399, w: 0.97441113}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_03_1
+      parentName: mixamorig:Head
+      position: {x: 0.11382432, y: -0.05451522, z: -0.10196916}
+      rotation: {x: -0.96039481, y: 0.01506827, z: 0.01702511, w: 0.27771369}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_03_2
+      parentName: Hair_Back_03_1
+      position: {x: 0, y: 0.18394953, z: 0.00000002}
+      rotation: {x: -0.14539831, y: 0.08115646, z: -0.12189676, w: 0.97847542}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_03_3
+      parentName: Hair_Back_03_2
+      position: {x: 0.00000001, y: 0.17069182, z: 0}
+      rotation: {x: 0.09734762, y: -0.00708067, z: 0.02684597, w: 0.99486311}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_03_4
+      parentName: Hair_Back_03_3
+      position: {x: 0.00000001, y: 0.17836505, z: 0}
+      rotation: {x: -0.03627873, y: -0.07727147, z: 0.10356374, w: 0.99095284}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_03_5
+      parentName: Hair_Back_03_4
+      position: {x: 0, y: 0.17273487, z: -0.00000001}
+      rotation: {x: -0.07662038, y: -0.08944521, z: 0.121638, w: 0.98556231}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_04_1
+      parentName: mixamorig:Head
+      position: {x: 0.0607369, y: -0.05005322, z: -0.13842422}
+      rotation: {x: -0.97143337, y: -0.00110034, z: -0.00124323, w: 0.23730665}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_04_2
+      parentName: Hair_Back_04_1
+      position: {x: 0, y: 0.17746387, z: -0.00000003}
+      rotation: {x: -0.05023292, y: 0.02415658, z: -0.03495289, w: 0.99783336}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_04_3
+      parentName: Hair_Back_04_2
+      position: {x: 0, y: 0.17222156, z: 0.00000002}
+      rotation: {x: 0.04459586, y: -0.00217041, z: 0.00604041, w: 0.99898449}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_04_4
+      parentName: Hair_Back_04_3
+      position: {x: 0.00000001, y: 0.17698869, z: 0.00000002}
+      rotation: {x: -0.06402067, y: -0.03340865, z: 0.04332971, w: 0.99644757}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_04_5
+      parentName: Hair_Back_04_4
+      position: {x: 0.00000001, y: 0.17032488, z: 0.00000003}
+      rotation: {x: -0.11491205, y: -0.03775383, z: 0.05010484, w: 0.99139264}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_05_1
+      parentName: mixamorig:Head
+      position: {x: -0.00025132, y: -0.04913707, z: -0.14590904}
+      rotation: {x: -0.9787578, y: 0.00971558, z: 0.01097729, w: 0.20449516}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_05_2
+      parentName: Hair_Back_05_1
+      position: {x: 0, y: 0.17353927, z: 0.00000002}
+      rotation: {x: 0.03205348, y: 0.01583485, z: -0.02203996, w: 0.99911765}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_05_3
+      parentName: Hair_Back_05_2
+      position: {x: 0, y: 0.17728563, z: 0.00000004}
+      rotation: {x: 0.01551937, y: -0.00912332, z: 0.01344107, w: 0.99974759}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_05_4
+      parentName: Hair_Back_05_3
+      position: {x: 0, y: 0.1794066, z: -0.00000002}
+      rotation: {x: -0.09969434, y: 0.00500301, z: -0.00675696, w: 0.99498259}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_05_5
+      parentName: Hair_Back_05_4
+      position: {x: 0, y: 0.16915861, z: -0.00000005}
+      rotation: {x: -0.11132504, y: 0.02185674, z: -0.0271544, w: 0.99317252}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_06_1
+      parentName: mixamorig:Head
+      position: {x: -0.06770828, y: -0.04923597, z: -0.14510106}
+      rotation: {x: -0.977235, y: -0.01165502, z: -0.01316863, w: 0.21142966}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_06_2
+      parentName: Hair_Back_06_1
+      position: {x: 0, y: 0.17431228, z: 0.00000004}
+      rotation: {x: -0.02370377, y: -0.04109328, z: 0.05527586, w: 0.9973435}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_06_3
+      parentName: Hair_Back_06_2
+      position: {x: 0, y: 0.17234351, z: -0.00000003}
+      rotation: {x: 0.07296617, y: 0.01152381, z: -0.0210821, w: 0.99704498}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_06_4
+      parentName: Hair_Back_06_3
+      position: {x: 0.00000001, y: 0.18087861, z: 0.00000004}
+      rotation: {x: -0.11732135, y: 0.0204628, z: -0.02512475, w: 0.99256522}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_06_5
+      parentName: Hair_Back_06_4
+      position: {x: -0.00000002, y: 0.16862532, z: 0.00000001}
+      rotation: {x: -0.06985457, y: 0.1031777, z: -0.12267425, w: 0.9845942}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_07_1
+      parentName: mixamorig:Head
+      position: {x: -0.11486015, y: -0.05482643, z: -0.09942754}
+      rotation: {x: -0.96347184, y: -0.01865162, z: -0.02107377, w: 0.26632691}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_07_2
+      parentName: Hair_Back_07_1
+      position: {x: -0.00000001, y: 0.18202275, z: 0.00000003}
+      rotation: {x: -0.11255584, y: -0.09413612, z: 0.13893934, w: 0.97936992}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_07_3
+      parentName: Hair_Back_07_2
+      position: {x: -0.00000001, y: 0.17267781, z: 0}
+      rotation: {x: 0.09151935, y: 0.03830173, z: -0.06669279, w: 0.99282892}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_07_4
+      parentName: Hair_Back_07_3
+      position: {x: 0, y: 0.17941412, z: -0.00000005}
+      rotation: {x: -0.07123609, y: 0.03858677, z: -0.048537, w: 0.99553033}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_07_5
+      parentName: Hair_Back_07_4
+      position: {x: 0, y: 0.17083822, z: 0.00000003}
+      rotation: {x: -0.0178786, y: 0.15241059, z: -0.19260641, w: 0.96920284}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_08_1
+      parentName: mixamorig:Head
+      position: {x: -0.11737642, y: -0.06149672, z: -0.04493207}
+      rotation: {x: -0.95475779, y: 0.07686308, z: 0.08684507, w: 0.27383857}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_08_2
+      parentName: Hair_Back_08_1
+      position: {x: 0, y: 0.18598127, z: 0.00000006}
+      rotation: {x: -0.14008776, y: -0.017117, z: 0.05733829, w: 0.98832927}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_08_3
+      parentName: Hair_Back_08_2
+      position: {x: 0.00000001, y: 0.17323819, z: 0.00000002}
+      rotation: {x: 0.10630112, y: 0.02818299, z: -0.06116392, w: 0.99205079}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_08_4
+      parentName: Hair_Back_08_3
+      position: {x: -0.00000006, y: 0.18015915, z: -0.00000005}
+      rotation: {x: -0.01913297, y: 0.05415669, z: -0.07521399, w: 0.99551185}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_08_5
+      parentName: Hair_Back_08_4
+      position: {x: 0.00000002, y: 0.17567666, z: 0.00000004}
+      rotation: {x: 0.01950495, y: 0.17163498, z: -0.24030355, w: 0.95520427}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_09_1
+      parentName: mixamorig:Head
+      position: {x: -0.04272476, y: -0.06065637, z: -0.05179766}
+      rotation: {x: -0.86515032, y: 0.30446102, z: 0.34399949, w: 0.20120329}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_09_2
+      parentName: Hair_Back_09_1
+      position: {x: 0.00000003, y: 0.22313802, z: 0}
+      rotation: {x: -0.10286336, y: 0.21605032, z: -0.21220324, w: 0.94747621}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_09_3
+      parentName: Hair_Back_09_2
+      position: {x: -0.00000001, y: 0.17207752, z: 0}
+      rotation: {x: 0.06437187, y: 0.05201091, z: -0.07406233, w: 0.99381381}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_09_4
+      parentName: Hair_Back_09_3
+      position: {x: 0.00000001, y: 0.17190309, z: -0.00000001}
+      rotation: {x: 0.09370671, y: 0.00025744, z: -0.01257221, w: 0.99552043}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Back_09_5
+      parentName: Hair_Back_09_4
+      position: {x: 0, y: 0.18295026, z: 0}
+      rotation: {x: 0.07645039, y: 0.15741568, z: -0.25251664, w: 0.95163596}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Fringe_L_1
+      parentName: mixamorig:Head
+      position: {x: -0.0525, y: 0.13836509, z: 0.1227196}
+      rotation: {x: 0.99039432, y: -0.08830703, z: -0.09977415, w: 0.03696053}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Fringe_L_2
+      parentName: Hair_Fringe_L_1
+      position: {x: -0.00000001, y: 0.04178048, z: 0}
+      rotation: {x: 0.10775432, y: 0.2094914, z: -0.19065606, w: 0.95297042}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Fringe_R_1
+      parentName: mixamorig:Head
+      position: {x: 0.0525, y: 0.13836509, z: 0.1227196}
+      rotation: {x: 0.98025651, y: 0.12990204, z: 0.14677194, w: 0.02608913}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Fringe_R_2
+      parentName: Hair_Fringe_R_1
+      position: {x: 0.00000002, y: 0.0425073, z: -0.00000002}
+      rotation: {x: 0.05927401, y: -0.28519565, z: 0.25465426, w: 0.9221178}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Side_L_1
+      parentName: mixamorig:Head
+      position: {x: -0.091, y: 0.1260976, z: 0.07890464}
+      rotation: {x: -0.99802501, y: 0.03882919, z: 0.0438748, w: 0.022658}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Side_L_2
+      parentName: Hair_Side_L_1
+      position: {x: -0.00000003, y: 0.04402932, z: 0}
+      rotation: {x: 0.05657825, y: 0.18209482, z: -0.17321338, w: 0.96624919}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Side_R_1
+      parentName: mixamorig:Head
+      position: {x: 0.098, y: 0.1260976, z: 0.07890464}
+      rotation: {x: 0.99653137, y: 0.0414925, z: 0.04687958, w: 0.05482621}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Hair_Side_R_2
+      parentName: Hair_Side_R_1
+      position: {x: 0, y: 0.04512852, z: 0.00000003}
+      rotation: {x: 0.15800942, y: -0.17171189, z: 0.14855104, w: 0.960979}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:LeftEye
+      parentName: mixamorig:Head
+      position: {x: -0.02483809, y: 0.06850769, z: 0.03879289}
+      rotation: {x: 0.00000005, y: -0.66276169, z: -0.74883038, w: 0.00000005}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightEye
+      parentName: mixamorig:Head
+      position: {x: 0.02483809, y: 0.06850769, z: 0.03879289}
+      rotation: {x: 0.00000005, y: -0.66276169, z: -0.74883038, w: 0.00000005}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightShoulder
+      parentName: mixamorig:Spine2
+      position: {x: 0.028, y: 0.11592005, z: 0.00361033}
+      rotation: {x: 0.5736828, y: 0.47021408, z: -0.52997477, w: 0.41099088}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightArm
+      parentName: mixamorig:RightShoulder
+      position: {x: 0.00000616, y: 0.0789636, z: 0.00000121}
+      rotation: {x: -0.11149225, y: 0.00902898, z: 0.000974, w: 0.99372381}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightForeArm
+      parentName: mixamorig:RightArm
+      position: {x: -0.00000001, y: 0.22907794, z: 0}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Sleeve_R_Back_1
+      parentName: mixamorig:RightForeArm
+      position: {x: 0.04893704, y: 0.07093808, z: 0.00242988}
+      rotation: {x: 0.0752378, y: 0.88843727, z: -0.03365337, w: 0.45153732}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Sleeve_R_Back_2
+      parentName: Sleeve_R_Back_1
+      position: {x: -0.00000002, y: 0.11985623, z: -0.00000004}
+      rotation: {x: -0.07672737, y: -0.00000012, z: -0.06204277, w: 0.9951199}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Sleeve_R_Down_1
+      parentName: mixamorig:RightForeArm
+      position: {x: -0.00347173, y: 0.07093614, z: 0.06987739}
+      rotation: {x: 0.10355763, y: 0.77197199, z: 0.14533359, w: 0.61009278}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Sleeve_R_Down_2
+      parentName: Sleeve_R_Down_1
+      position: {x: -0.00000005, y: 0.12626934, z: 0.00000001}
+      rotation: {x: 0.09823702, y: 0.21866602, z: -0.17646845, w: 0.95466934}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Sleeve_R_Front_1
+      parentName: mixamorig:RightForeArm
+      position: {x: -0.03659203, y: 0.07093494, z: -0.00181654}
+      rotation: {x: 0.0042087, y: 0.89146079, z: -0.00188157, w: 0.4530744}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Sleeve_R_Front_2
+      parentName: Sleeve_R_Front_1
+      position: {x: -0.00000001, y: 0.11823224, z: 0.00000006}
+      rotation: {x: -0.02790316, y: 0.00000015, z: -0.02256302, w: 0.99935595}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Sleeve_R_Up_1
+      parentName: mixamorig:RightForeArm
+      position: {x: 0.00145227, y: 0.0709363, z: -0.02930211}
+      rotation: {x: 0.01407971, y: 0.87437472, z: 0.02873751, w: 0.48419497}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Sleeve_R_Up_2
+      parentName: Sleeve_R_Up_1
+      position: {x: -0.00000009, y: 0.11846964, z: -0.00000001}
+      rotation: {x: 0.02616163, y: 0.04750948, z: -0.03395216, w: 0.99795074}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightHand
+      parentName: mixamorig:RightForeArm
+      position: {x: -0.00000834, y: 0.23645416, z: 0.00000007}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightHandIndex1
+      parentName: mixamorig:RightHand
+      position: {x: -0.01264777, y: 0.08697893, z: -0.00034354}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightHandIndex2
+      parentName: mixamorig:RightHandIndex1
+      position: {x: -0.00000525, y: 0.0247166, z: 0.00000008}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightHandIndex3
+      parentName: mixamorig:RightHandIndex2
+      position: {x: 0.00000417, y: 0.02476916, z: 0.00000025}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightHandIndex4
+      parentName: mixamorig:RightHandIndex3
+      position: {x: -0.00000014, y: 0.01726311, z: -0.00000011}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightHandMiddle1
+      parentName: mixamorig:RightHand
+      position: {x: 0.00000884, y: 0.08406383, z: 0}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightHandMiddle2
+      parentName: mixamorig:RightHandMiddle1
+      position: {x: -0.00000185, y: 0.02360673, z: 0.00000003}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightHandMiddle3
+      parentName: mixamorig:RightHandMiddle2
+      position: {x: -0.00000051, y: 0.02917832, z: 0.00000015}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightHandMiddle4
+      parentName: mixamorig:RightHandMiddle3
+      position: {x: -0.00000092, y: 0.01750963, z: -0.00000004}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightHandPinky1
+      parentName: mixamorig:RightHand
+      position: {x: 0.02431301, y: 0.06881614, z: 0.01179335}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightHandPinky2
+      parentName: mixamorig:RightHandPinky1
+      position: {x: 0.00000161, y: 0.02296703, z: -0.00000012}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightHandPinky3
+      parentName: mixamorig:RightHandPinky2
+      position: {x: -0.0000067, y: 0.01903319, z: -0.00000019}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightHandPinky4
+      parentName: mixamorig:RightHandPinky3
+      position: {x: 0.00000264, y: 0.01760471, z: -0.00000032}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightHandRing1
+      parentName: mixamorig:RightHand
+      position: {x: 0.01290573, y: 0.07662261, z: 0.00585859}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightHandRing2
+      parentName: mixamorig:RightHandRing1
+      position: {x: -0.00000038, y: 0.02336882, z: 0.00000001}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightHandRing3
+      parentName: mixamorig:RightHandRing2
+      position: {x: -0.00000536, y: 0.02489739, z: 0.00000009}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightHandRing4
+      parentName: mixamorig:RightHandRing3
+      position: {x: -0.00000041, y: 0.0180361, z: 0.00000003}
+      rotation: {x: 0, y: 0, z: 0, w: 1}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightHandThumb1
+      parentName: mixamorig:RightHand
+      position: {x: -0.02054141, y: 0.03667878, z: 0.02144587}
+      rotation: {x: 0.15067943, y: 0.05957849, z: 0.0894673, w: 0.98272159}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightHandThumb2
+      parentName: mixamorig:RightHandThumb1
+      position: {x: -0.00000631, y: 0.02955467, z: -0.00000407}
+      rotation: {x: -0.04018492, y: -0.01536154, z: -0.03265282, w: 0.99854043}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightHandThumb3
+      parentName: mixamorig:RightHandThumb2
+      position: {x: 0.00000438, y: 0.02461287, z: -0.00000048}
+      rotation: {x: 0.0604446, y: 0.0085623, z: 0.01919665, w: 0.99795021}
+      scale: {x: 1, y: 1, z: 1}
+    - name: mixamorig:RightHandThumb4
+      parentName: mixamorig:RightHandThumb3
+      position: {x: 0.00000109, y: 0.02383661, z: -0.00000087}
+      rotation: {x: 0.00577513, y: 0.11750931, z: 0.04874363, w: 0.99185799}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Shiori_Body
+      parentName: Shiori(Clone)
+      position: {x: 0, y: 0, z: 0}
+      rotation: {x: -0.7071068, y: 0, z: 0, w: 0.70710677}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Shiori_Face
+      parentName: Shiori(Clone)
+      position: {x: 0, y: 0, z: 0}
+      rotation: {x: -0.7071068, y: 0, z: 0, w: 0.70710677}
+      scale: {x: 1, y: 1, z: 1}
+    - name: Shiori_Hair
+      parentName: Shiori(Clone)
+      position: {x: 0, y: 0, z: 0}
+      rotation: {x: -0.7071068, y: 0, z: 0, w: 0.70710677}
+      scale: {x: 1, y: 1, z: 1}
+    armTwist: 0.5
+    foreArmTwist: 0.5
+    upperLegTwist: 0.5
+    legTwist: 0.5
+    armStretch: 0.05
+    legStretch: 0.05
+    feetSpacing: 0
+    globalScale: 1
+    rootMotionBoneName: 
+    hasTranslationDoF: 0
+    hasExtraRoot: 0
+    skeletonHasParents: 1
+  lastHumanDescriptionAvatarSource: {fileID: 9000000, guid: d99b8f41a2406087a0b981730dc3d659, type: 3}
+  autoGenerateAvatarMappingIfUnspecified: 0
+  animationType: 3
+  humanoidOversampling: 1
+  avatarSetup: 2
+  addHumanoidExtraRootOnlyWhenUsingAvatar: 1
+  importBlendShapeDeformPercent: 1
+  remapMaterialsIfMaterialImportModeIsNone: 0
+  additionalBone: 0
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+  script: {fileID: 21018, guid: 0000000000000000e000000000000000, type: 0}

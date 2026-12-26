@@ -153,6 +153,7 @@ namespace Musou.EditorTools
                 EnemyCrowd crowd = roots.Select(g => g.GetComponentInChildren<EnemyCrowd>(true)).First(c => c != null);
                 var crowdLink = new SerializedObject(crowd);
                 crowdLink.FindProperty("count").intValue = 700;
+                crowdLink.FindProperty("guises").objectReferenceValue = AssetDatabase.LoadAssetAtPath<EnemyGuises>("Assets/Characters/Enemy/Guises/Shore/Shore.asset");
                 crowdLink.FindProperty("birth.nearPlayer").floatValue = 1f;
                 crowdLink.FindProperty("cell").floatValue = 0.75f;
                 crowdLink.FindProperty("abyss").boolValue = true;

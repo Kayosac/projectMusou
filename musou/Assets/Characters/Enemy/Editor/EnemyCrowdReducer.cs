@@ -19,6 +19,8 @@ namespace Musou.EditorTools
             public int[] Groups;
         }
 
+        private const double Bend = 4.0; // во сколько раз помятое дороже просто сдвинутого
+
         private struct Edge : IComparable<Edge>
         {
             public double Cost;
@@ -34,7 +36,10 @@ namespace Musou.EditorTools
         /// <param name="poses">Одни и те же вершины в разных позах.</param>
         /// <param name="uvs">Развёртка. Тогда шов сползает только вдоль самого шва, иначе рисунок потянется с чужого куска. Пусто, если текстур нет.</param>
         /// <param name="targets">Сколько треугольников оставить, по убыванию. На каждое число свой результат.</param>
-        public static Result[] Reduce(Vector3[][] poses, Vector3[] normals, Vector2[] uvs, int[] corners, int[] groups, int[] targets)
+        /// <param name="crumbs">Для каждого числа: отдельные детали мельче этого, м, не оставлять совсем. Схлопнуть пуговицу до нуля нельзя,
+        /// и сотня пуговиц, карандашей и ключей съела бы все треугольники, предназначенные голове. На таких уровнях разрешено ещё и мять мелочь:
+        /// кудри и витой шнур по правилам не упрощаются совсем. Пусто — оставлять всё и ничего не мять.</param>
+        public static Result[] Reduce(Vector3[][] poses, Vector3[] normals, Vector2[] uvs, int[] corners, int[] groups, int[] targets, float[] crumbs = null)
         {
             // Вершины на швах повторяются. Схлопывать их надо вместе, поэтому сначала склеиваем по месту.
             int[] point = Weld(poses, out int points);
@@ -68,7 +73,7 @@ namespace Musou.EditorTools
             }
 
             var quadrics = new double[poses.Length][];
-            for (int p = 0; p < poses.Length; p++) quadrics[p] = Quadrics(place[p], point, corners, dead, points);
+            for (int p = 0; p < poses.Length; p++) quadrics[p] = Quadrics(place[p], point, corners, dead, points, crumbs != null ? 16f : 4f);
 
             var stamps = new int[points];
             var heap = new Heap(points * 2);
@@ -76,12 +81,23 @@ namespace Musou.EditorTools
             var other = new HashSet<int>();
             var moves = new Dictionary<int, int>();
             bool loose = uvs == null; // швы развёртки уже можно рвать
+            bool rough = false; // можно выворачивать треугольники, но дорого: по площади вывернутого
             for (int i = 0; i < points; i++) Offer(i);
 
+            float[] sizes = crumbs != null ? Sizes(place[place.Length - 1], point, corners, dead) : null; // размер детали, которой принадлежит треугольник
             var results = new Result[targets.Length];
-            int done = 0;
+            int done = 0, swept = 0;
             while (done < targets.Length)
             {
+                if (crumbs != null && swept == done)
+                {
+                    if (!rough && crumbs[done] > 0f)
+                    {
+                        rough = true;
+                        for (int i = 0; i < points; i++) Offer(i);
+                    }
+                    Sweep(crumbs[swept++]);
+                }
                 if (heap.Count == 0 && alive > targets[done] && !loose)
                 {
                     loose = true;
@@ -99,6 +115,22 @@ namespace Musou.EditorTools
             }
             return results;
 
+            void Sweep(float least)
+            {
+                for (int f = 0; f < faces; f++)
+                {
+                    if (dead[f] || sizes[f] >= least) continue;
+                    dead[f] = true;
+                    alive--;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        int q = point[corners[f * 3 + k]];
+                        around[q].Remove(f);
+                        stamps[q]++;
+                    }
+                }
+            }
+
             void Offer(int from)
             {
                 stamps[from]++;
@@ -108,7 +140,7 @@ namespace Musou.EditorTools
                 foreach (int to in ring)
                 {
                     double cost = Cost(from, to);
-                    if (cost < best.Cost && CanCollapse(from, to))
+                    if (cost < best.Cost && CanCollapse(from, to, ref cost) && cost < best.Cost)
                     {
                         best.Cost = cost;
                         best.To = to;
@@ -140,7 +172,7 @@ namespace Musou.EditorTools
                 return sum;
             }
 
-            bool CanCollapse(int from, int to)
+            bool CanCollapse(int from, int to, ref double cost)
             {
                 // Общих соседей ровно столько, сколько общих треугольников, иначе поверхность склеится сама с собой.
                 Ring(to, other);
@@ -149,7 +181,12 @@ namespace Musou.EditorTools
                     if (other.Contains(q)) common++;
                 foreach (int f in around[from])
                     if (Has(f, to)) shared++;
-                if (common != shared) return false;
+                double bent = 0; // помятая площадь
+                if (common != shared)
+                {
+                    if (!rough) return false;
+                    bent += (place[0][from] - place[0][to]).sqrMagnitude;
+                }
                 if (!loose)
                     foreach (int f in around[from])
                         if (!Has(f, to) && Follow(Corner(f, from), from, to) < 0) return false;
@@ -161,12 +198,15 @@ namespace Musou.EditorTools
                     for (int p = 0; p < place.Length; p++)
                     {
                         Vector3[] at = place[p];
-                        Vector3 before = Direction(Vector3.Cross(at[b] - at[a], at[c] - at[a]));
+                        Vector3 cross = Vector3.Cross(at[b] - at[a], at[c] - at[a]), before = Direction(cross);
                         Vector3 a2 = a == from ? at[to] : at[a], b2 = b == from ? at[to] : at[b], c2 = c == from ? at[to] : at[c];
                         Vector3 after = Direction(Vector3.Cross(b2 - a2, c2 - a2));
-                        if (Vector3.Dot(before, after) < 0.25f) return false;
+                        if (Vector3.Dot(before, after) >= 0.25f) continue;
+                        if (!rough) return false;
+                        bent += cross.magnitude;
                     }
                 }
+                cost += bent * (place[0][from] - place[0][to]).sqrMagnitude * Bend;
                 return true;
             }
 
@@ -250,6 +290,40 @@ namespace Musou.EditorTools
             }
         }
 
+        /// <summary>Для каждого треугольника: наибольший размер цельной детали, в которую он входит.</summary>
+        private static float[] Sizes(Vector3[] place, int[] point, int[] corners, bool[] dead)
+        {
+            var root = new int[place.Length];
+            for (int i = 0; i < root.Length; i++) root[i] = i;
+            int Find(int i)
+            {
+                while (root[i] != i) i = root[i] = root[root[i]];
+                return i;
+            }
+            for (int f = 0; f < dead.Length; f++)
+            {
+                if (dead[f]) continue;
+                int a = Find(point[corners[f * 3]]);
+                root[Find(point[corners[f * 3 + 1]])] = a;
+                root[Find(point[corners[f * 3 + 2]])] = a;
+            }
+            var boxes = new Dictionary<int, Bounds>();
+            for (int i = 0; i < place.Length; i++)
+            {
+                int part = Find(i);
+                if (!boxes.TryGetValue(part, out Bounds box)) box = new Bounds(place[i], Vector3.zero);
+                box.Encapsulate(place[i]);
+                boxes[part] = box;
+            }
+            var sizes = new float[dead.Length];
+            for (int f = 0; f < sizes.Length; f++)
+            {
+                Vector3 size = boxes[Find(point[corners[f * 3]])].size;
+                sizes[f] = Math.Max(size.x, Math.Max(size.y, size.z));
+            }
+            return sizes;
+        }
+
         /// <summary>Vector3.normalized короткие векторы обнуляет, а у мелких треугольников они все такие.</summary>
         private static Vector3 Direction(Vector3 v)
         {
@@ -278,8 +352,8 @@ namespace Musou.EditorTools
             int Round(float x) => (int)Math.Round(x * 20000f);
         }
 
-        /// <summary>Для каждой точки сумма квадратов расстояний до плоскостей её треугольников, с весом по площади.</summary>
-        private static double[] Quadrics(Vector3[] place, int[] point, int[] corners, bool[] dead, int points)
+        /// <summary>Для каждой точки сумма квадратов расстояний до плоскостей её треугольников, с весом по площади. edge — насколько крепко держать открытые края.</summary>
+        private static double[] Quadrics(Vector3[] place, int[] point, int[] corners, bool[] dead, int points, float edge)
         {
             var q = new double[points * 10];
             var edges = new Dictionary<(int, int), int>();
@@ -308,8 +382,8 @@ namespace Musou.EditorTools
                     if (edges[a < b ? (a, b) : (b, a)] != 1) continue;
                     Vector3 along = place[b] - place[a];
                     Vector3 n = Direction(Vector3.Cross(along, Vector3.Cross(along, place[c] - place[a])));
-                    Add(a, n, place[a], along.sqrMagnitude * 4f);
-                    Add(b, n, place[a], along.sqrMagnitude * 4f);
+                    Add(a, n, place[a], along.sqrMagnitude * edge);
+                    Add(b, n, place[a], along.sqrMagnitude * edge);
                 }
             }
             return q;
